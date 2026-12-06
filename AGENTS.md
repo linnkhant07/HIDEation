@@ -17,6 +17,7 @@ Start with the task and the repository’s decisions. Use the smallest relevant 
 
 - Use a focused branch per task, such as `codex/<topic>` for Codex work. Keep `main` as the shared baseline. Use a separate worktree and nonoverlapping write scope for concurrent changes. Run onboarding inside each new checkout or worktree.
 - Parallelize independent slices after agreeing on the contract. Record ownership and integration order. One owner resolves overlaps and runs integrated verification. Review-only workers can share a read-only view.
+- Coding agents omit agent co-author trailers from commits they create.
 - Open a focused PR with the intent, changed contracts, verification commands and outcomes, and known gaps. Give the other developer a review pass before merging shared-interface, dependency, or security changes. Review user behavior, failure paths, regressions, and evidence.
 
 ## Testing, dependencies and security
