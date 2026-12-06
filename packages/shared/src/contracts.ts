@@ -1,0 +1,62 @@
+export const ROOM_TYPE = 'practice';
+export const MAX_PLAYERS = 6;
+export const SIM_HZ = 30;
+export const FIXED_DT = 1 / SIM_HZ;
+export const ROOM_CODE_PATTERN = /^[A-F0-9]{10}$/;
+export const INTERACT_DISTANCE = 2.4;
+
+export type Vec3 = Readonly<{ x: number; y: number; z: number }>;
+export type Box = Readonly<{ id: string; center: Vec3; size: Vec3; color: string }>;
+export type InteractionPoint = Readonly<{ id: string; label: string; position: Vec3; kind: 'toggle' }>;
+export type MapDefinition = Readonly<{
+  id: string;
+  name: string;
+  solids: readonly Box[];
+  spawns: readonly Vec3[];
+  interactions: readonly InteractionPoint[];
+}>;
+
+export type Movement = Readonly<{
+  x: number;
+  z: number;
+  yaw: number;
+  sprint: boolean;
+  sneak: boolean;
+}>;
+export type InputFrame = Movement & { seq: number };
+export const IDLE: Movement = { x: 0, z: 0, yaw: 0, sprint: false, sneak: false };
+
+export type PlayerState = Readonly<{
+  id: string;
+  name: string;
+  slot: number;
+  position: Vec3;
+  yaw: number;
+  verticalSpeed: number;
+  grounded: boolean;
+  sneak: boolean;
+  ack: number;
+}>;
+
+export type InteractionRequest = { id: string };
+export type InteractionState = Readonly<{ active: boolean; uses: number; by: string }>;
+export type MatchState = Readonly<{ phase: 'practice'; mapId: string }>;
+
+export type Inventory = Readonly<{ items: readonly { itemId: string; quantity: number }[] }>;
+export type Capture = Readonly<{ seekerId: string; hiderId: string; tick: number }>;
+export type Reward = Readonly<{ playerId: string; kind: string; amount: number }>;
+
+export function readInput(value: unknown): InputFrame | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { x, z, yaw, sprint, sneak, seq } = value as Partial<InputFrame>;
+  if (typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > 1 ||
+      typeof z !== 'number' || !Number.isFinite(z) || Math.abs(z) > 1 ||
+      typeof yaw !== 'number' || !Number.isFinite(yaw) || Math.abs(yaw) > Math.PI ||
+      typeof sprint !== 'boolean' || typeof sneak !== 'boolean' ||
+      typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1 || seq > 0xFFFFFFFF) return;
+  return { x, z, yaw, sprint, sneak, seq };
+}
+
+export function distance(a: Vec3, b: Vec3): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}

@@ -1,27 +1,25 @@
 # Ark’s HOP onboarding
 
-## 1. Install the prerequisites
+## Run the game
 
-Use macOS, a Playwright-supported Linux distribution, or WSL. In WSL, install and run the tools inside WSL. You’ll need Git, Bash, Node.js 22 or 24+, npm 10+, curl, and tar. Make sure your GitHub account can access the repository.
+Use macOS, a Playwright-supported Linux distribution, or WSL. Install Git, Bash, Node.js 22.12+ on the 22.x line or Node.js 24+, pnpm 10.34.9, curl, and tar. From WSL, run the commands inside WSL.
 
-## 2. Clone and verify
-
-```bash
+```sh
 git clone https://github.com/linnkhant07/HIDEation.git hop
 cd hop
+# Switch to the Sprint 0 branch here if it has yet to be merged.
 ./scripts/setup-dev.sh
 ./scripts/setup-agents.sh
 ./scripts/verify-setup.sh
+pnpm dev
 ```
 
-Setup installs the pinned browser tooling and Game Studio guidance. A successful verification prints `Browser click changed the page to Ready` and writes a screenshot under `.hop-tooling/smoke/`. A nonzero exit means setup or verification needs attention. If Linux reports missing Chromium libraries, run `./scripts/setup-dev.sh --with-os-deps` and rerun the verifier.
+Open [localhost:5173](http://localhost:5173) and create a room. The setup verifier prints `Browser click changed the page to Ready`. A nonzero exit indicates a failed check. If Linux reports missing Chromium libraries, run `./scripts/setup-dev.sh --with-os-deps` and repeat verification. For agent discovery and optional Context7, see the [agent tooling guide](AGENT_TOOLING.md#agent-entry-points).
 
-## 3. Open your coding agent
+## Sprint 1 handoff
 
-Open Codex, Claude Code, Cursor, or Gemini CLI from the repository root. Read [AGENTS.md](../AGENTS.md) before starting an initial task. The [agent tooling guide](AGENT_TOOLING.md#agent-entry-points) shows how each client discovers shared skills and connects to Context7.
-
-For an optional live check, run `./scripts/verify-setup.sh --context7`. A successful check prints that Context7 returned `PerspectiveCamera` documentation. The check uses an anonymous request.
-
-## 4. Start your first task
-
-Create a topic branch from `main`. If your task changes a shared interface, agree on its contract and owner with Linn before implementing it. Include the commands you ran and the behavior you verified when opening a pull request.
+1. Create your map branch from the agreed Sprint 0 baseline. The map authoring entry point is [maps.ts](../packages/shared/src/maps.ts), and the public types are in [contracts.ts](../packages/shared/src/contracts.ts).
+2. To preview while the server is offline, run `pnpm --filter @hop/shared build` and then `pnpm --parallel --filter @hop/shared --filter @hop/client dev`. Open [the fixture preview](http://localhost:5173/?fixture). It renders the same map geometry with six mocked players.
+3. Use [fixtures.ts](../packages/shared/src/fixtures.ts) for contract-shaped player, interaction, inventory, and match data. Keep map features procedural and keep each solid’s render mesh and collider driven by the same box.
+4. Keep at least six safe spawns. For the shared practice fixture, preserve the west wall test lane and east stair route or update their tests with Linn. Run `pnpm test` and include the result plus a fixture screenshot with your map PR.
+5. Ark owns map geometry, layout, and spawn and interaction placement. Linn owns room simulation and server gameplay. Coordinate contract changes and the first integration run together. See the [map contract and test expectations](SPRINT_0.md#map-contract).

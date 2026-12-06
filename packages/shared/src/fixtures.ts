@@ -1,0 +1,13 @@
+import { PRACTICE_MAP } from './maps.js';
+import type { InteractionState, Inventory, MatchState, PlayerState } from './contracts.js';
+
+export const FIXTURE_MAP = PRACTICE_MAP;
+export const MOCK_PLAYERS: readonly PlayerState[] = FIXTURE_MAP.spawns.map((position, index) => ({
+  id: `fixture-${index + 1}`, name: `Guest ${index + 1}`, slot: index, position,
+  yaw: 0, verticalSpeed: 0, grounded: true, sneak: false, ack: 0,
+}));
+export const MOCK_MATCH: MatchState = { phase: 'practice', mapId: FIXTURE_MAP.id };
+export const MOCK_INTERACTIONS: Readonly<Record<string, InteractionState>> = {
+  'yard-beacon': { active: false, uses: 0, by: '' },
+};
+export const EMPTY_INVENTORY: Inventory = { items: [] };

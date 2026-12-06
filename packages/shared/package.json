@@ -1,0 +1,19 @@
+{
+  "name": "@hop/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./physics": { "types": "./dist/physics.d.ts", "default": "./dist/physics.js" },
+    "./state": { "types": "./dist/state.d.ts", "default": "./dist/state.js" }
+  },
+  "scripts": {
+    "dev": "tsc --watch --preserveWatchOutput",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@colyseus/schema": "4.0.31",
+    "@dimforge/rapier3d-compat": "0.21.0"
+  }
+}

@@ -1,14 +1,29 @@
 # HOP
 
-**Hide or get Punished** is a browser-based 3D hide-and-seek game for five to six players by Linnkar Studios.
+**Hide or get Punished** is a browser-based 3D hide-and-seek game for five to six players by Linnkar Studios. Sprint 0 provides a multiplayer practice yard with private invitation codes and a synchronized training beacon.
 
-This repository currently contains the Pre-Sprint 0 development environment. Sprint 0 will establish the game stack and shared interfaces.
+## Run locally
 
-## Getting started
+Use Node.js 22.12+ on the 22.x line, or Node.js 24+, and pnpm 10.34.9.
 
-Follow [Ark’s onboarding checklist](docs/ARK_ONBOARDING.md) to clone the repository, install the project tooling, and verify your setup.
+```sh
+./scripts/setup-dev.sh
+pnpm dev
+```
 
-- [Engineering conventions](AGENTS.md) covers shared interfaces, worktrees, review, and verification.
-- [Agent tooling guide](docs/AGENT_TOOLING.md) covers Codex, Claude Code, Cursor, Gemini CLI, and optional tools.
-- [Shared skill index](.agents/skills/README.md) describes the installed workflows and planned HOP skills.
-- [Tooling manifest](docs/tooling-manifest.json) records versions, source pins, and licenses.
+Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the yard or use the arrow keys to look, Shift to sprint, C to sneak, and E near the beacon. The development game server listens on port 2567.
+
+For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the room code. The devices must be on the same network and able to reach TCP ports 5173 and 2567. The browser uses the page’s hostname for the game server.
+
+## Verify
+
+| Command | Expected result |
+| --- | --- |
+| `pnpm typecheck` | Workspace and test type checks exit 0. |
+| `pnpm test` | Vitest reports passing physics and six-client multiplayer scenarios. A failed assertion or missing suite exits nonzero. |
+| `pnpm test:e2e` | Playwright reports passing Chromium tests. A failed browser assertion exits nonzero. |
+| `pnpm build && pnpm start` | The built UI and WebSocket server run together on port 2567. `GET /healthz` returns HTTP 200. |
+
+- [Ark’s onboarding and Sprint 1 handoff](docs/ARK_ONBOARDING.md)
+- [Architecture, map contract, and staging](docs/SPRINT_0.md)
+- [Engineering conventions](AGENTS.md), [agent tooling](docs/AGENT_TOOLING.md), and [dependency pins](docs/tooling-manifest.json)

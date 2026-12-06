@@ -24,8 +24,8 @@
     "engine": "1.66.0-alpha-2026-11-18",
     "chromium": "1255 / Chrome 159.0.8154.6",
     "license": "Apache-2.0",
-    "install": "Locked npm package, documented CLI installer for Chromium, exported skill with HOP command guidance and upstream tool allowance removed",
-    "dependencies": "Node.js, npm, and supported Chromium system libraries"
+    "install": "pnpm-locked package, documented CLI installer for Chromium, exported skill with HOP command guidance and upstream tool allowance removed",
+    "dependencies": "Node.js, pnpm, and supported Chromium system libraries"
   },
   "context7": {
     "source": "https://github.com/upstash/context7",

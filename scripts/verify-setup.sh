@@ -41,7 +41,8 @@ for skill in .agents/skills/*/SKILL.md; do
 done
 
 echo "Browser interaction and screenshot"
-npm ls --all --silent >/dev/null || { echo "Run ./scripts/setup-dev.sh to install locked packages." >&2; exit 1; }
+[[ -x ./node_modules/.bin/playwright-cli ]] ||
+  { echo "Run ./scripts/setup-dev.sh to install locked packages." >&2; exit 1; }
 expected=$(node -p 'require("./package.json").devDependencies["@playwright/cli"]')
 [[ "$(./scripts/playwright.sh --version)" == "$expected" ]] ||
   { echo "Unexpected Playwright CLI version. Rerun setup-dev." >&2; exit 1; }

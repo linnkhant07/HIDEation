@@ -1,0 +1,198 @@
+import * as THREE from 'three';
+import { PRACTICE_MAP } from '@hop/shared';
+import type { PlayerState, Vec3 } from '@hop/shared';
+
+const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
+
+function nameplate(name: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 68;
+  const pen = canvas.getContext('2d')!;
+  pen.fillStyle = '#142019ee';
+  pen.roundRect(2, 2, 380, 64, 15);
+  pen.fill();
+  pen.font = '700 32px system-ui';
+  pen.fillStyle = '#fff8e3';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.fillText(name, 192, 36, 352);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+  sprite.position.y = 2.12;
+  sprite.scale.set(1.48, 0.26, 1);
+  return sprite;
+}
+
+function release(object: THREE.Object3D) {
+  object.traverse(node => {
+    if (node instanceof THREE.Mesh || node instanceof THREE.Line) node.geometry.dispose();
+    if (node instanceof THREE.Mesh || node instanceof THREE.Line || node instanceof THREE.Sprite) {
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if ('map' in material && material.map instanceof THREE.Texture) material.map.dispose();
+        material.dispose();
+      }
+    }
+  });
+}
+
+function avatar(player: PlayerState, local: boolean) {
+  const actor = new THREE.Group();
+  const suit = new THREE.MeshStandardMaterial({ color: COLORS[player.slot] });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x212b22 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.31, 0.54, 4, 8), suit);
+  body.position.y = 0.84;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), suit);
+  head.position.y = 1.46;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.13, 0.14), dark);
+  visor.position.set(0, 1.46, -0.21);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.36, 0.19), dark);
+  pack.position.set(0, 0.95, 0.28);
+  for (const side of [-1, 1]) {
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.29, 0.31), dark);
+    boot.position.set(side * 0.15, 0.16, -0.07);
+    actor.add(boot);
+  }
+  actor.add(body, head, visor, pack);
+  if (!local) actor.add(nameplate(player.name));
+  actor.position.set(player.position.x, player.position.y, player.position.z);
+  return actor;
+}
+
+export function createYard(host: HTMLElement) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8f9a82);
+  scene.fog = new THREE.FogExp2(0x8f9a82, 0.021);
+  const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 100);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.domElement.setAttribute('aria-label', 'Practice Yard 3D view');
+  host.append(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xfff3d6, 0x364c4a, 2.2));
+  const sun = new THREE.DirectionalLight(0xffd7a4, 2.15);
+  sun.position.set(-7, 14, 10);
+  scene.add(sun);
+
+  const solids = PRACTICE_MAP.solids.map(({ center, size, color }) => {
+    const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+    mesh.position.set(center.x, center.y, center.z);
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geometry),
+      new THREE.LineBasicMaterial({ color: 0x172b22, transparent: true, opacity: 0.32 }));
+    mesh.add(edge);
+    scene.add(mesh);
+    return mesh;
+  });
+
+  const grid = new THREE.GridHelper(32, 32, 0xb3ae83, 0x66786a);
+  grid.position.y = 0.013;
+  grid.scale.z = 0.84;
+  scene.add(grid);
+
+  for (const spawn of PRACTICE_MAP.spawns) {
+    const pad = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.61, 22),
+      new THREE.MeshBasicMaterial({ color: 0xd1b879, side: THREE.DoubleSide }));
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(spawn.x, 0.023, spawn.z);
+    scene.add(pad);
+  }
+
+  const beacons = new Map(PRACTICE_MAP.interactions.map(point => {
+    const group = new THREE.Group();
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.19, 0.78, 8),
+      new THREE.MeshStandardMaterial({ color: 0x29372e }));
+    post.position.y = -0.43;
+    const light = new THREE.MeshStandardMaterial({ color: 0xe5ae4f, emissive: 0xbd6925, emissiveIntensity: 0.45 });
+    group.add(post, new THREE.Mesh(new THREE.OctahedronGeometry(0.33), light));
+    group.position.set(point.position.x, point.position.y, point.position.z);
+    scene.add(group);
+    return [point.id, light] as const;
+  }));
+
+  const actors = new Map<string, THREE.Group>();
+  const follow = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+  const ray = new THREE.Raycaster();
+  const direction = new THREE.Vector3();
+  let cameraReady = false;
+
+  const resize = () => {
+    const width = Math.max(1, host.clientWidth);
+    const height = Math.max(1, host.clientHeight);
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(host);
+  resize();
+
+  function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
+    active: ReadonlySet<string>, dt: number) {
+    const ids = new Set(players.map(player => player.id));
+    for (const [id, actor] of actors) {
+      if (ids.has(id)) continue;
+      actors.delete(id);
+      scene.remove(actor);
+      release(actor);
+    }
+    let local: PlayerState | undefined;
+    for (const player of players) {
+      const isLocal = player.id === localId;
+      if (isLocal) local = player;
+      let actor = actors.get(player.id);
+      if (!actor) {
+        actor = avatar(player, isLocal);
+        actors.set(player.id, actor);
+        scene.add(actor);
+      }
+      const blend = 1 - Math.exp(-(isLocal ? 36 : 16) * dt);
+      direction.set(player.position.x, player.position.y, player.position.z);
+      if (actor.position.distanceToSquared(direction) > 9) actor.position.copy(direction);
+      else actor.position.lerp(direction, blend);
+      const angle = player.yaw - actor.rotation.y;
+      actor.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * blend;
+      actor.scale.y = THREE.MathUtils.lerp(actor.scale.y, player.sneak ? 0.77 : 1, blend);
+    }
+    for (const [id, light] of beacons) {
+      light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
+      light.emissive.setHex(active.has(id) ? 0x70e83a : 0xbd6925);
+    }
+    if (local) {
+      const { x, y, z } = local.position;
+      const sin = Math.sin(yaw);
+      const cos = Math.cos(yaw);
+      follow.set(x, y + 1.13, z);
+      eye.set(x + sin * 4.7 + cos * 0.72, y + 1.13 + Math.tan(pitch) * 4.7, z + cos * 4.7 - sin * 0.72);
+      direction.copy(eye).sub(follow);
+      ray.set(follow, direction.normalize());
+      ray.far = eye.distanceTo(follow);
+      const hit = ray.intersectObjects(solids, false)[0];
+      if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
+      if (!cameraReady || hit) camera.position.copy(eye);
+      else camera.position.lerp(eye, 1 - Math.exp(-28 * dt));
+      camera.lookAt(follow.x + cos * 0.58, follow.y, follow.z - sin * 0.58);
+      cameraReady = true;
+    } else {
+      camera.position.set(24, 20, 25);
+      camera.lookAt(0, 0, -1);
+    }
+    renderer.render(scene, camera);
+  }
+
+  return {
+    render,
+    dispose() {
+      observer.disconnect();
+      release(scene);
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+    },
+  };
+}
+
+export const positionText = (value: Vec3) => [value.x, value.y, value.z].map(n => n.toFixed(2)).join(', ');

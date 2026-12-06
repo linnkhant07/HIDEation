@@ -1,11 +1,26 @@
 {
-  "name": "hop-dev-tooling",
+  "name": "hop",
   "private": true,
+  "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": "^22.0.0 || >=24.0.0",
-    "npm": ">=10"
+    "node": "^22.12.0 || >=24.0.0",
+    "pnpm": "10.34.9"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @hop/shared build && pnpm --parallel --recursive dev",
+    "build": "pnpm --recursive build",
+    "typecheck": "pnpm --filter @hop/shared build && pnpm --recursive typecheck && tsc --noEmit",
+    "start": "HOP_SERVE_CLIENT=1 pnpm --filter @hop/server start",
+    "test": "pnpm --filter @hop/shared build && vitest run",
+    "test:e2e": "pnpm build && PLAYWRIGHT_BROWSERS_PATH=$PWD/.hop-tooling/browsers playwright test"
   },
   "devDependencies": {
-    "@playwright/cli": "0.1.25"
+    "@colyseus/sdk": "0.17.43",
+    "@hop/shared": "workspace:*",
+    "@playwright/cli": "0.1.25",
+    "@playwright/test": "1.66.0-alpha-2026-11-18",
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
   }
 }

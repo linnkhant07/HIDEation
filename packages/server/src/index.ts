@@ -1,0 +1,8 @@
+import { createServer } from './server.js';
+
+const port = Number(process.env.PORT ?? 2567);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.');
+const host = process.env.HOST ?? '0.0.0.0';
+const { server } = await createServer({ serveClient: process.env.HOP_SERVE_CLIENT === '1' });
+await server.listen(port, host);
+console.log(`HOP listening on http://${host}:${port}`);

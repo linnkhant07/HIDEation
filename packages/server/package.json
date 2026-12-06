@@ -1,0 +1,22 @@
+{
+  "name": "@hop/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@colyseus/core": "0.17.56",
+    "@colyseus/schema": "4.0.31",
+    "@colyseus/ws-transport": "0.17.13",
+    "@hop/shared": "workspace:*",
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "tsx": "4.23.15"
+  }
+}

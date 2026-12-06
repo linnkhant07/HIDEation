@@ -2,7 +2,7 @@
 
 ## Start from a fresh checkout
 
-Install Git, Bash, Node.js 22 or 24+ and npm 10+. Game Studio setup uses curl and tar. Run these commands in macOS, a Playwright-supported Linux distribution, or WSL with the tools installed inside WSL. Launch the agent in the same environment. On Linux, if Chromium reports missing system libraries, run `./scripts/setup-dev.sh --with-os-deps` to request Playwright's distribution-specific packages. That option can require administrator privileges.
+Install Git, Bash, Node.js 22.12+ on the 22.x line or Node.js 24+, and pnpm 10.34.9. Game Studio setup uses curl and tar. Run these commands in macOS, a Playwright-supported Linux distribution, or WSL with the tools installed inside WSL. Launch the agent in the same environment. On Linux, if Chromium reports missing system libraries, run `./scripts/setup-dev.sh --with-os-deps` to request Playwright's distribution-specific packages. That option can require administrator privileges.
 
 ```sh
 git clone https://github.com/linnkhant07/HIDEation.git hop
@@ -12,7 +12,7 @@ cd hop
 ./scripts/verify-setup.sh
 ```
 
-Open your preferred coding agent at the repository root. Restart the session after skill or configuration changes. The tooling scripts work even if no coding agent is installed. Each developer can install and sign in to their chosen client under its own terms.
+Run `pnpm dev` to start the game. Open your preferred coding agent at the repository root. Restart the session after skill or configuration changes. The tooling scripts work even if no coding agent is installed. Each developer can install and sign in to their chosen client under its own terms.
 
 - **On clone** you get the shared skills, license notices, agent instructions, and project Context7 configurations. [Tooling manifest](tooling-manifest.json)
 - **After setup** you have locked Playwright packages in `node_modules/` and Chromium in `.hop-tooling/browsers/`, a pinned Game Studio copy in `.hop-tooling/game-studio/`, and generated relative links in `.claude/skills/`. Run setup in each new checkout or worktree.
