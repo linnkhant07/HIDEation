@@ -1,11 +1,12 @@
 import { MAX_PLAYERS } from './contracts.js';
+import { OFFICE_MAP } from './office-map.js';
 import type { Box, MapDefinition, Vec3 } from './contracts.js';
 
 const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
   ({ id, center: position(x, y, z), size: position(w, h, d), color });
 
-export const PRACTICE_MAP: MapDefinition = {
+export const ORIGINAL_PRACTICE_MAP: MapDefinition = {
   id: 'practice-yard',
   name: 'Practice Yard',
   solids: [
@@ -62,3 +63,5 @@ export function validateMap(map: MapDefinition): string[] {
   }
   return errors;
 }
+
+export { OFFICE_MAP as PRACTICE_MAP };
