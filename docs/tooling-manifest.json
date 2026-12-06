@@ -1,0 +1,59 @@
+{
+  "pstack": {
+    "source": "https://github.com/mdsmithaustin/pstack",
+    "revision": "8e48105aba17c2c878fbbbb48e6135fc46d5e1fe",
+    "license": "MIT",
+    "install": "Vendored portable subset. See .agents/licenses/pstack.txt.",
+    "dependencies": "Git for history, agent-native delegation when permitted, Python 3 for optional harness helpers"
+  },
+  "gameStudio": {
+    "source": "https://github.com/openai/plugins/tree/981b02c0c44058b595f3b4180002c3ae3c806d40/plugins/game-studio",
+    "revision": "981b02c0c44058b595f3b4180002c3ae3c806d40",
+    "version": "0.1.2",
+    "license": "MIT declared by the upstream plugin descriptor",
+    "archive": "https://codeload.github.com/openai/plugins/tar.gz/981b02c0c44058b595f3b4180002c3ae3c806d40",
+    "sha256": "1337583f13b236b59a2db4f17e11e51aaebe0cec6461273161645738e6d46401",
+    "install": "Required pinned archive extraction into .hop-tooling/game-studio via setup-agents. No plugin activation needed.",
+    "dependencies": "curl and tar for setup. Python 3 and Pillow for optional 2D sprite scripts."
+  },
+  "playwright": {
+    "source": "https://github.com/microsoft/playwright-cli",
+    "version": "0.1.25",
+    "publishedRevision": "c872a33cec77fa03c28fa7c6d1ad99d15d04ce42",
+    "reviewedRevision": "bca79d3697a752a0b7fbfaeb09bcff18b9dab0a2",
+    "engine": "1.66.0-alpha-2026-11-18",
+    "chromium": "1255 / Chrome 159.0.8154.6",
+    "license": "Apache-2.0",
+    "install": "Locked npm package, documented CLI installer for Chromium, exported skill with HOP command guidance and upstream tool allowance removed",
+    "dependencies": "Node.js, npm, and supported Chromium system libraries"
+  },
+  "context7": {
+    "source": "https://github.com/upstash/context7",
+    "revision": "1a77754d9e40ecf82849bd55bd5917dc2116cf1c",
+    "license": "MIT",
+    "install": "Vendored skill and project-level Streamable HTTP MCP configuration",
+    "dependencies": "Network access to https://mcp.context7.com/mcp. Hosted service is independently versioned. A personal API key is optional for higher limits."
+  },
+  "impeccable": {
+    "source": "https://github.com/pbakaus/impeccable",
+    "revision": "2c8eadfe116fd49e53ac8bc7e0b90495758335e5",
+    "engine": "0.1.35",
+    "license": "Apache-2.0 with upstream third-party notices",
+    "install": "Vendored project skill with upstream launcher and engine checksums. Optional engine installed with setup-agents --with-impeccable.",
+    "dependencies": "Optional platform-specific release binary plus Chrome or Edge for rendered detector checks"
+  },
+  "imageGen": {
+    "source": "https://github.com/openai/skills/tree/49f948faa9258a0c61caceaf225e179651397431/skills/.system/imagegen",
+    "referenceRevision": "49f948faa9258a0c61caceaf225e179651397431",
+    "license": "Apache-2.0",
+    "install": "Host-provided system skill and image tool when available",
+    "dependencies": "Host image generation access. HOP also supports procedural, placeholder, or licensed assets."
+  },
+  "threeJsGameSkills": {
+    "source": "https://github.com/majidmanzarpour/threejs-game-skills",
+    "revision": "8cbda8bbfeb9b47b4c683bc32edb9bf04e3e16e2",
+    "license": "MIT",
+    "install": "Vendored graphics, VFX, gameplay, and profiler specialists",
+    "dependencies": "Three.js when used in the game. Python 3 for optional upstream scaffold helper. External asset generators are outside this profile."
+  }
+}
