@@ -34,7 +34,11 @@ export class HuntRoom extends PracticeRoom {
   }
 
   override onAuth(_client: Client, options?: { huntProtocol?: unknown }) {
-    return options?.huntProtocol === HUNT_PROTOCOL && !this.playing;
+    if (options?.huntProtocol !== HUNT_PROTOCOL) {
+      throw new ServerError(ErrorCode.AUTH_FAILED, 'This client cannot join the match. Reload the game and try again.');
+    }
+    if (this.playing) throw new ServerError(ErrorCode.MATCHMAKE_UNHANDLED, 'The round is already underway.');
+    return true;
   }
 
   override onJoin(client: Client, options?: { name?: unknown }) {

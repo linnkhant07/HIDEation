@@ -3,7 +3,7 @@
 Run `./scripts/setup-dev.sh` on a fresh checkout, then `pnpm dev`. Open [localhost:5173](http://localhost:5173).
 
 - **Office Tower practice** has two mint-colored stations just behind the spawn row. Approach a station and press E or click its prompt to play Codeword or Minesweeper. Use the CCTV menu to preview fixed feeds. Practice puzzles award no powers.
-- **Office Tower match** uses the tower layout and match anchors. **Fixture match** exercises the same systems in a small arena. Join using the same mode and room code as the host. A hunt supports two to six players.
+- **Office Tower match** uses the tower layout and match anchors. **Fixture match** exercises the same systems in a small arena. Join with the room code before the host starts the round. The code selects the map and mode. A hunt supports two to six players.
 - Before starting or rematching, the host can set the hider and seeker speed from 75% to 150% of each team's base movement and choose a supported team split. Automatic splits for two through six players are 1v1, 2v1, 3v1, 3v2, and 4v2. The server fills both teams when the round starts.
 - The host selects Tag, Name-tag code, or Water blaster before starting a round. Seekers can press F to tag or fire when the target prompt appears. Name-tag mode reveals a four-digit code only to a seeker in reach and sight of that hider. Enter the visible code to attempt capture.
 - During the hunt, play a station to earn a team-appropriate power. Each player can earn one reward per station per round. Open Match tools for inventory, cooldowns, target selection, radio peers, and permitted CCTV feeds. Nearby prompts cover pass pickup and recovery, jail rescue, and escape.

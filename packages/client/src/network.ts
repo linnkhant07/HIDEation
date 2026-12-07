@@ -1,4 +1,4 @@
-import { Client } from '@colyseus/sdk';
+import { Client, ErrorCode, MatchMakeError } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { DEFAULT_MAP, HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_CODE_PATTERN, ROOM_TYPE } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
@@ -17,21 +17,37 @@ function endpoint() {
   return url.origin;
 }
 
+class HopClient extends Client {
+  protected override createRoom<T>(name: string, schema?: new () => T) {
+    // The reservation identifies the room. App calls use PracticeState, the base of both schemas.
+    const roomState = isHunt(name) ? HuntState : PracticeState;
+    return super.createRoom<T>(name, schema ?? (roomState as unknown as new () => T));
+  }
+}
+
 export async function enterRoom(name: string, code?: string, mode: GameMode = 'practice'): Promise<PracticeConnection> {
-  const client = new Client(endpoint());
-  const options = isHunt(mode) ? { name, huntProtocol: HUNT_PROTOCOL } : { name };
-  const schema = isHunt(mode) ? HuntState : PracticeState;
   const normalized = code?.trim().toUpperCase();
   if (normalized !== undefined && !ROOM_CODE_PATTERN.test(normalized)) {
     throw new Error('Enter the 10-character room code.');
   }
-  const room = normalized
-    ? await client.joinById<PracticeState>(normalized, options, schema)
-    : await client.create<PracticeState>(mode, options, schema);
-  room.reconnection.enabled = false;
-  if (room.name !== mode) {
-    await room.leave();
-    throw new Error('Choose the same room mode as the host.');
+
+  const client = new HopClient(endpoint());
+  const options = { name, huntProtocol: HUNT_PROTOCOL };
+  try {
+    const room = normalized
+      ? await client.joinById<PracticeState>(normalized, options)
+      : await client.create<PracticeState>(mode, options);
+    room.reconnection.enabled = false;
+    return room;
+  } catch (error) {
+    if (normalized && error instanceof MatchMakeError && error.code === ErrorCode.MATCHMAKE_INVALID_ROOM_ID) {
+      if (error.message.endsWith(' is locked')) {
+        throw new Error('That room is full or the match has already started. Try again when the lobby is open.');
+      }
+      if (error.message.endsWith(' not found')) {
+        throw new Error('Room not found. Check the code and make sure you’re using the same game URL as the host.');
+      }
+    }
+    throw error;
   }
-  return room;
 }

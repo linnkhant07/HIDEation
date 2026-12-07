@@ -103,9 +103,9 @@ test('shows host match settings and lets two players start a duel', async ({ bro
     const code = (await page.getByTestId('room-code').textContent())!;
     await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
     await guest.goto('/');
-    await guest.getByLabel('Room mode').selectOption('hunt');
     await guest.getByLabel('Room code').fill(code);
     await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(guest.getByTestId('room-code')).toHaveText(code, { timeout: 4000 });
 
     await expect(page.getByText('1 hider · 1 seeker', { exact: true })).toBeVisible();
     await expect(guest.getByLabel('Hider speed')).toHaveCount(0);
@@ -127,6 +127,12 @@ test('shows host match settings and lets two players start a duel', async ({ bro
     await page.getByRole('button', { name: 'Start match' }).click();
     await expect(page.getByText('Head start', { exact: true })).toBeVisible();
     await expect(guest.getByText('Head start', { exact: true })).toBeVisible();
+
+    const late = await context.newPage();
+    await late.goto('/');
+    await late.getByLabel('Room code').fill(code);
+    await late.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(late.getByRole('alert')).toHaveText(/room is full or the match has already started/i);
   } finally {
     await context.close();
   }

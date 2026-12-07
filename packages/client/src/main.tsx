@@ -117,7 +117,7 @@ function App() {
             <label htmlFor="guest">Guest name</label>
             <input id="guest" autoComplete="nickname" placeholder="Optional" value={guest} maxLength={22}
               onChange={event => setGuest(event.target.value)} />
-            <label htmlFor="game-mode">Room mode</label>
+            <label htmlFor="game-mode">Room mode (host only)</label>
             <select id="game-mode" value={mode} onChange={event => setMode(event.target.value as GameMode)}>
               <option value="practice">Office Tower practice</option>
               <option value="office-hunt">Office Tower match</option>
