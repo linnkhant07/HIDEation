@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MAX_PLAYERS, PRACTICE_MAP, SIM_HZ } from '@hop/shared';
+import { MAX_PLAYERS, DEFAULT_MAP, SIM_HZ } from '@hop/shared';
 import { enterRoom } from './network';
 import type { PracticeConnection } from './network';
 import { startPlay } from './play';
@@ -91,7 +91,7 @@ function App() {
     <main className="play-screen">
       <div ref={host} className="yard" />
       <header className="room-bar">
-        <div className="room-info"><h1>{PRACTICE_MAP.name} fixture</h1><a href="/">Back to menu</a></div>
+        <div className="room-info"><h1>{DEFAULT_MAP.name} fixture</h1><a href="/">Back to menu</a></div>
       </header>
       {renderError && <div className="render-error" role="alert">{renderError}</div>}
     </main>
@@ -129,7 +129,7 @@ function App() {
         <>
           <header className="room-bar">
             <div className="room-info">
-              <h1>{PRACTICE_MAP.name}</h1>
+              <h1>{DEFAULT_MAP.name}</h1>
               <div className="room-code"><span>Room code</span> <code data-testid="room-code">{room.roomId}</code>
                 <button type="button" onClick={() => void copyCode()}>{copyStatus === 'Copied' ? 'Copied' : 'Copy'}</button>
               </div>
@@ -147,9 +147,10 @@ function App() {
           </ul>}
           {readout?.nearby && <div className="interact"><kbd>E</kbd> Toggle {readout.nearby.label.toLowerCase()}</div>}
           <footer className="hud-bar">
-            <div className="hud-status"><span className={readout?.beaconActive ? 'signal active' : 'signal'} />
-              Beacon {readout?.beaconActive ? 'on' : 'off'}
-            </div>
+            {readout?.nearby && <div className="hud-status">
+              <span className={readout.nearbyActive ? 'signal active' : 'signal'} />
+              {readout.nearby.label} {readout.nearbyActive ? 'on' : 'off'}
+            </div>}
             <div className="hud-actions">
               <button type="button" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>Controls</button>
               <button type="button" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>Diagnostics</button>

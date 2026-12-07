@@ -1,4 +1,4 @@
-import { FIXED_DT, INTERACT_DISTANCE, MOCK_PLAYERS, PRACTICE_MAP, SIM_HZ, distance } from '@hop/shared';
+import { FIXED_DT, INTERACT_DISTANCE, MOCK_PLAYERS, DEFAULT_MAP, SIM_HZ, distance } from '@hop/shared';
 import type { InputFrame, InteractionPoint, PlayerState } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import type { PracticeState } from '@hop/shared/state';
@@ -9,7 +9,7 @@ export type Readout = {
   self?: PlayerState;
   roster: readonly PlayerState[];
   nearby?: InteractionPoint;
-  beaconActive: boolean;
+  nearbyActive: boolean;
   ack: number;
   fps: number;
   ping?: number;
@@ -63,7 +63,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   void import('@hop/shared/physics').then(async ({ initializePhysics, LobbyPhysics }) => {
     await initializePhysics();
     if (disposed) return;
-    physics = new LobbyPhysics(PRACTICE_MAP);
+    physics = new LobbyPhysics(DEFAULT_MAP);
     receive(room.state);
   }).catch(() => {
     if (!disposed) onFailure('The physics engine could not load.');
@@ -158,7 +158,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       const self = { ...previous, ...local.pose, yaw, sneak: pressed('KeyC', 'ControlLeft', 'ControlRight') };
       players = roster.map(player => player.id === room.sessionId ? self : player);
       const origin = { ...local.pose.position, y: local.pose.position.y + 1 };
-      nearby = PRACTICE_MAP.interactions.find(point =>
+      nearby = DEFAULT_MAP.interactions.find(point =>
         distance(origin, point.position) <= INTERACT_DISTANCE && physics!.hasLineOfSight(origin, point.position));
     }
     yard.render(players, room.sessionId, yaw, pitch, active, dt);
@@ -172,7 +172,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     }
     if (sinceReport >= 0.15) {
       report({
-        self: previous, roster, nearby, beaconActive: active.has('yard-beacon'),
+        self: previous, roster, nearby, nearbyActive: nearby !== undefined && active.has(nearby.id),
         ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping,
       });
       frames = 0;

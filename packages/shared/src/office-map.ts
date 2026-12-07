@@ -272,5 +272,7 @@ export const OFFICE_MAP: MapDefinition = {
     position(-5, 0.06, 7), position(-2.7, 0.06, 7), position(-0.4, 0.06, 7),
     position(1.9, 0.06, 7), position(4.2, 0.06, 7), position(6, 0.06, 7),
   ],
-  interactions: [],
+  interactions: [
+    { id: 'lobby-beacon', label: 'Training beacon', position: position(-2.7, 0.85, 3.6), kind: 'toggle' },
+  ],
 };

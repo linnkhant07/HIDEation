@@ -3,9 +3,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { IDLE, ROOM_CODE_PATTERN, ROOM_TYPE } from '@hop/shared';
+import { IDLE, INTERACT_DISTANCE, ROOM_CODE_PATTERN, ROOM_TYPE } from '@hop/shared';
 import { PracticeState } from '@hop/shared/state';
 import { createServer } from '../packages/server/src/server.js';
+import { SWITCH, TEST_MAP, WALL } from './test-map.js';
 
 type Connection = Room<unknown, PracticeState>;
 let running: Awaited<ReturnType<typeof createServer>>;
@@ -13,7 +14,7 @@ let endpoint: string;
 const sessions: Connection[] = [];
 
 beforeAll(async () => {
-  running = await createServer({ handleSignals: false });
+  running = await createServer({ handleSignals: false, map: TEST_MAP });
   await running.server.listen(0, '127.0.0.1');
   const address = running.transport.server?.address() as AddressInfo;
   endpoint = `http://127.0.0.1:${address.port}`;
@@ -51,7 +52,9 @@ it('hosts six private clients, synchronizes physics and interactions, and isolat
   const party = [first, ...others];
   const isolated = await session(undefined, 'Other room');
   const id = first.sessionId;
-  const beacon = 'yard-beacon';
+  const switchId = SWITCH.id;
+  const spawn = TEST_MAP.spawns[0];
+  const wallFace = WALL.center.z + WALL.size.z / 2;
   await eventually(() => {
     for (const room of party) {
       expect(room.state.players.size).toBe(6);
@@ -63,10 +66,10 @@ it('hosts six private clients, synchronizes physics and interactions, and isolat
   expect(isolated.roomId).not.toBe(first.roomId);
   await expect(new Client(endpoint).joinById(first.roomId)).rejects.toThrow();
 
-  first.send('interact', { id: beacon });
+  first.send('interact', { id: switchId });
   first.send('input', { ...IDLE, x: 99, seq: 999, position: { x: 0, y: 50, z: -80 } });
   await delay(125);
-  expect(first.state.interactions.get(beacon)?.uses).toBe(0);
+  expect(first.state.interactions.get(switchId)?.uses).toBe(0);
   expect(first.state.players.get(id)?.ack).toBe(0);
 
   let seq = 0;
@@ -77,28 +80,28 @@ it('hosts six private clients, synchronizes physics and interactions, and isolat
     }
   }
 
-  await drive(17);
+  await drive(20);
   await eventually(() => {
-    for (const room of party) expect(room.state.players.get(id)?.z).toBeLessThan(5.2);
+    for (const room of party) expect(room.state.players.get(id)?.z).toBeLessThan(SWITCH.position.z + INTERACT_DISTANCE);
   });
-  first.send('interact', { id: beacon });
+  first.send('interact', { id: switchId });
   await eventually(() => {
     for (const room of party) {
-      expect(room.state.interactions.get(beacon)?.active).toBe(true);
-      expect(room.state.interactions.get(beacon)?.by).toBe(id);
+      expect(room.state.interactions.get(switchId)?.active).toBe(true);
+      expect(room.state.interactions.get(switchId)?.by).toBe(id);
     }
   });
-  expect(isolated.state.interactions.get(beacon)?.active).toBe(false);
+  expect(isolated.state.interactions.get(switchId)?.active).toBe(false);
   expect(isolated.state.players.has(id)).toBe(false);
 
-  await drive(45);
+  await drive(55);
   await eventually(() => {
     for (const room of party) {
       const player = room.state.players.get(id)!;
       expect(player.ack).toBe(seq);
-      expect(player.z).toBeGreaterThan(-0.34);
-      expect(player.z).toBeLessThan(-0.22);
-      expect(player.x).toBeCloseTo(-5, 2);
+      expect(player.z).toBeGreaterThan(wallFace);
+      expect(player.z).toBeLessThan(wallFace + 0.5);
+      expect(player.x).toBeCloseTo(spawn.x, 2);
     }
   });
   await others[4].leave();

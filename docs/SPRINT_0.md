@@ -4,7 +4,7 @@
 
 - `packages/client` contains Vite, React menus and HUD, a Three.js scene and third-person camera, and a Colyseus client. The local player predicts movement using the shared Rapier controller, replays pending inputs after server acknowledgments, and smooths the rendered position. Remote avatars interpolate toward server snapshots.
 - `packages/server` contains the Colyseus room, input and interaction validation, and the authoritative Rapier world. It applies at most one move per player per 30 Hz tick and sends state patches at 20 Hz. Room IDs are randomly generated ten-character invite codes, and rooms are private and capped at six seats.
-- `packages/shared` contains plain TypeScript contracts, fixtures, the practice map, Colyseus schema definitions, and the movement controller. Only practice and the beacon interaction are implemented. Inventory, capture, and rewards are shapes for future work.
+- `packages/shared` contains plain TypeScript contracts, fixtures, the default map, Colyseus schema definitions, and the movement controller. Office Tower is the default practice map. Toggle interactions are implemented. Inventory, capture, and rewards are shapes for future work.
 
 Clients send an input sequence, movement axes, camera yaw, and sprint or sneak intent. The server owns player position and interaction state. Interaction requests carry an object ID. The server checks range and line of sight before toggling the beacon. Room state lives in memory and is lost when the room empties or the server restarts.
 
@@ -13,7 +13,7 @@ Clients send an input sequence, movement axes, camera yaw, and sprint or sneak i
 - Distances are in metres with Y up. A box uses a center position and full dimensions. Spawn positions are the player’s feet. At yaw zero, forward is negative Z.
 - Give each box and interaction a unique ID. Provide at least six spawns clear of solid geometry. Keep stairs shallow enough for the current controller’s 0.25 m step height and give each step at least 0.34 m of tread.
 - The same solid boxes build the Three.js meshes and the server and client Rapier colliders. Decorative scene primitives do not add collision. An interaction has an ID, label, position, and supported kind. The shipped beacon uses the toggle kind.
-- `validateMap` checks basic geometry, IDs, and spawn overlaps, and the server rejects an invalid startup map. Use the fixture preview and walk the routes in a room to check traversability, visibility, and interaction placement. The fixture has a west test wall and an east stair route used by automated checks.
+- `validateMap` checks basic geometry, IDs, and spawn overlaps, and the server rejects an invalid startup map. Use the fixture preview and walk the routes in a room to check traversability, visibility, and interaction placement. Automated physics and multiplayer checks use minimal test-only geometry. The browser smoke test opens the current default and checks room flow independently of the layout.
 
 ## Local and staging
 

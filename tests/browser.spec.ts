@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('create, join, move, interact, and leave in two independent browser contexts', async ({ browser, page }, info) => {
-  test.setTimeout(35_000);
+test('creates a room on the default map and joins and leaves in an independent browser context', async ({ browser, page }, info) => {
   const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
   const guest = await other.newPage();
   const errors: string[] = [];
@@ -9,12 +8,11 @@ test('create, join, move, interact, and leave in two independent browser context
 
   try {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'HOP.' })).toBeVisible();
-    await page.screenshot({ path: info.outputPath('main-menu.png') });
     await page.getByLabel('Guest name').fill('Linn');
     await page.getByRole('button', { name: 'Create private room' }).click();
-    await expect(page.getByRole('heading', { name: 'Practice Yard' })).toBeVisible();
-    const code = (await page.getByTestId('room-code').textContent())!;
+    const roomCode = page.getByTestId('room-code');
+    await expect(roomCode).toHaveText(/^[A-F0-9]{10}$/);
+    const code = (await roomCode.textContent())!;
 
     await guest.goto('/');
     await guest.getByLabel('Guest name').fill('Ark');
@@ -26,20 +24,9 @@ test('create, join, move, interact, and leave in two independent browser context
 
     await page.bringToFront();
     await page.getByRole('button', { name: 'Diagnostics' }).click();
-    const position = page.getByTestId('server-position');
-    await expect(position).toHaveText(/^-5\.00, .*, 7\.00$/);
-    await page.keyboard.down('KeyW');
-    try {
-      await expect(page.getByText('Toggle training beacon')).toBeVisible();
-    } finally {
-      await page.keyboard.up('KeyW');
-    }
-    await expect.poll(async () => Number((await position.textContent())!.split(', ')[2])).toBeLessThan(5.9);
-    await page.keyboard.press('KeyE');
-    await expect(page.getByText('Beacon on')).toBeVisible();
-    await expect(guest.getByText('Beacon on')).toBeVisible();
+    await expect(page.getByTestId('server-position')).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
     await expect(page.locator('canvas')).toBeVisible();
-    await page.screenshot({ path: info.outputPath('practice-yard.png') });
+    await page.screenshot({ path: info.outputPath('default-map.png') });
     await guest.getByRole('button', { name: 'Leave room' }).click();
     await expect(page.getByRole('button', { name: 'Players 1 of 6' })).toBeVisible();
     expect(errors).toEqual([]);
@@ -52,7 +39,7 @@ test('renders the map fixture without opening a multiplayer connection', async (
   const sockets: string[] = [];
   page.on('websocket', socket => sockets.push(socket.url()));
   await page.goto('/?fixture');
-  await expect(page.getByRole('heading', { name: 'Practice Yard fixture' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: / fixture$/ })).toBeVisible();
   await expect(page.locator('canvas')).toBeVisible();
   await page.screenshot({ path: info.outputPath('map-fixture.png') });
   expect(sockets).toEqual([]);

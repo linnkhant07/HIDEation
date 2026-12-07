@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PRACTICE_MAP, LOCKERS, ROOMS } from '@hop/shared';
+import { DEFAULT_MAP, OFFICE_MAP, LOCKERS, ROOMS } from '@hop/shared';
 import type { PlayerState, Vec3 } from '@hop/shared';
 
 const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
@@ -68,7 +68,7 @@ export function createYard(host: HTMLElement) {
   const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 100);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-  renderer.domElement.setAttribute('aria-label', 'Practice Yard 3D view');
+  renderer.domElement.setAttribute('aria-label', `${DEFAULT_MAP.name} 3D view`);
   host.append(renderer.domElement);
 
   scene.add(new THREE.HemisphereLight(0xfff3d6, 0x364c4a, 2.2));
@@ -76,7 +76,7 @@ export function createYard(host: HTMLElement) {
   sun.position.set(-7, 14, 10);
   scene.add(sun);
 
-  const solids = PRACTICE_MAP.solids.map(({ center, size, color }) => {
+  const solids = DEFAULT_MAP.solids.map(({ center, size, color }) => {
     const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
     mesh.position.set(center.x, center.y, center.z);
@@ -87,7 +87,7 @@ export function createYard(host: HTMLElement) {
     return mesh;
   });
 
-   for (const locker of LOCKERS) {
+  for (const locker of DEFAULT_MAP === OFFICE_MAP ? LOCKERS : []) {
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 64;
@@ -109,7 +109,7 @@ export function createYard(host: HTMLElement) {
     scene.add(label);
   }
 
-  for (const room of ROOMS) {
+  for (const room of DEFAULT_MAP === OFFICE_MAP ? ROOMS : []) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 128;
@@ -138,7 +138,7 @@ export function createYard(host: HTMLElement) {
   grid.scale.z = 0.84;
   scene.add(grid);
 
-  for (const spawn of PRACTICE_MAP.spawns) {
+  for (const spawn of DEFAULT_MAP.spawns) {
     const pad = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.61, 22),
       new THREE.MeshBasicMaterial({ color: 0xd1b879, side: THREE.DoubleSide }));
     pad.rotation.x = -Math.PI / 2;
@@ -146,7 +146,7 @@ export function createYard(host: HTMLElement) {
     scene.add(pad);
   }
 
-  const beacons = new Map(PRACTICE_MAP.interactions.map(point => {
+  const indicators = new Map(DEFAULT_MAP.interactions.map(point => {
     const group = new THREE.Group();
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.19, 0.78, 8),
       new THREE.MeshStandardMaterial({ color: 0x29372e }));
@@ -203,7 +203,7 @@ export function createYard(host: HTMLElement) {
       actor.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * blend;
       actor.scale.y = THREE.MathUtils.lerp(actor.scale.y, player.sneak ? 0.77 : 1, blend);
     }
-    for (const [id, light] of beacons) {
+    for (const [id, light] of indicators) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
       light.emissive.setHex(active.has(id) ? 0x70e83a : 0xbd6925);
     }

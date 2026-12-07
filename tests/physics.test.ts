@@ -1,29 +1,27 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { IDLE, MOCK_PLAYERS, PRACTICE_MAP, validateMap } from '@hop/shared';
+import { DEFAULT_MAP, IDLE, MAX_PLAYERS, validateMap } from '@hop/shared';
 import { initializePhysics, LobbyPhysics } from '@hop/shared/physics';
+import { TEST_MAP, WALL } from './test-map.js';
 
 beforeAll(initializePhysics);
 
-describe('shared practice map and movement', () => {
-  it('provides six safe spawn points and stable IDs for map authors', () => {
-    expect(validateMap(PRACTICE_MAP)).toEqual([]);
-    expect(MOCK_PLAYERS).toHaveLength(6);
-    const floor = PRACTICE_MAP.solids[0];
-    const broken = { ...PRACTICE_MAP, solids: [...PRACTICE_MAP.solids, floor], spawns: [floor.center] };
+describe('map contract and movement', () => {
+  it('accepts the current default and rejects duplicate IDs and unsafe spawn points', () => {
+    expect(validateMap(DEFAULT_MAP)).toEqual([]);
+    const broken = { ...TEST_MAP, solids: [...TEST_MAP.solids, WALL], spawns: [WALL.center] };
     expect(validateMap(broken)).toEqual(expect.arrayContaining([
       expect.stringContaining('unique'), expect.stringContaining('intersects'),
-      'Provide at least 6 finite spawn points.',
+      `Provide at least ${MAX_PLAYERS} finite spawn points.`,
     ]));
   });
 
   it('applies gravity, separates walk/sprint/sneak, and normalizes diagonal movement', () => {
-    const world = new LobbyPhysics(PRACTICE_MAP);
+    const world = new LobbyPhysics(TEST_MAP);
     try {
-      const spawn = { x: 1, y: 2, z: 9 };
-      const actor = world.addCharacter(spawn);
+      const actor = world.addCharacter({ ...TEST_MAP.spawns[0], y: 2 });
       for (let tick = 0; tick < 30; tick++) world.move(actor, IDLE);
       expect(actor.pose.grounded).toBe(true);
-      expect(actor.pose.position.y).toBeCloseTo(0.018, 1);
+      expect(actor.pose.position.y).toBeCloseTo(0, 1);
       const start = actor.pose;
       const walk = world.move(actor, { ...IDLE, z: -1 });
       world.reset(actor, start);
@@ -41,19 +39,19 @@ describe('shared practice map and movement', () => {
     }
   });
 
-  it('climbs the fixture stairs and keeps a capsule out of a wall', () => {
-    const world = new LobbyPhysics(PRACTICE_MAP);
+  it('climbs a low step and stops at a tall obstacle', () => {
+    const step = { ...WALL, center: { x: 4, y: 0.1, z: 2 }, size: { x: 2, y: 0.2, z: 3 } };
+    const world = new LobbyPhysics({ ...TEST_MAP, solids: [...TEST_MAP.solids, step] });
     try {
-      const stairs = world.addCharacter(PRACTICE_MAP.spawns[5]);
-      const obstacle = world.addCharacter(PRACTICE_MAP.spawns[0]);
-      for (let tick = 0; tick < 65; tick++) {
-        world.move(stairs, { ...IDLE, z: -1 });
-        world.move(obstacle, { ...IDLE, z: -1 });
-      }
-      expect(stairs.pose.position.y).toBeGreaterThan(1.35);
-      expect(stairs.pose.position.z).toBeLessThan(-1);
-      expect(obstacle.pose.position.z).toBeGreaterThan(-0.34);
-      expect(obstacle.pose.position.z).toBeLessThan(-0.22);
+      const climber = world.addCharacter(TEST_MAP.spawns[4]);
+      const walker = world.addCharacter(TEST_MAP.spawns[0]);
+      for (let tick = 0; tick < 32; tick++) world.move(climber, { ...IDLE, z: -1 });
+      expect(climber.pose.grounded).toBe(true);
+      expect(climber.pose.position.y).toBeCloseTo(step.size.y, 1);
+      for (let tick = 0; tick < 90; tick++) world.move(walker, { ...IDLE, z: -1 });
+      const wallFace = WALL.center.z + WALL.size.z / 2;
+      expect(walker.pose.position.z).toBeGreaterThan(wallFace);
+      expect(walker.pose.position.z).toBeLessThan(wallFace + 0.5);
     } finally {
       world.dispose();
     }

@@ -1,15 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
-import { FIXED_DT, IDLE, INTERACT_DISTANCE, MAX_PLAYERS, PRACTICE_MAP, distance, readInput } from '@hop/shared';
-import type { InputFrame } from '@hop/shared';
+import { FIXED_DT, IDLE, INTERACT_DISTANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
+import type { InputFrame, MapDefinition } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
 import type { Character } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
 
-export class PracticeRoom extends Room<{ state: PracticeState }> {
+export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
+  protected abstract map: MapDefinition;
   maxClients = MAX_PLAYERS;
   patchRate = 50;
   maxMessagesPerSecond = 90;
@@ -21,9 +22,9 @@ export class PracticeRoom extends Room<{ state: PracticeState }> {
   async onCreate() {
     this.roomId = randomBytes(5).toString('hex').toUpperCase();
     await this.setPrivate(true, false);
-    this.physics = new LobbyPhysics(PRACTICE_MAP);
-    this.state.mapId = PRACTICE_MAP.id;
-    for (const point of PRACTICE_MAP.interactions) this.state.interactions.set(point.id, new Interaction());
+    this.physics = new LobbyPhysics(this.map);
+    this.state.mapId = this.map.id;
+    for (const point of this.map.interactions) this.state.interactions.set(point.id, new Interaction());
     this.onMessage<unknown>('input', (client, payload) => {
       const input = readInput(payload);
       const session = this.sessions.get(client.sessionId);
@@ -38,8 +39,8 @@ export class PracticeRoom extends Room<{ state: PracticeState }> {
 
   onJoin(client: Client, options?: { name?: unknown }) {
     const occupied = new Set(Array.from(this.state.players.values(), player => player.slot));
-    const slot = PRACTICE_MAP.spawns.findIndex((_, index) => index < MAX_PLAYERS && !occupied.has(index));
-    const spawn = PRACTICE_MAP.spawns[slot];
+    const slot = this.map.spawns.findIndex((_, index) => index < MAX_PLAYERS && !occupied.has(index));
+    const spawn = this.map.spawns[slot];
     const character = this.physics.addCharacter(spawn);
     const guest = typeof options?.name === 'string'
       ? Array.from(options.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()).slice(0, 22).join('')
@@ -70,7 +71,7 @@ export class PracticeRoom extends Room<{ state: PracticeState }> {
       const pose = this.physics.move(session.character, input ?? IDLE);
       if (pose.position.y < -12) {
         this.physics.reset(session.character, {
-          position: PRACTICE_MAP.spawns[player.slot], verticalSpeed: 0, grounded: false,
+          position: this.map.spawns[player.slot], verticalSpeed: 0, grounded: false,
         });
       }
       const { position, verticalSpeed, grounded } = session.character.pose;
@@ -81,7 +82,7 @@ export class PracticeRoom extends Room<{ state: PracticeState }> {
 
   private interact(sessionId: string, payload: unknown) {
     if (!payload || typeof payload !== 'object' || !('id' in payload)) return;
-    const point = PRACTICE_MAP.interactions.find(item => item.id === payload.id);
+    const point = this.map.interactions.find(item => item.id === payload.id);
     const session = this.sessions.get(sessionId);
     if (!point || !session) return;
     const feet = session.character.pose.position;
