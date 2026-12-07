@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {
-  CAPTURE_MODES, CAPTURE_RANGE, INTERACT_DISTANCE, MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, distance, waterAim,
+  CAPTURE_MODES, CAPTURE_RANGE, HUNT_SPEED_MAX, HUNT_SPEED_MIN, INTERACT_DISTANCE, MAX_HUNT_SEEKERS,
+  MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, distance, huntTeamSplit, validHuntSeekerCount, waterAim,
 } from '@hop/shared';
 import type {
   CameraView, CaptureEvent, DepthNotice, DepthProfile, DepthRequest, HuntAction, HuntMap, MapDefinition,
@@ -21,6 +22,8 @@ export type SceneOverlay = {
 
 const EMPTY_PROFILE: DepthProfile = { tools: [], cameras: [], codes: [], radioPeers: [] };
 const CAPTURE_NAMES = { tag: 'Tag', 'name-tag': 'Name-tag code', water: 'Water blaster' };
+const SPEED_CHOICES = Array.from({ length: (HUNT_SPEED_MAX - HUNT_SPEED_MIN) / 5 + 1 }, (_, index) => HUNT_SPEED_MIN + index * 5);
+const SEEKER_CHOICES = Array.from({ length: MAX_HUNT_SEEKERS }, (_, index) => index + 1);
 
 function PuzzlePanel({ puzzle, send, close }: { puzzle: PuzzleView; send: (request: PuzzleRequest) => void; close: () => void }) {
   const [guess, setGuess] = useState('');
@@ -105,6 +108,10 @@ export function DepthUi({ room, map, readout, overlay }: {
   const notices = useRef({ notice: 0, pin: 0 });
   const hunt = isHunt(room.name) ? map as HuntMap : undefined;
   const round = readout?.round;
+  const playerCount = readout?.roster.length ?? 0;
+  const seekerOptions = SEEKER_CHOICES.filter(count => validHuntSeekerCount(playerCount, count));
+  const chosenSplit = round && seekerOptions.includes(round.seekerCount) ? round.seekerCount : 0;
+  const split = huntTeamSplit(playerCount, chosenSplit);
   const player = round?.participants.get(room.sessionId);
   const feet = readout?.self?.position;
   const active = round?.phase === 'hunting' && player?.status === 'active';
@@ -245,19 +252,40 @@ export function DepthUi({ room, map, readout, overlay }: {
       <button type="button" onClick={closeCamera}>Close CCTV</button>
     </section>}
     {round && <section className="round-hud" aria-label="Match status">
-      <strong>{round.phase === 'waiting' ? 'Waiting for players' : round.phase === 'finished' ? `${round.winner === 'hider' ? 'Hiders' : 'Seekers'} win` :
+      <strong>{round.phase === 'waiting' ? (playerCount < MIN_HUNT_PLAYERS ? 'Waiting for players' : 'Ready to start') : round.phase === 'finished' ? `${round.winner === 'hider' ? 'Hiders' : 'Seekers'} win` :
         round.phase === 'head-start' ? 'Head start' : 'Hunt'}</strong>
-      <span>{Math.ceil(round.remainingMs / 1000)}s · {round.hiderScore}–{round.seekerScore}</span>
+      {round.phase !== 'waiting' && <span>{Math.ceil(round.remainingMs / 1000)}s · {round.hiderScore}–{round.seekerScore}</span>}
       {player && <span>{player.team} · {stunned ? 'stunned' : player.status} · {player.inventory.length} pass(es)</span>}
-      <span>{confiscated.length} confiscated</span>
+      {player && <span>{confiscated.length} confiscated</span>}
       {blackout && <strong>Blackout</strong>}
       {round.hostId === room.sessionId && (round.phase === 'waiting' || round.phase === 'finished') && <>
+        {split ? <span>{split.hiders} {split.hiders === 1 ? 'hider' : 'hiders'} · {split.seekers} {split.seekers === 1 ? 'seeker' : 'seekers'}</span> : <span>Invite one player to start.</span>}
+        <label htmlFor="team-split">Team split</label>
+        <select id="team-split" value={chosenSplit} disabled={!split}
+          onChange={event => huntAction({ kind: 'settings', seekerCount: Number(event.target.value) })}>
+          <option value={0}>Automatic</option>
+          {seekerOptions.map(count => <option key={count} value={count}>{playerCount - count}v{count}</option>)}
+        </select>
+        <div className="speed-options">
+          <label>Hider speed
+            <select value={round.hiderSpeed}
+              onChange={event => huntAction({ kind: 'settings', hiderSpeed: Number(event.target.value) })}>
+              {SPEED_CHOICES.map(speed => <option key={speed} value={speed}>{speed}%</option>)}
+            </select>
+          </label>
+          <label>Seeker speed
+            <select value={round.seekerSpeed}
+              onChange={event => huntAction({ kind: 'settings', seekerSpeed: Number(event.target.value) })}>
+              {SPEED_CHOICES.map(speed => <option key={speed} value={speed}>{speed}%</option>)}
+            </select>
+          </label>
+        </div>
         <label htmlFor="capture-mode">Capture mode</label>
         <select id="capture-mode" value={roundMode}
           onChange={event => huntAction({ kind: 'mode', mode: event.target.value as typeof roundMode })}>
           {CAPTURE_MODES.map(mode => <option key={mode} value={mode}>{CAPTURE_NAMES[mode]}</option>)}
         </select>
-        <button type="button" disabled={(readout?.roster.length ?? 0) < MIN_HUNT_PLAYERS}
+        <button type="button" disabled={playerCount < MIN_HUNT_PLAYERS}
           onClick={() => huntAction({ kind: round.phase === 'waiting' ? 'start' : 'rematch' })}>
           {round.phase === 'waiting' ? 'Start match' : 'Rematch'}
         </button>

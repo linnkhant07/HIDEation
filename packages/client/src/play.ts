@@ -1,4 +1,4 @@
-import { FIXED_DT, INTERACT_DISTANCE, MOCK_PLAYERS, SEEKER_SPEEDS, SIM_HZ, distance } from '@hop/shared';
+import { FIXED_DT, INTERACT_DISTANCE, MOCK_PLAYERS, SIM_HZ, distance, huntMovementSpeeds } from '@hop/shared';
 import type { CameraView, InputFrame, InteractionPoint, PlayerState, Vec3 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
@@ -6,6 +6,7 @@ import type { PracticeState } from '@hop/shared/state';
 import { isHunt, roomMap } from './network';
 import type { PracticeConnection } from './network';
 import { createYard } from './yard';
+import { PlayerTrail } from './player-trail';
 
 export type Readout = {
   self?: PlayerState;
@@ -52,6 +53,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   }
 
   const room = connection;
+  const trail = new PlayerTrail();
   const keys = new Set<string>();
   let yaw = 0;
   let pitch = 0.34;
@@ -67,7 +69,11 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   let dragging = false;
   let round: HuntRoundState | undefined;
   const localHunt = () => round?.participants.get(room.sessionId);
-  const speeds = () => localHunt()?.team === 'seeker' ? SEEKER_SPEEDS : undefined;
+  const speeds = () => {
+    const team = localHunt()?.team;
+    if (!round || !team || round.phase === 'waiting' || round.phase === 'finished') return;
+    return huntMovementSpeeds(team, team === 'seeker' ? round.seekerSpeed : round.hiderSpeed);
+  };
 
   function canMove() {
     if (overlay().paused) return false;
@@ -90,6 +96,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (!state?.players) return;
     if (hunt) round = (state as HuntState).round;
     roster = Array.from(state.players, ([id, player]) => player.snapshot(id));
+    trail.record(performance.now(), roster);
     active = new Set(Array.from(state.interactions).filter(([, value]) => value.active).map(([id]) => id));
     if (round) {
       for (const [id, item] of round.items) if (item.status === 'available') active.add(id);
@@ -178,10 +185,14 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       if (pending.length > SIM_HZ) pending.shift();
       physics.move(local, input, speeds());
     }
-    let players = roster;
+    let players = trail.sample(time, roster, room.sessionId);
     if (previous && local) {
-      const self = { ...previous, ...local.pose, yaw, sneak: pressed('KeyC', 'ControlLeft', 'ControlRight') };
-      players = roster.map(player => player.id === room.sessionId ? self : player);
+      const sneak = canMove() && pressed('KeyC', 'ControlLeft', 'ControlRight');
+      const self: PlayerState = {
+        ...previous, ...local.pose, yaw, sneak,
+        movement: sneak ? 'sneak' : pressed('ShiftLeft', 'ShiftRight') ? 'run' : 'walk',
+      };
+      players = players.map(player => player.id === room.sessionId ? self : player);
       const origin = { ...local.pose.position, y: local.pose.position.y + 1 };
       nearby = map.interactions.find(point =>
         distance(origin, point.position) <= INTERACT_DISTANCE && physics!.hasLineOfSight(origin, point.position));

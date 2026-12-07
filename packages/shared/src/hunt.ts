@@ -1,10 +1,33 @@
 import type { CaptureMode } from './depth.js';
+import { MAX_PLAYERS } from './contracts.js';
 import type { MapDefinition, Vec3 } from './contracts.js';
 
 export const HUNT_ROOM = 'hunt';
 export const OFFICE_HUNT_ROOM = 'office-hunt';
 export const HUNT_PROTOCOL = 1;
-export const MIN_HUNT_PLAYERS = 5;
+export const MIN_HUNT_PLAYERS = 2;
+export const MAX_HUNT_HIDERS = 4;
+export const MAX_HUNT_SEEKERS = 2;
+export const HUNT_SPEED_MIN = 75;
+export const HUNT_SPEED_MAX = 150;
+export const DEFAULT_HUNT_SPEED = 100;
+
+export function validHuntSeekerCount(players: number, seekers: number): boolean {
+  const hiders = players - seekers;
+  return Number.isInteger(players) && Number.isInteger(seekers) && players <= MAX_PLAYERS &&
+    seekers >= 1 && seekers <= MAX_HUNT_SEEKERS && hiders >= seekers && hiders <= MAX_HUNT_HIDERS;
+}
+
+export function huntTeamSplit(players: number, preferredSeekers = 0) {
+  if (!Number.isInteger(players) || players < MIN_HUNT_PLAYERS || players > MAX_PLAYERS) return undefined;
+  const seekers = validHuntSeekerCount(players, preferredSeekers) ? preferredSeekers : Math.round(players / 3);
+  return { hiders: players - seekers, seekers };
+}
+
+export function validHuntSpeed(speed: unknown): speed is number {
+  return typeof speed === 'number' && Number.isInteger(speed) && speed >= HUNT_SPEED_MIN &&
+    speed <= HUNT_SPEED_MAX && speed % 5 === 0;
+}
 
 export type HuntPhase = 'waiting' | 'head-start' | 'hunting' | 'finished';
 export type Team = 'hider' | 'seeker';
@@ -32,7 +55,7 @@ export type HuntRules = Readonly<{
 }>;
 
 export const DEFAULT_HUNT_RULES: HuntRules = {
-  seekers: 2,
+  seekers: 0,
   headStartSeconds: 15,
   huntSeconds: 180,
   protectionSeconds: 5,
@@ -40,9 +63,19 @@ export const DEFAULT_HUNT_RULES: HuntRules = {
   openExits: 2,
 };
 
+export type MovementSpeeds = Readonly<{ walk: number; run: number; sneak: number }>;
+export const DEFAULT_MOVEMENT_SPEEDS: MovementSpeeds = { walk: 4.2, run: 6.8, sneak: 1.75 };
 export const SEEKER_SPEEDS = { walk: 4.2, run: 7.2, sneak: 1.65 } as const;
+
+export function huntMovementSpeeds(team: Team, percent: number): MovementSpeeds {
+  const base = team === 'seeker' ? SEEKER_SPEEDS : DEFAULT_MOVEMENT_SPEEDS;
+  if (percent === DEFAULT_HUNT_SPEED) return base;
+  const rate = percent / 100;
+  return { walk: base.walk * rate, run: base.run * rate, sneak: base.sneak * rate };
+}
 
 export type HuntAction =
   | { kind: 'start' | 'rematch' }
+  | { kind: 'settings'; seekerCount?: number; hiderSpeed?: number; seekerSpeed?: number }
   | { kind: 'mode'; mode: CaptureMode }
   | { kind: 'tag' | 'rescue' | 'pickup' | 'recover' | 'escape'; targetId: string };

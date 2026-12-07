@@ -1,6 +1,10 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Collider } from '@dimforge/rapier3d-compat';
 import { FIXED_DT } from './contracts.js';
+import { DEFAULT_MOVEMENT_SPEEDS } from './hunt.js';
+import type { MovementSpeeds } from './hunt.js';
+export { DEFAULT_MOVEMENT_SPEEDS };
+export type { MovementSpeeds };
 import type { MapDefinition, Movement, Vec3 } from './contracts.js';
 
 const RADIUS = 0.31;
@@ -13,8 +17,6 @@ let initialization: Promise<void> | undefined;
 
 export const initializePhysics = () => initialization ??= RAPIER.init();
 
-export type MovementSpeeds = Readonly<{ walk: number; run: number; sneak: number }>;
-export const DEFAULT_MOVEMENT_SPEEDS: MovementSpeeds = { walk: 4.2, run: 6.8, sneak: 1.75 };
 
 export type BodyPose = { position: Vec3; verticalSpeed: number; grounded: boolean };
 export type Character = { collider: Collider; pose: BodyPose };
@@ -52,7 +54,7 @@ export class LobbyPhysics {
     character.collider.setTranslation({ x, y: y + CENTER_HEIGHT, z });
   }
 
-  move(character: Character, input: Movement, speeds = DEFAULT_MOVEMENT_SPEEDS): BodyPose {
+  move(character: Character, input: Movement, speeds: MovementSpeeds = DEFAULT_MOVEMENT_SPEEDS): BodyPose {
     const { position, verticalSpeed, grounded } = character.pose;
     const scale = (input.sneak ? speeds.sneak : input.sprint ? speeds.run : speeds.walk) * FIXED_DT;
     const length = Math.max(1, Math.hypot(input.x, input.z));

@@ -2,9 +2,9 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import { FIXED_DT, IDLE, INTERACT_DISTANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
-import type { CameraView, InputFrame, MapDefinition, Power, Station, Vec3 } from '@hop/shared';
+import type { CameraView, InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
-import type { Character, MovementSpeeds } from '@hop/shared/physics';
+import type { Character } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
 import { Puzzle } from './puzzles.js';
 

@@ -1,5 +1,6 @@
 import { ArraySchema, MapSchema, Schema, defineTypes } from '@colyseus/schema';
 import type { CaptureMode } from './depth.js';
+import { DEFAULT_HUNT_SPEED } from './hunt.js';
 import type { HuntPhase, HuntStatus, ItemStatus, Team } from './hunt.js';
 import { PracticeState } from './state.js';
 
@@ -44,6 +45,9 @@ export class HuntRoundState extends Schema {
   declare hiderScore: number;
   declare seekerScore: number;
   declare captureMode: CaptureMode;
+  declare seekerCount: number;
+  declare hiderSpeed: number;
+  declare seekerSpeed: number;
   declare blackoutUntilTick: number;
   declare winner: Team | '';
   declare captures: number;
@@ -57,14 +61,15 @@ export class HuntRoundState extends Schema {
     super();
     Object.assign(this, {
       phase: 'waiting', hostId: '', number: 0, tick: 0, remainingMs: 0, hiderScore: 0, seekerScore: 0,
-      captureMode: 'tag', blackoutUntilTick: 0, winner: '', captures: 0, rescues: 0, escapes: 0, participants: new MapSchema<HuntParticipant>(),
+      captureMode: 'tag', seekerCount: 0, hiderSpeed: DEFAULT_HUNT_SPEED, seekerSpeed: DEFAULT_HUNT_SPEED,
+      blackoutUntilTick: 0, winner: '', captures: 0, rescues: 0, escapes: 0, participants: new MapSchema<HuntParticipant>(),
       items: new MapSchema<HuntItem>(), openExits: new ArraySchema<string>(),
     });
   }
 }
 defineTypes(HuntRoundState, {
   phase: 'string', hostId: 'string', number: 'uint32', tick: 'uint32', remainingMs: 'uint32',
-  hiderScore: 'uint32', seekerScore: 'uint32', captureMode: 'string', blackoutUntilTick: 'uint32', winner: 'string',
+  hiderScore: 'uint32', seekerScore: 'uint32', captureMode: 'string', seekerCount: 'uint8', hiderSpeed: 'uint8', seekerSpeed: 'uint8', blackoutUntilTick: 'uint32', winner: 'string',
   captures: 'uint32', rescues: 'uint32', escapes: 'uint32',
   participants: { map: HuntParticipant }, items: { map: HuntItem }, openExits: ['string'],
 });

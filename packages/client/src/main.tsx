@@ -155,7 +155,9 @@ function App() {
           </header>
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
           {showRoster && <ul className="roster" aria-label="Room players">
-            {readout?.roster.map(player => <li key={player.id}>{player.name}{player.id === room.sessionId && ' (you)'}</li>)}
+            {readout?.roster.map(player => <li key={player.id}>{player.name}{player.id === room.sessionId && ' (you)'}
+              {readout.round?.participants.has(player.id) && <small> · {readout.round.participants.get(player.id)?.team}</small>}
+            </li>)}
           </ul>}
           {readout?.nearby && <div className="interact"><kbd>E</kbd> Toggle {readout.nearby.label.toLowerCase()}</div>}
           <footer className="hud-bar">

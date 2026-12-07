@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { DEFAULT_MAP, OFFICE_MAP, LOCKERS, ROOMS } from '@hop/shared';
 import type { CameraAnchor, HuntMap, MapDefinition, PlayerState, Vec3 } from '@hop/shared';
 
+import { TELEPORT_DISTANCE } from './player-trail';
+
 const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
 
 function nameplate(name: string) {
@@ -50,15 +52,23 @@ function avatar(player: PlayerState, local: boolean) {
   visor.position.set(0, 1.46, -0.21);
   const pack = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.36, 0.19), dark);
   pack.position.set(0, 0.95, 0.28);
-  for (const side of [-1, 1]) {
+  const upper = new THREE.Group();
+  const legs = [-1, 1].map(side => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.15, 0.49, 0);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.32, 0.19), suit);
+    shin.position.y = -0.15;
     const boot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.29, 0.31), dark);
-    boot.position.set(side * 0.15, 0.16, -0.07);
-    actor.add(boot);
-  }
-  actor.add(body, head, visor, pack);
+    boot.position.set(0, -0.36, -0.05);
+    pivot.add(shin, boot);
+    actor.add(pivot);
+    return pivot;
+  });
+  upper.add(body, head, visor, pack);
+  actor.add(upper);
   if (!local) actor.add(nameplate(player.name));
   actor.position.set(player.position.x, player.position.y, player.position.z);
-  return actor;
+  return { root: actor, upper, legs, phase: 0, stride: 0 };
 }
 
 export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
@@ -179,7 +189,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const clue = addMarker('private-marker', { x: 0, y: 0, z: 0 }, 0xfbf686, 'pin');
   clue.visible = false;
 
-  const actors = new Map<string, THREE.Group>();
+  const actors = new Map<string, ReturnType<typeof avatar>>();
   const follow = new THREE.Vector3();
   const eye = new THREE.Vector3();
   const ray = new THREE.Raycaster();
@@ -216,26 +226,46 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     for (const [id, actor] of actors) {
       if (ids.has(id)) continue;
       actors.delete(id);
-      scene.remove(actor);
-      release(actor);
+      scene.remove(actor.root);
+      release(actor.root);
     }
-    let local: PlayerState | undefined;
+    let local: THREE.Vector3 | undefined;
+    let snapCamera = false;
     for (const player of players) {
       const isLocal = player.id === localId;
-      if (isLocal) local = player;
       let actor = actors.get(player.id);
       if (!actor) {
         actor = avatar(player, isLocal);
         actors.set(player.id, actor);
-        scene.add(actor);
+        scene.add(actor.root);
       }
-      const blend = 1 - Math.exp(-(isLocal ? 36 : 16) * dt);
+      const root = actor.root;
+      const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
+      const x = root.position.x;
+      const z = root.position.z;
       direction.set(player.position.x, player.position.y, player.position.z);
-      if (actor.position.distanceToSquared(direction) > 9) actor.position.copy(direction);
-      else actor.position.lerp(direction, blend);
-      const angle = player.yaw - actor.rotation.y;
-      actor.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * blend;
-      actor.scale.y = THREE.MathUtils.lerp(actor.scale.y, player.sneak ? 0.77 : 1, blend);
+      const jumped = root.position.distanceToSquared(direction) > TELEPORT_DISTANCE ** 2;
+      if (jumped) root.position.copy(direction);
+      else root.position.lerp(direction, blend);
+      const angle = player.yaw - root.rotation.y;
+      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * blend;
+      root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak ? 0.77 : 1, blend);
+
+      const travel = jumped ? 0 : Math.hypot(root.position.x - x, root.position.z - z);
+      const speed = dt > 0 ? travel / dt : 0;
+      const reach = player.sneak ? 0.23 : player.movement === 'run' ? 0.73 : 0.50;
+      const cycle = player.sneak ? 0.95 : player.movement === 'run' ? 1.8 : 1.35;
+      const swing = player.grounded ? reach * THREE.MathUtils.smoothstep(speed, 0.15, 1.6) : 0;
+      actor.stride = jumped ? 0 : THREE.MathUtils.lerp(actor.stride, swing, 1 - Math.exp(-13 * dt));
+      actor.phase = (actor.phase + travel * 2 * Math.PI / cycle) % (2 * Math.PI);
+      const step = Math.sin(actor.phase) * actor.stride;
+      actor.legs[0].rotation.x = step;
+      actor.legs[1].rotation.x = -step;
+      actor.upper.position.y = Math.abs(step) * 0.075;
+      if (isLocal) {
+        local = root.position;
+        snapCamera = jumped;
+      }
     }
     for (const [id, light] of indicators) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
@@ -246,7 +276,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.lookAt(fixed.lookAt.x, fixed.lookAt.y, fixed.lookAt.z);
       cameraReady = false;
     } else if (local) {
-      const { x, y, z } = local.position;
+      const { x, y, z } = local;
       const sin = Math.sin(yaw);
       const cos = Math.cos(yaw);
       follow.set(x, y + 1.13, z);
@@ -256,7 +286,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       ray.far = eye.distanceTo(follow);
       const hit = ray.intersectObjects(solids, false)[0];
       if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
-      if (!cameraReady || hit) camera.position.copy(eye);
+      if (!cameraReady || hit || snapCamera) camera.position.copy(eye);
       else camera.position.lerp(eye, 1 - Math.exp(-28 * dt));
       camera.lookAt(follow.x + cos * 0.58, follow.y, follow.z - sin * 0.58);
       cameraReady = true;

@@ -4,7 +4,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import {
-  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, HUNT_ROOM, MAX_PLAYERS, MIN_HUNT_PLAYERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, validateMap,
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, validateMap,
 } from '@hop/shared';
 import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
@@ -65,8 +65,8 @@ function validateHunt(map: HuntMap, rules: HuntRules): string[] {
   const errors = validateMap({ ...map, spawns: starts });
   if (map.spawns.length < MAX_PLAYERS) errors.push(`Hunt needs ${MAX_PLAYERS} lobby spawns.`);
   const validCount = (value: number, max: number) => Number.isInteger(value) && value > 0 && value <= max;
-  if (!validCount(rules.seekers, Math.min(MIN_HUNT_PLAYERS - 1, map.seekerSpawns.length))) {
-    errors.push('Hunt needs at least one player on each team and a spawn for every seeker.');
+  if (map.seekerSpawns.length < MAX_HUNT_SEEKERS || (rules.seekers !== 0 && !validCount(rules.seekers, MAX_HUNT_SEEKERS))) {
+    errors.push('Hunt needs two seeker spawns and an automatic or supported seeker count.');
   }
   if (!validCount(rules.itemsPerRound, map.itemSpawns.length) ||
       !validCount(rules.openExits, map.exits.length) || map.exits.length < 2) {

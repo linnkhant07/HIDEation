@@ -3,7 +3,7 @@ import { ErrorCode, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
   CAPTURE_MODES, DEFAULT_HUNT_RULES, HUNT_FIXTURE, HUNT_PROTOCOL, INTERACT_DISTANCE, MIN_HUNT_PLAYERS,
-  SEEKER_SPEEDS, SIM_HZ,
+  SIM_HZ, huntMovementSpeeds, huntTeamSplit, validHuntSeekerCount, validHuntSpeed,
 } from '@hop/shared';
 import type { CaptureEvent, CaptureMode, HuntMap, HuntRules, ItemStatus, Power, Station, Team } from '@hop/shared';
 import { HuntItem, HuntParticipant, HuntState } from '@hop/shared/hunt-state';
@@ -26,6 +26,7 @@ export class HuntRoom extends PracticeRoom {
   }
 
   override async onCreate() {
+    this.round.seekerCount = this.rules.seekers;
     this.depth = new HuntDepth(this.state, this.map, (id, type, value) => this.clients.getById(id)?.send(type, value),
       (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id));
     await super.onCreate();
@@ -64,7 +65,9 @@ export class HuntRoom extends PracticeRoom {
   }
 
   protected override speeds(id: string) {
-    return this.round.participants.get(id)?.team === 'seeker' ? SEEKER_SPEEDS : undefined;
+    const team = this.round.participants.get(id)?.team;
+    if (!team || !this.playing) return;
+    return huntMovementSpeeds(team, team === 'seeker' ? this.round.seekerSpeed : this.round.hiderSpeed);
   }
 
   protected override tick() {
@@ -124,6 +127,10 @@ export class HuntRoom extends PracticeRoom {
 
   private receiveAction(id: string, value: unknown) {
     if (typeof value !== 'object' || value === null || !('kind' in value)) return;
+    if (value.kind === 'settings') {
+      if (!this.playing && id === this.round.hostId) this.updateSettings(value);
+      return;
+    }
     if (value.kind === 'mode' && 'mode' in value && !this.playing && id === this.round.hostId &&
         CAPTURE_MODES.includes(value.mode as CaptureMode)) {
       this.round.captureMode = value.mode as CaptureMode;
@@ -151,6 +158,15 @@ export class HuntRoom extends PracticeRoom {
     if (value.kind === 'escape') this.escape(id, target, participant);
   }
 
+  private updateSettings(value: object) {
+    const seekerCount = 'seekerCount' in value ? value.seekerCount : this.round.seekerCount;
+    const hiderSpeed = 'hiderSpeed' in value ? value.hiderSpeed : this.round.hiderSpeed;
+    const seekerSpeed = 'seekerSpeed' in value ? value.seekerSpeed : this.round.seekerSpeed;
+    if (!validHuntSpeed(hiderSpeed) || !validHuntSpeed(seekerSpeed) || typeof seekerCount !== 'number' ||
+        ('seekerCount' in value && seekerCount !== 0 && !validHuntSeekerCount(this.state.players.size, seekerCount))) return;
+    Object.assign(this.round, { seekerCount, hiderSpeed, seekerSpeed });
+  }
+
   private sample<T>(values: Iterable<T>, count: number): T[] {
     const pool = Array.from(values);
     const selected: T[] = [];
@@ -162,6 +178,8 @@ export class HuntRoom extends PracticeRoom {
   }
 
   private start() {
+    const split = huntTeamSplit(this.state.players.size, this.round.seekerCount);
+    if (!split) return;
     const round = this.round;
     round.number++;
     round.tick = 0;
@@ -176,7 +194,7 @@ export class HuntRoom extends PracticeRoom {
     for (const spot of this.sample(this.map.itemSpawns, this.rules.itemsPerRound)) round.items.set(spot.id, new HuntItem());
     round.openExits.push(...this.sample(this.map.exits, this.rules.openExits).map(exit => exit.id));
 
-    const seekers = this.sample(this.state.players.keys(), this.rules.seekers);
+    const seekers = this.sample(this.state.players.keys(), split.seekers);
     for (const [id, player] of this.state.players) {
       const seeker = seekers.indexOf(id);
       const participant = new HuntParticipant();

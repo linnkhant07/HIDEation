@@ -215,3 +215,6 @@ form select, .play-screen select, .play-screen input {
 @keyframes splash-fade { to { opacity: 0; } }
 .aim-mark { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; color: #fff8e7; text-shadow: 0 0 3px #111; }
 @media (prefers-reduced-motion: reduce) { .shot-flash { animation: none; display: none; } }
+
+.speed-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
+.speed-options > label { display: grid; gap: 0.28rem; }

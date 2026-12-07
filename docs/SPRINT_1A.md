@@ -4,7 +4,7 @@ The server exposes a private `hunt` room on the shared [hunt fixture](../package
 
 ## Round rules
 
-- The host starts with at least five players. A six-player room defaults to four hiders and two seekers. `HOP_SEEKERS` changes the seeker count from the server environment. The server assigns roles again each round.
+- The host starts with two to six players. Automatic splits range from one hider and one seeker at two players to four hiders and two seekers at six. The server assigns roles again each round. The host may change the split and speed from the lobby. `HOP_SEEKERS` sets an optional initial preference where the player count allows it.
 - Hiders get a 15-second head start while seekers are held in place. The hunt then runs for 180 seconds. Only the host can start a rematch. The room keeps one point per round win and resets roles, items, and objectives between rounds.
 - During the hunt, seekers tag a nearby hider in line of sight. A tag transfers the hider to jail and moves their passes to the confiscation locker. An active hider can recover one pass at a time and use the rescue anchor to release a prisoner. Released hiders receive five seconds of recapture protection.
 - Four item anchors and two of the fixture's three exits are sampled each round. A hider must reach an open exit and spend one pass to escape. The round ends when the timer expires or every remaining hider is jailed or escaped. Any escape earns the hider team the point. Seekers win otherwise. If every seeker leaves while a hider is still active, hiders win.
