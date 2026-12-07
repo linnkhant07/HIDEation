@@ -1,0 +1,73 @@
+import type { PlayerState, Vec3 } from './contracts.js';
+import type { MatchAnchor, Team } from './hunt.js';
+
+export type PuzzleKind = 'word' | 'mines';
+export type CaptureMode = 'tag' | 'name-tag' | 'water';
+export const CAPTURE_MODES: readonly CaptureMode[] = ['tag', 'name-tag', 'water'];
+export const CAPTURE_RANGE: Readonly<Record<CaptureMode, number>> = { tag: 1.65, 'name-tag': 2.6, water: 8 };
+
+export const POWER_NAMES = {
+  'second-life': 'Second life',
+  proximity: 'Proximity warning',
+  stun: 'Stun',
+  hint: 'Item hint',
+  radio: 'Radio',
+  snapshot: 'Position scan',
+} as const;
+export type Power = keyof typeof POWER_NAMES;
+export const TEAM_POWERS: Readonly<Record<Team, readonly Power[]>> = {
+  hider: ['second-life', 'proximity', 'stun', 'hint', 'radio'],
+  seeker: ['snapshot'],
+};
+
+export type Station = MatchAnchor & Readonly<{ game: PuzzleKind }>;
+export type CameraAnchor = MatchAnchor & Readonly<{ lookAt: Vec3; label: string }>;
+export type MapDepth = Readonly<{ stations: readonly Station[]; cameras: readonly CameraAnchor[] }>;
+
+export type PuzzleMove = { guess: string } | { cell: number; flag?: boolean };
+export type PuzzleRequest =
+  | { kind: 'start'; stationId: string; power?: Power }
+  | { kind: 'move'; sessionId: string; seq: number; move: PuzzleMove }
+  | { kind: 'cancel'; sessionId: string };
+
+export type Mark = 'correct' | 'present' | 'absent';
+export type PuzzleBoard =
+  | { game: 'word'; guesses: { word: string; marks: Mark[] }[]; answer?: string }
+  | { game: 'mines'; size: number; mines: number; cells: ('hidden' | 'flag' | 'mine' | number)[] };
+export type PuzzleView = {
+  id: string;
+  stationId: string;
+  expiresAt: number;
+  status: 'playing' | 'won' | 'lost' | 'cancelled' | 'expired';
+  board: PuzzleBoard;
+  reward?: Power;
+  ack: number;
+};
+
+export type DepthProfile = {
+  tools: { power: Power; remaining: number; readyTick: number }[];
+  radioPeers: { id: string; jailed: boolean }[];
+  cameras: string[];
+  codes: { id: string; code: string }[];
+};
+
+export type DepthRequest =
+  | { kind: 'use'; power: Power; targetId?: string }
+  | { kind: 'capture'; targetId: string; code?: string }
+  | { kind: 'blackout' | 'sync' }
+  | { kind: 'camera'; cameraId: string };
+
+export type DepthNotice = {
+  text: string;
+  tone?: 'alert' | 'reward';
+  pin?: { id: string; position: Vec3 };
+};
+export type CameraView = { id: string; players: PlayerState[] };
+export type CaptureEvent = { mode: CaptureMode; seekerId: string; hiderId: string; tick: number };
+
+export function waterAim(yaw: number, from: Vec3, to: Vec3): boolean {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const length = Math.hypot(dx, dz);
+  return length < 0.1 || (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / length >= 0.98;
+}

@@ -29,3 +29,5 @@ For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the
 - [Engineering conventions](AGENTS.md), [agent tooling](docs/AGENT_TOOLING.md), and [dependency pins](docs/tooling-manifest.json)
 
 The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on a fixture map and can be exercised with the SDK test clients.
+
+[Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, three capture modes, CCTV, and blackout on the fixture and Office Tower.

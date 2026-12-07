@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MAX_PLAYERS, DEFAULT_MAP, SIM_HZ } from '@hop/shared';
-import { enterRoom } from './network';
-import type { PracticeConnection } from './network';
+import { enterRoom, roomMap } from './network';
+import type { GameMode, PracticeConnection } from './network';
 import { startPlay } from './play';
 import type { Readout } from './play';
 import { positionText } from './yard';
+import { DepthUi } from './depth-ui';
+import type { SceneOverlay } from './depth-ui';
 import './style.css';
 
 const isFixture = new URLSearchParams(window.location.search).has('fixture');
@@ -14,6 +16,7 @@ const isFixture = new URLSearchParams(window.location.search).has('fixture');
 function App() {
   const [room, setRoom] = useState<PracticeConnection | null>(null);
   const [guest, setGuest] = useState('');
+  const [mode, setMode] = useState<GameMode>('practice');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -24,10 +27,12 @@ function App() {
   const [showRoster, setShowRoster] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const host = useRef<HTMLDivElement>(null);
+  const overlay = useRef<SceneOverlay>({});
+  const map = roomMap(room?.name);
 
   useEffect(() => {
     try {
-      return startPlay(host.current!, room, setReadout, setRenderError, isFixture);
+      return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => overlay.current);
     } catch {
       setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
     }
@@ -49,7 +54,7 @@ function App() {
     setBusy(true);
     setError('');
     try {
-      const joined = await enterRoom(guest, joining ? code : undefined);
+      const joined = await enterRoom(guest, joining ? code : undefined, mode);
       setRenderError('');
       setReadout(undefined);
       setCopyStatus('');
@@ -112,6 +117,12 @@ function App() {
             <label htmlFor="guest">Guest name</label>
             <input id="guest" autoComplete="nickname" placeholder="Optional" value={guest} maxLength={22}
               onChange={event => setGuest(event.target.value)} />
+            <label htmlFor="game-mode">Room mode</label>
+            <select id="game-mode" value={mode} onChange={event => setMode(event.target.value as GameMode)}>
+              <option value="practice">Office Tower practice</option>
+              <option value="office-hunt">Office Tower match</option>
+              <option value="hunt">Fixture match</option>
+            </select>
             <button type="submit" disabled={busy}>Create private room <span aria-hidden="true">↗</span></button>
           </form>
           <form className="join" onSubmit={event => void connect(event, true)}>
@@ -129,7 +140,7 @@ function App() {
         <>
           <header className="room-bar">
             <div className="room-info">
-              <h1>{DEFAULT_MAP.name}</h1>
+              <h1>{map.name}</h1>
               <div className="room-code"><span>Room code</span> <code data-testid="room-code">{room.roomId}</code>
                 <button type="button" onClick={() => void copyCode()}>{copyStatus === 'Copied' ? 'Copied' : 'Copy'}</button>
               </div>
@@ -142,6 +153,7 @@ function App() {
                 disabled={busy}>Leave room</button>
             </div>
           </header>
+          <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
           {showRoster && <ul className="roster" aria-label="Room players">
             {readout?.roster.map(player => <li key={player.id}>{player.name}{player.id === room.sessionId && ' (you)'}</li>)}
           </ul>}

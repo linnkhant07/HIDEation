@@ -1,11 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import { FIXED_DT, IDLE, INTERACT_DISTANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
-import type { InputFrame, MapDefinition, Vec3 } from '@hop/shared';
+import type { CameraView, InputFrame, MapDefinition, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
 import type { Character, MovementSpeeds } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
+import { Puzzle } from './puzzles.js';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
 
@@ -17,6 +18,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   state = new PracticeState();
   private physics!: LobbyPhysics;
   private sessions = new Map<string, Session>();
+  protected puzzleRandom: (max: number) => number = randomInt;
+  private puzzles = new Map<string, Puzzle>();
   private lastInteraction = new Map<string, number>();
 
   async onCreate() {
@@ -33,6 +36,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       if (session.queue.length >= 4) session.queue.shift();
       session.queue.push(input);
     });
+    this.onMessage<unknown>('puzzle', (client, payload) => this.puzzleRequest(client, payload));
+    this.onMessage<unknown>('depth', (client, payload) => this.depthRequest(client, payload));
     this.onMessage<unknown>('interact', (client, payload) => this.interact(client.sessionId, payload));
     this.setSimulationInterval(() => this.tick(), FIXED_DT * 1000);
   }
@@ -57,6 +62,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     const session = this.sessions.get(client.sessionId);
     if (session) this.physics.removeCharacter(session.character);
     this.sessions.delete(client.sessionId);
+    this.puzzles.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
   }
 
@@ -86,11 +92,76 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target);
   }
 
+  protected playingPuzzle(id: string) { return this.puzzles.get(id)?.status === 'playing'; }
+
+  protected cancelPuzzle(id: string, status: 'cancelled' | 'expired' = 'cancelled') {
+    const puzzle = this.puzzles.get(id);
+    if (puzzle?.status !== 'playing') return;
+    puzzle.status = status;
+    this.clients.getById(id)?.send('puzzle', puzzle.view());
+  }
+
+  protected canUseStation(id: string, station: Station, reward?: Power): boolean {
+    return reward === undefined && this.canReach(id, station.position, INTERACT_DISTANCE);
+  }
+
+  protected awardPuzzle(_id: string, _puzzle: Puzzle) {}
+
+  protected cameras(id: string): string[] {
+    return this.state.players.has(id) ? (this.map.depth?.cameras ?? []).map(camera => camera.id) : [];
+  }
+
+  protected depthRequest(client: Client, payload: unknown) {
+    if (!payload || typeof payload !== 'object' || !('kind' in payload) || payload.kind !== 'camera' ||
+        !('cameraId' in payload) || typeof payload.cameraId !== 'string' || !this.cameras(client.sessionId).includes(payload.cameraId)) return;
+    const anchor = this.map.depth?.cameras.find(camera => camera.id === payload.cameraId);
+    if (!anchor) return;
+    const players = Array.from(this.state.players, ([id, player]) => player.snapshot(id))
+      .filter(player => this.cameraCanSee(player.id) && distance(anchor.position, player.position) < 22 &&
+        this.physics.hasLineOfSight(anchor.position, { ...player.position, y: player.position.y + 1 }));
+    const view: CameraView = { id: anchor.id, players };
+    client.send('camera', view);
+  }
+
+  protected cameraCanSee(_id: string) { return true; }
+
+  private puzzleRequest(client: Client, payload: unknown) {
+    if (!payload || typeof payload !== 'object' || !('kind' in payload)) return;
+    const id = client.sessionId;
+    const current = this.puzzles.get(id);
+    if (payload.kind === 'start' && 'stationId' in payload && typeof payload.stationId === 'string') {
+      if (current?.status === 'playing') { client.send('puzzle', current.view()); return; }
+      const station = this.map.depth?.stations.find(spot => spot.id === payload.stationId);
+      const power = 'power' in payload ? payload.power : undefined;
+      if (!station || (power !== undefined && typeof power !== 'string') ||
+          !this.canUseStation(id, station, power as Power | undefined)) {
+        client.send('notice', { text: 'This station or reward is unavailable.' });
+        return;
+      }
+      const puzzle = new Puzzle(station.id, station.game, power as Power | undefined, this.puzzleRandom);
+      this.puzzles.set(id, puzzle);
+      client.send('puzzle', puzzle.view());
+      return;
+    }
+    if (!current || !('sessionId' in payload) || payload.sessionId !== current.id) return;
+    if (payload.kind === 'cancel') { this.cancelPuzzle(id); return; }
+    if (payload.kind !== 'move' || !('seq' in payload) || !('move' in payload)) return;
+    if (current.status === 'playing') {
+      const station = this.map.depth?.stations.find(spot => spot.id === current.stationId);
+      if (Date.now() >= current.expiresAt) { this.cancelPuzzle(id, 'expired'); return; }
+      if (!station || !this.canUseStation(id, station, current.reward)) { this.cancelPuzzle(id); return; }
+      if (current.move(payload.seq, payload.move) && current.view().status === 'won') this.awardPuzzle(id, current);
+    }
+    client.send('puzzle', current.view());
+  }
+
   protected tick() {
+    const now = Date.now();
+    for (const [id, puzzle] of this.puzzles) if (now >= puzzle.expiresAt) this.cancelPuzzle(id, 'expired');
     for (const [id, player] of this.state.players) {
       const session = this.sessions.get(id)!;
       const input = session.queue.shift();
-      const move = input && this.canMove(id) ? input : IDLE;
+      const move = input && this.canMove(id) && !this.playingPuzzle(id) ? input : IDLE;
       const before = session.character.pose.position;
       const { position, verticalSpeed, grounded } = this.physics.move(session.character, move, this.speeds(id));
       if (position.y < -12) {

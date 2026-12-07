@@ -1,4 +1,5 @@
 import { ArraySchema, MapSchema, Schema, defineTypes } from '@colyseus/schema';
+import type { CaptureMode } from './depth.js';
 import type { HuntPhase, HuntStatus, ItemStatus, Team } from './hunt.js';
 import { PracticeState } from './state.js';
 
@@ -6,6 +7,7 @@ export class HuntParticipant extends Schema {
   declare team: Team;
   declare status: HuntStatus;
   declare protectedUntilTick: number;
+  declare stunnedUntilTick: number;
   declare inventory: ArraySchema<string>;
 
   constructor() {
@@ -13,11 +15,12 @@ export class HuntParticipant extends Schema {
     this.team = 'hider';
     this.status = 'active';
     this.protectedUntilTick = 0;
+    this.stunnedUntilTick = 0;
     this.inventory = new ArraySchema<string>();
   }
 }
 defineTypes(HuntParticipant, {
-  team: 'string', status: 'string', protectedUntilTick: 'uint32', inventory: ['string'],
+  team: 'string', status: 'string', protectedUntilTick: 'uint32', stunnedUntilTick: 'uint32', inventory: ['string'],
 });
 
 export class HuntItem extends Schema {
@@ -40,6 +43,8 @@ export class HuntRoundState extends Schema {
   declare remainingMs: number;
   declare hiderScore: number;
   declare seekerScore: number;
+  declare captureMode: CaptureMode;
+  declare blackoutUntilTick: number;
   declare winner: Team | '';
   declare captures: number;
   declare rescues: number;
@@ -52,14 +57,14 @@ export class HuntRoundState extends Schema {
     super();
     Object.assign(this, {
       phase: 'waiting', hostId: '', number: 0, tick: 0, remainingMs: 0, hiderScore: 0, seekerScore: 0,
-      winner: '', captures: 0, rescues: 0, escapes: 0, participants: new MapSchema<HuntParticipant>(),
+      captureMode: 'tag', blackoutUntilTick: 0, winner: '', captures: 0, rescues: 0, escapes: 0, participants: new MapSchema<HuntParticipant>(),
       items: new MapSchema<HuntItem>(), openExits: new ArraySchema<string>(),
     });
   }
 }
 defineTypes(HuntRoundState, {
   phase: 'string', hostId: 'string', number: 'uint32', tick: 'uint32', remainingMs: 'uint32',
-  hiderScore: 'uint32', seekerScore: 'uint32', winner: 'string',
+  hiderScore: 'uint32', seekerScore: 'uint32', captureMode: 'string', blackoutUntilTick: 'uint32', winner: 'string',
   captures: 'uint32', rescues: 'uint32', escapes: 'uint32',
   participants: { map: HuntParticipant }, items: { map: HuntItem }, openExits: ['string'],
 });

@@ -2,14 +2,14 @@ import { randomInt } from 'node:crypto';
 import { ErrorCode, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
-  DEFAULT_HUNT_RULES, HUNT_FIXTURE, HUNT_PROTOCOL, INTERACT_DISTANCE, MIN_HUNT_PLAYERS,
+  CAPTURE_MODES, DEFAULT_HUNT_RULES, HUNT_FIXTURE, HUNT_PROTOCOL, INTERACT_DISTANCE, MIN_HUNT_PLAYERS,
   SEEKER_SPEEDS, SIM_HZ,
 } from '@hop/shared';
-import type { HuntMap, HuntRules, ItemStatus, Team } from '@hop/shared';
+import type { CaptureEvent, CaptureMode, HuntMap, HuntRules, ItemStatus, Power, Station, Team } from '@hop/shared';
 import { HuntItem, HuntParticipant, HuntState } from '@hop/shared/hunt-state';
 import { PracticeRoom } from './practice-room.js';
-
-const TAG_RANGE = 1.65;
+import { HuntDepth } from './hunt-depth.js';
+import type { Puzzle } from './puzzles.js';
 
 export class HuntRoom extends PracticeRoom {
   protected override map: HuntMap = HUNT_FIXTURE;
@@ -17,6 +17,7 @@ export class HuntRoom extends PracticeRoom {
   protected randomIndex: (max: number) => number = randomInt;
   override state = new HuntState();
   private deadline = 0;
+  private depth!: HuntDepth;
 
   private get round() { return this.state.round; }
 
@@ -25,6 +26,8 @@ export class HuntRoom extends PracticeRoom {
   }
 
   override async onCreate() {
+    this.depth = new HuntDepth(this.state, this.map, (id, type, value) => this.clients.getById(id)?.send(type, value),
+      (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id));
     await super.onCreate();
     this.onMessage<unknown>('hunt', (client, action) => this.receiveAction(client.sessionId, action));
   }
@@ -37,6 +40,7 @@ export class HuntRoom extends PracticeRoom {
     if (this.playing) throw new ServerError(ErrorCode.MATCHMAKE_UNHANDLED, 'The round is already underway.');
     super.onJoin(client, options);
     if (!this.round.hostId) this.round.hostId = client.sessionId;
+    this.depth.join(client.sessionId);
   }
 
   override onLeave(client: Client) {
@@ -47,6 +51,7 @@ export class HuntRoom extends PracticeRoom {
       this.round.participants.delete(id);
     }
     super.onLeave(client);
+    this.depth.leave(id);
     if (this.round.hostId === id) this.round.hostId = this.state.players.keys().next().value ?? '';
     if (this.playing) this.checkWin();
   }
@@ -54,7 +59,7 @@ export class HuntRoom extends PracticeRoom {
   protected override canMove(id: string) {
     if (this.round.phase === 'waiting') return true;
     const player = this.round.participants.get(id);
-    return player?.status === 'active' && (this.round.phase === 'hunting' ||
+    return player?.status === 'active' && player.stunnedUntilTick <= this.round.tick && (this.round.phase === 'hunting' ||
       (this.round.phase === 'head-start' && player.team === 'hider'));
   }
 
@@ -76,10 +81,54 @@ export class HuntRoom extends PracticeRoom {
       }
     }
     this.round.remainingMs = Math.ceil((this.deadline - this.round.tick) * 1000 / SIM_HZ);
+    if (this.round.tick % 5 === 0) this.depth.tick();
+  }
+
+  protected override cameras(id: string) { return this.depth.cameras(id); }
+
+  protected override cameraCanSee(id: string) {
+    return this.round.participants.get(id)?.status !== 'escaped';
+  }
+
+  protected override canUseStation(id: string, station: Station, reward?: Power) {
+    return this.round.phase === 'waiting' ? super.canUseStation(id, station, reward) : this.depth.canPuzzle(id, station, reward);
+  }
+
+  protected override awardPuzzle(id: string, puzzle: Puzzle) {
+    if (puzzle.reward) this.depth.grant(id, puzzle.stationId, puzzle.reward);
+  }
+
+  protected override depthRequest(client: Client, value: unknown) {
+    if (!value || typeof value !== 'object' || !('kind' in value)) return;
+    const id = client.sessionId;
+    if (value.kind === 'camera') return super.depthRequest(client, value);
+    if (value.kind === 'sync') return this.depth.sync(id);
+    if (value.kind === 'blackout') {
+      const player = this.round.participants.get(id);
+      if (this.round.phase === 'hunting' && id === this.round.hostId && player?.status === 'active' &&
+          player.stunnedUntilTick <= this.round.tick && this.round.blackoutUntilTick === 0) {
+        this.round.blackoutUntilTick = this.round.tick + 8 * SIM_HZ;
+        this.depth.publishAll();
+      }
+      return;
+    }
+    if (this.playingPuzzle(id)) return;
+    if (value.kind === 'use' && 'power' in value && typeof value.power === 'string') {
+      this.depth.use(id, value.power as Power,
+        'targetId' in value && typeof value.targetId === 'string' ? value.targetId : undefined);
+    }
+    if (value.kind === 'capture' && 'targetId' in value && typeof value.targetId === 'string') {
+      this.capture(id, value.targetId, this.round.captureMode, 'code' in value ? value.code : undefined);
+    }
   }
 
   private receiveAction(id: string, value: unknown) {
     if (typeof value !== 'object' || value === null || !('kind' in value)) return;
+    if (value.kind === 'mode' && 'mode' in value && !this.playing && id === this.round.hostId &&
+        CAPTURE_MODES.includes(value.mode as CaptureMode)) {
+      this.round.captureMode = value.mode as CaptureMode;
+      return;
+    }
     if (value.kind === 'start' || value.kind === 'rematch') {
       if (id === this.round.hostId && this.state.players.size >= MIN_HUNT_PLAYERS &&
           (value.kind === 'start' ? this.round.phase === 'waiting' : this.round.phase === 'finished')) {
@@ -89,10 +138,10 @@ export class HuntRoom extends PracticeRoom {
     }
     if (this.round.phase !== 'hunting' || !('targetId' in value) || typeof value.targetId !== 'string') return;
     const participant = this.round.participants.get(id);
-    if (participant?.status !== 'active') return;
+    if (participant?.status !== 'active' || participant.stunnedUntilTick > this.round.tick || this.playingPuzzle(id)) return;
     const target = value.targetId;
     if (participant.team === 'seeker') {
-      if (value.kind === 'tag') this.tag(id, target);
+      if (value.kind === 'tag' && this.round.captureMode === 'tag') this.capture(id, target, 'tag');
       return;
     }
     if (value.kind === 'pickup') this.pickup(id, target);
@@ -120,6 +169,7 @@ export class HuntRoom extends PracticeRoom {
     round.captures = 0;
     round.rescues = 0;
     round.escapes = 0;
+    round.blackoutUntilTick = 0;
     round.participants.clear();
     round.items.clear();
     round.openExits.clear();
@@ -138,19 +188,26 @@ export class HuntRoom extends PracticeRoom {
     round.phase = headStartTicks ? 'head-start' : 'hunting';
     this.deadline = headStartTicks || Math.ceil(this.rules.huntSeconds * SIM_HZ);
     round.remainingMs = Math.ceil(this.deadline * 1000 / SIM_HZ);
+    this.depth.reset();
     void this.lock();
   }
 
-  private tag(seekerId: string, targetId: string) {
-    const target = this.round.participants.get(targetId);
-    const player = this.state.players.get(targetId);
-    if (!player || target?.team !== 'hider' || target.status !== 'active' ||
-        target.protectedUntilTick > this.round.tick ||
-        !this.canReach(seekerId, { x: player.x, y: player.y + 1, z: player.z }, TAG_RANGE)) return;
+  private capture(seekerId: string, targetId: string, mode: CaptureMode, code?: unknown) {
+    if (!this.depth.captureAllowed(seekerId, targetId, mode, code)) return;
+    const target = this.round.participants.get(targetId)!;
+    if (this.depth.secondLife(targetId)) {
+      target.protectedUntilTick = this.round.tick + 3 * SIM_HZ;
+      return;
+    }
     target.status = 'jailed';
+    target.stunnedUntilTick = 0;
+    this.cancelPuzzle(targetId);
     for (const itemId of Array.from(target.inventory)) this.transfer(itemId, 'confiscated');
     this.place(targetId, this.map.jailSpawn);
     this.round.captures++;
+    const event: CaptureEvent = { mode, seekerId, hiderId: targetId, tick: this.round.tick };
+    for (const client of this.clients) if (this.depth.listening(client.sessionId)) client.send('capture', event);
+    this.depth.publishAll();
     this.checkWin();
   }
 
@@ -161,6 +218,7 @@ export class HuntRoom extends PracticeRoom {
     target.protectedUntilTick = this.round.tick + Math.ceil(this.rules.protectionSeconds * SIM_HZ);
     this.place(targetId, this.map.release);
     this.round.rescues++;
+    this.depth.publishAll();
   }
 
   private pickup(id: string, itemId: string) {
@@ -177,6 +235,7 @@ export class HuntRoom extends PracticeRoom {
     for (const itemId of Array.from(player.inventory)) this.transfer(itemId, 'available');
     player.status = 'escaped';
     this.round.escapes++;
+    this.depth.publishAll();
     this.checkWin();
   }
 
@@ -205,6 +264,8 @@ export class HuntRoom extends PracticeRoom {
     this.round.remainingMs = 0;
     if (winner === 'hider') this.round.hiderScore++;
     else this.round.seekerScore++;
+    for (const id of this.state.players.keys()) this.cancelPuzzle(id);
+    this.depth.publishAll();
     void this.unlock();
   }
 }

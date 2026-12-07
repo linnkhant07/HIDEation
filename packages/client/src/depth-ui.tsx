@@ -1,0 +1,340 @@
+import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+import {
+  CAPTURE_MODES, CAPTURE_RANGE, INTERACT_DISTANCE, MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, distance, waterAim,
+} from '@hop/shared';
+import type {
+  CameraView, CaptureEvent, DepthNotice, DepthProfile, DepthRequest, HuntAction, HuntMap, MapDefinition,
+  Power, PuzzleRequest, PuzzleView, Station, Vec3,
+} from '@hop/shared';
+import { isHunt } from './network';
+import type { PracticeConnection } from './network';
+import type { Readout } from './play';
+
+export type SceneOverlay = {
+  paused?: boolean;
+  view?: CameraView;
+  marker?: Vec3;
+  interact?: () => boolean;
+  capture?: () => void;
+};
+
+const EMPTY_PROFILE: DepthProfile = { tools: [], cameras: [], codes: [], radioPeers: [] };
+const CAPTURE_NAMES = { tag: 'Tag', 'name-tag': 'Name-tag code', water: 'Water blaster' };
+
+function PuzzlePanel({ puzzle, send, close }: { puzzle: PuzzleView; send: (request: PuzzleRequest) => void; close: () => void }) {
+  const [guess, setGuess] = useState('');
+  const [flag, setFlag] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, []);
+  const playing = puzzle.status === 'playing';
+  const board = puzzle.board;
+  const move = (value: { guess: string } | { cell: number; flag: boolean }) =>
+    send({ kind: 'move', sessionId: puzzle.id, seq: puzzle.ack + 1, move: value });
+
+  return <section className="depth-modal" role="dialog" aria-modal="true" aria-label={board.game === 'word' ? 'Codeword puzzle' : 'Minesweeper puzzle'}>
+    <div className="modal-top">
+      <h2>{board.game === 'word' ? 'Codeword' : 'Minesweeper'}</h2>
+      {playing && <span>{Math.max(0, Math.ceil((puzzle.expiresAt - now) / 1000))}s</span>}
+      <button type="button" onClick={close}>{playing ? 'Cancel' : 'Close'}</button>
+    </div>
+    {board.game === 'word' ? <>
+      <p>Guess the five-letter word in six tries.</p>
+      <div className="word-board" aria-label="Guesses">
+        {Array.from({ length: 6 }, (_, row) => {
+          const entry = board.guesses[row];
+          return <div key={row}>{Array.from({ length: 5 }, (_, col) =>
+            <span key={col} className={entry?.marks[col]} aria-label={entry ? `${entry.word[col]} ${entry.marks[col]}` : undefined}>
+              {entry?.word[col]}
+            </span>)}</div>;
+        })}
+      </div>
+      {playing && <form onSubmit={event => {
+        event.preventDefault();
+        if (/^[A-Z]{5}$/.test(guess)) { move({ guess }); setGuess(''); }
+      }}>
+        <label htmlFor="puzzle-guess">Five-letter guess</label>
+        <div className="depth-row">
+          <input id="puzzle-guess" autoFocus autoComplete="off" maxLength={5} value={guess}
+            onChange={event => setGuess(event.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} />
+          <button type="submit" disabled={guess.length !== 5}>Submit</button>
+        </div>
+      </form>}
+      {board.answer && puzzle.status === 'lost' && <p>Answer: {board.answer}</p>}
+    </> : <>
+      <p>Reveal the safe cells. There are {board.mines} mines.</p>
+      <button type="button" disabled={!playing} aria-pressed={flag} onClick={() => setFlag(!flag)}>{flag ? 'Flag mode on' : 'Flag mode off'}</button>
+      <div className="mine-board" style={{ gridTemplateColumns: `repeat(${board.size}, 1fr)` }}>
+        {board.cells.map((cell, index) => <button key={index} type="button" data-cell={cell}
+          aria-label={`Cell ${index + 1}: ${cell === 0 ? 'clear' : cell}`}
+          disabled={!playing || typeof cell === 'number'} onClick={() => move({ cell: index, flag })}>
+          {cell === 'flag' ? '⚑' : cell === 'mine' ? '×' : typeof cell === 'number' && cell !== 0 ? cell : ''}
+        </button>)}
+      </div>
+    </>}
+    {!playing && <p role="status">
+      {puzzle.status === 'won' ? puzzle.reward ? `Solved. Reward: ${POWER_NAMES[puzzle.reward]}.` : 'Practice puzzle solved.'
+        : puzzle.status === 'lost' ? 'Puzzle lost.' : puzzle.status === 'expired' ? 'Session expired.' : 'Session cancelled.'}
+    </p>}
+  </section>;
+}
+
+export function DepthUi({ room, map, readout, overlay }: {
+  room: PracticeConnection;
+  map: MapDefinition;
+  readout?: Readout;
+  overlay: RefObject<SceneOverlay>;
+}) {
+  const [profile, setProfile] = useState<DepthProfile>(EMPTY_PROFILE);
+  const [puzzle, setPuzzle] = useState<PuzzleView>();
+  const [station, setStation] = useState<Station>();
+  const [power, setPower] = useState<Power>();
+  const [notice, setNotice] = useState<DepthNotice>();
+  const [pin, setPin] = useState<DepthNotice['pin']>();
+  const [camera, setCamera] = useState('');
+  const [view, setView] = useState<CameraView>();
+  const [code, setCode] = useState('');
+  const [target, setTarget] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [shot, setShot] = useState(0);
+  const audio = useRef<AudioContext | undefined>(undefined);
+  const dismissedPuzzle = useRef('');
+  const notices = useRef({ notice: 0, pin: 0 });
+  const hunt = isHunt(room.name) ? map as HuntMap : undefined;
+  const round = readout?.round;
+  const player = round?.participants.get(room.sessionId);
+  const feet = readout?.self?.position;
+  const active = round?.phase === 'hunting' && player?.status === 'active';
+  const blackout = round?.phase === 'hunting' && round.blackoutUntilTick > round.tick;
+  const practice = !hunt || round?.phase === 'waiting';
+  const sight = player?.team === 'seeker' && active;
+  const stunned = !!player && !!round && player.stunnedUntilTick > round.tick;
+  const cameraIds = hunt ? profile.cameras : (map.depth?.cameras ?? []).map(anchor => anchor.id);
+  const availableView = cameraIds.includes(camera) && view?.id === camera ? view : undefined;
+  const nearby = (position: Vec3, range = INTERACT_DISTANCE) =>
+    !!feet && distance({ ...feet, y: feet.y + 1 }, position) <= range;
+  const nearbyStation = (practice || active) && !stunned ? map.depth?.stations.find(item => nearby(item.position)) : undefined;
+  const roundMode = round?.captureMode ?? 'tag';
+  const opponents = readout?.roster.filter(entry => {
+    const other = round?.participants.get(entry.id);
+    return other?.status === 'active' && other.team !== player?.team;
+  }) ?? [];
+  const chosen = opponents.find(entry => entry.id === target) ?? opponents[0];
+  const armed = sight && !stunned && !puzzle && !camera;
+  const captureCandidates = armed ? opponents.filter(entry =>
+    nearby({ ...entry.position, y: entry.position.y + 1 }, CAPTURE_RANGE[roundMode]) &&
+    (roundMode !== 'name-tag' || profile.codes.some(record => record.id === entry.id))) : [];
+  const aimed = captureCandidates.find(entry => feet && waterAim(readout?.self?.yaw ?? 0, feet, entry.position));
+  const captureTarget = roundMode === 'water' ? aimed : captureCandidates.find(entry => entry.id === target) ?? captureCandidates[0];
+  const openExits = hunt?.exits.filter(exit => round?.openExits.includes(exit.id) && nearby(exit.position)) ?? [];
+  const passes = hunt?.itemSpawns.filter(item => round?.items.get(item.id)?.status === 'available' && nearby(item.position)) ?? [];
+  const confiscated = Array.from(round?.items ?? []).filter(([, item]) => item.status === 'confiscated');
+  const prisoners = readout?.roster.filter(entry => round?.participants.get(entry.id)?.status === 'jailed') ?? [];
+  const send = (payload: DepthRequest) => room.send('depth', payload);
+  const huntAction = (payload: HuntAction) => room.send('hunt', payload);
+
+  function tone(frequency: number, length: number) {
+    const context = audio.current;
+    if (!context || context.state !== 'running') return;
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.055, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + length);
+    osc.connect(gain).connect(context.destination);
+    osc.start();
+    osc.stop(context.currentTime + length);
+  }
+
+  function unlockAudio() {
+    if (!window.AudioContext) return;
+    audio.current ??= new AudioContext();
+    void audio.current.resume().catch(() => {});
+  }
+
+  useEffect(() => {
+    const puzzleOff = room.onMessage<PuzzleView>('puzzle', value => {
+      if (value.id !== dismissedPuzzle.current) setPuzzle(value);
+    });
+    const depthOff = room.onMessage<DepthProfile>('depth', setProfile);
+    const cameraOff = room.onMessage<CameraView>('camera', setView);
+    const noticeOff = room.onMessage<DepthNotice>('notice', value => {
+      setNotice(value);
+      window.clearTimeout(notices.current.notice);
+      notices.current.notice = window.setTimeout(() => setNotice(undefined), 4000);
+      if (value.pin) {
+        setPin(value.pin);
+        window.clearTimeout(notices.current.pin);
+        notices.current.pin = window.setTimeout(() => setPin(undefined), 6500);
+      }
+      if (value.tone) tone(value.tone === 'alert' ? 180 : 520, 0.24);
+    });
+    const captureOff = room.onMessage<CaptureEvent>('capture', event => {
+      if (event.hiderId === room.sessionId) tone(130, 0.3);
+    });
+    if (hunt) room.send('depth', { kind: 'sync' });
+    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+    return () => {
+      puzzleOff(); depthOff(); cameraOff(); noticeOff(); captureOff();
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      window.clearTimeout(notices.current.notice);
+      window.clearTimeout(notices.current.pin);
+      void audio.current?.close();
+      overlay.current = {};
+    };
+  }, [room, hunt, overlay]);
+
+  useEffect(() => { if (blackout) tone(85, 0.6); }, [blackout]);
+  useEffect(() => {
+    if (!camera || (hunt && !profile.cameras.includes(camera))) return;
+    const request = () => room.send('depth', { kind: 'camera', cameraId: camera });
+    request();
+    const timer = window.setInterval(request, 250);
+    return () => window.clearInterval(timer);
+  }, [room, camera, hunt, profile.cameras]);
+
+  useEffect(() => {
+    if (hunt && camera && !profile.cameras.includes(camera)) {
+      setCamera('');
+      setView(undefined);
+    }
+  }, [camera, hunt, profile.cameras]);
+  useEffect(() => { setPin(undefined); setStation(undefined); }, [round?.number]);
+
+  function openStation(item: Station) {
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (practice) room.send('puzzle', { kind: 'start', stationId: item.id });
+    else {
+      setPower(player ? TEAM_POWERS[player.team][0] : undefined);
+      setStation(item);
+    }
+  }
+
+  function fire() {
+    if (!captureTarget || roundMode === 'name-tag') return;
+    if (roundMode === 'water') { setShot(value => value + 1); tone(370, 0.12); }
+    send({ kind: 'capture', targetId: captureTarget.id });
+  }
+
+  const closeCamera = () => { setCamera(''); setView(undefined); };
+  overlay.current = {
+    paused: !!(puzzle || station || camera),
+    view: availableView,
+    marker: pin?.position,
+    interact: () => {
+      if (!nearbyStation) return false;
+      openStation(nearbyStation);
+      return true;
+    },
+    capture: fire,
+  };
+
+  return <>
+    {blackout && <div className="blackout-vignette" aria-hidden="true" />}
+    {shot > 0 && <div key={shot} className="shot-flash" aria-hidden="true" />}
+    {armed && roundMode === 'water' && <div className="aim-mark" aria-hidden="true">+</div>}
+    {notice && <p className={`depth-notice ${notice.tone ?? ''}`} role="status">{notice.text}</p>}
+    {camera && <section className="camera-status" aria-label="CCTV feed">
+      <span>{map.depth?.cameras.find(anchor => anchor.id === camera)?.label} · {availableView ? 'Live' : 'Connecting'}</span>
+      <button type="button" onClick={closeCamera}>Close CCTV</button>
+    </section>}
+    {round && <section className="round-hud" aria-label="Match status">
+      <strong>{round.phase === 'waiting' ? 'Waiting for players' : round.phase === 'finished' ? `${round.winner === 'hider' ? 'Hiders' : 'Seekers'} win` :
+        round.phase === 'head-start' ? 'Head start' : 'Hunt'}</strong>
+      <span>{Math.ceil(round.remainingMs / 1000)}s · {round.hiderScore}–{round.seekerScore}</span>
+      {player && <span>{player.team} · {stunned ? 'stunned' : player.status} · {player.inventory.length} pass(es)</span>}
+      <span>{confiscated.length} confiscated</span>
+      {blackout && <strong>Blackout</strong>}
+      {round.hostId === room.sessionId && (round.phase === 'waiting' || round.phase === 'finished') && <>
+        <label htmlFor="capture-mode">Capture mode</label>
+        <select id="capture-mode" value={roundMode}
+          onChange={event => huntAction({ kind: 'mode', mode: event.target.value as typeof roundMode })}>
+          {CAPTURE_MODES.map(mode => <option key={mode} value={mode}>{CAPTURE_NAMES[mode]}</option>)}
+        </select>
+        <button type="button" disabled={(readout?.roster.length ?? 0) < MIN_HUNT_PLAYERS}
+          onClick={() => huntAction({ kind: round.phase === 'waiting' ? 'start' : 'rematch' })}>
+          {round.phase === 'waiting' ? 'Start match' : 'Rematch'}
+        </button>
+      </>}
+    </section>}
+    <aside className="depth-tools" aria-label="Game tools">
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {hunt ? 'Match tools' : 'CCTV'}
+      </button>
+      {expanded && <>
+        {cameraIds.length > 0 && <div className="depth-row">{map.depth?.cameras.filter(anchor => cameraIds.includes(anchor.id)).map(anchor =>
+          <button key={anchor.id} type="button" onClick={() => {
+            if (document.pointerLockElement) document.exitPointerLock();
+            setView(undefined);
+            setCamera(anchor.id);
+          }}>{anchor.label} CCTV</button>)}</div>}
+        {hunt && <>
+          <span>{profile.radioPeers.length ? `Radio peers: ${profile.radioPeers.map(peer => {
+            const name = readout?.roster.find(entry => entry.id === peer.id)?.name ?? 'Hider';
+            return peer.jailed ? `${name} (jailed)` : name;
+          }).join(', ')}` : 'No radio peers equipped'}</span>
+          {opponents.length > 0 && <label>Target <select value={chosen?.id ?? ''} onChange={event => setTarget(event.target.value)}>
+            {opponents.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select></label>}
+          {profile.tools.map(tool => {
+            const usable = ['stun', 'hint', 'snapshot'].includes(tool.power);
+            const cooling = (round?.tick ?? 0) < tool.readyTick;
+            return usable ? <button key={tool.power} type="button" disabled={!active || stunned || cooling}
+              onClick={() => send({ kind: 'use', power: tool.power, targetId: chosen?.id })}>
+              {POWER_NAMES[tool.power]} ×{tool.remaining}{cooling ? ' · recharging' : ''}
+            </button> : <span key={tool.power}>{POWER_NAMES[tool.power]} · equipped</span>;
+          })}
+          {active && round?.hostId === room.sessionId && !round.blackoutUntilTick &&
+            <button type="button" onClick={() => send({ kind: 'blackout' })}>Trigger blackout</button>}
+        </>}
+      </>}
+    </aside>
+    {!camera && !puzzle && !station && <div className="depth-nearby">
+      {nearbyStation && <button type="button" onClick={() => openStation(nearbyStation)}>
+        <kbd>E</kbd> {nearbyStation.game === 'word' ? 'Play Codeword' : 'Play Minesweeper'}
+      </button>}
+      {active && player?.team === 'hider' && !stunned && <>
+        {passes.map(item => <button key={item.id} type="button" onClick={() => huntAction({ kind: 'pickup', targetId: item.id })}>Pick up pass</button>)}
+        {hunt && nearby(hunt.locker) && confiscated.map(([id]) =>
+          <button key={id} type="button" onClick={() => huntAction({ kind: 'recover', targetId: id })}>Recover {id}</button>)}
+        {hunt && nearby(hunt.rescue) && prisoners.map(entry =>
+          <button key={entry.id} type="button" onClick={() => huntAction({ kind: 'rescue', targetId: entry.id })}>Rescue {entry.name}</button>)}
+        {openExits.map(exit => <button key={exit.id} type="button" disabled={!player.inventory.length}
+          onClick={() => huntAction({ kind: 'escape', targetId: exit.id })}>Escape · {exit.id}</button>)}
+      </>}
+      {captureTarget && roundMode === 'name-tag' ? <form className="depth-row" onSubmit={event => {
+        event.preventDefault();
+        send({ kind: 'capture', targetId: captureTarget.id, code });
+        setCode('');
+      }}>
+        <label htmlFor="name-tag-code">{captureTarget.name} · tag {profile.codes.find(info => info.id === captureTarget.id)?.code}</label>
+        <input id="name-tag-code" inputMode="numeric" value={code} maxLength={4}
+          onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
+        <button type="submit" disabled={code.length !== 4}>Capture</button>
+      </form> : captureTarget && <button type="button" onClick={fire}><kbd>F</kbd> {roundMode === 'water' ? 'Splash' : 'Tag'} {captureTarget.name}</button>}
+    </div>}
+    {station && <section className="depth-modal" role="dialog" aria-modal="true" aria-label="Choose a minigame reward">
+      <div className="modal-top"><h2>{station.game === 'word' ? 'Codeword' : 'Minesweeper'}</h2>
+        <button type="button" onClick={() => setStation(undefined)}>Cancel</button></div>
+      <label>Reward <select value={power} onChange={event => setPower(event.target.value as Power)}>
+        {player && TEAM_POWERS[player.team].map(item => <option key={item} value={item}>{POWER_NAMES[item]}</option>)}
+      </select></label>
+      <button type="button" disabled={!power} onClick={() => {
+        room.send('puzzle', { kind: 'start', stationId: station.id, power });
+        setStation(undefined);
+      }}>Start puzzle</button>
+    </section>}
+    {puzzle && <PuzzlePanel key={puzzle.id} puzzle={puzzle} send={payload => room.send('puzzle', payload)}
+      close={() => {
+        dismissedPuzzle.current = puzzle.id;
+        if (puzzle.status === 'playing') room.send('puzzle', { kind: 'cancel', sessionId: puzzle.id });
+        setPuzzle(undefined);
+      }} />}
+  </>;
+}

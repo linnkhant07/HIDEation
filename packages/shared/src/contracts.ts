@@ -1,3 +1,5 @@
+import type { MapDepth } from './depth.js';
+
 export const ROOM_TYPE = 'practice';
 export const MAX_PLAYERS = 6;
 export const SIM_HZ = 30;
@@ -14,6 +16,7 @@ export type MapDefinition = Readonly<{
   solids: readonly Box[];
   spawns: readonly Vec3[];
   interactions: readonly InteractionPoint[];
+  depth?: MapDepth;
 }>;
 
 export type MovementMode = 'idle' | 'walk' | 'run' | 'sneak';

@@ -44,3 +44,51 @@ test('renders the map fixture without opening a multiplayer connection', async (
   await page.screenshot({ path: info.outputPath('map-fixture.png') });
   expect(sockets).toEqual([]);
 });
+
+test('plays a practice puzzle and can create an Office Tower match room', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await page.getByRole('button', { name: 'Diagnostics' }).click();
+  await expect(page.getByTestId('server-position')).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
+  await page.keyboard.down('KeyD');
+  try {
+    await expect(page.getByRole('button', { name: 'Play Codeword' })).toBeVisible();
+  } finally {
+    await page.keyboard.up('KeyD');
+  }
+  await page.getByRole('button', { name: 'Play Codeword' }).click();
+  const puzzle = page.getByRole('dialog', { name: 'Codeword puzzle' });
+  await expect(puzzle).toBeVisible();
+  await puzzle.getByLabel('Five-letter guess').fill('ZZZZZ');
+  await puzzle.getByRole('button', { name: 'Submit' }).click();
+  await expect(puzzle.getByLabel('Z absent')).toHaveCount(5);
+  await page.screenshot({ path: info.outputPath('practice-codeword.png') });
+  await puzzle.getByRole('button', { name: 'Cancel' }).click();
+  await expect(puzzle).toHaveCount(0);
+  await page.keyboard.down('KeyD');
+  try {
+    await expect(page.getByRole('button', { name: 'Play Minesweeper' })).toBeVisible();
+  } finally {
+    await page.keyboard.up('KeyD');
+  }
+  await page.getByRole('button', { name: 'Play Minesweeper' }).click();
+  const mines = page.getByRole('dialog', { name: 'Minesweeper puzzle' });
+  await expect(mines.getByRole('button', { name: /Cell \d+: hidden/ })).toHaveCount(16);
+  await mines.getByRole('button', { name: 'Flag mode off' }).click();
+  await mines.getByRole('button', { name: 'Cell 1: hidden' }).click();
+  await expect(mines.getByRole('button', { name: 'Cell 1: flag' })).toBeVisible();
+  await mines.getByRole('button', { name: 'Cancel' }).click();
+  await expect(mines).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'CCTV', exact: true }).click();
+  await page.getByRole('button', { name: 'Lobby CCTV' }).click();
+  await expect(page.getByText('Lobby · Live')).toBeVisible();
+  await page.getByRole('button', { name: 'Close CCTV' }).click();
+  await page.getByRole('button', { name: 'Leave room' }).click();
+
+  await page.getByLabel('Room mode').selectOption('office-hunt');
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await expect(page.getByRole('heading', { name: 'Office Tower' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
+  await expect(page.getByLabel('Capture mode')).toBeVisible();
+});

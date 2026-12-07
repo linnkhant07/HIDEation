@@ -7,7 +7,9 @@ export const DEFAULT_MAP = OFFICE_MAP;
 export function validateMap(map: MapDefinition): string[] {
   const errors: string[] = [];
   const finite = (v: Vec3) => [v.x, v.y, v.z].every(Number.isFinite);
-  const ids = [...map.solids, ...map.interactions].map(({ id }) => id);
+  const stations = map.depth?.stations ?? [];
+  const cameras = map.depth?.cameras ?? [];
+  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -27,6 +29,12 @@ export function validateMap(map: MapDefinition): string[] {
   }
   if (map.interactions.some(point => !finite(point.position) || !point.label)) {
     errors.push('Interaction points need a finite position and label.');
+  }
+  if (stations.some(station => !finite(station.position) || !['word', 'mines'].includes(station.game))) {
+    errors.push('Minigame stations need a finite position and supported game.');
+  }
+  if (cameras.some(camera => !finite(camera.position) || !finite(camera.lookAt) || !camera.label)) {
+    errors.push('CCTV cameras need finite endpoints and a label.');
   }
   return errors;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_MAP, OFFICE_MAP, LOCKERS, ROOMS } from '@hop/shared';
-import type { PlayerState, Vec3 } from '@hop/shared';
+import type { CameraAnchor, HuntMap, MapDefinition, PlayerState, Vec3 } from '@hop/shared';
 
 const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
 
@@ -61,22 +61,23 @@ function avatar(player: PlayerState, local: boolean) {
   return actor;
 }
 
-export function createYard(host: HTMLElement) {
+export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8f9a82);
   scene.fog = new THREE.FogExp2(0x8f9a82, 0.021);
   const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 100);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-  renderer.domElement.setAttribute('aria-label', `${DEFAULT_MAP.name} 3D view`);
+  renderer.domElement.setAttribute('aria-label', `${map.name} 3D view`);
   host.append(renderer.domElement);
 
-  scene.add(new THREE.HemisphereLight(0xfff3d6, 0x364c4a, 2.2));
+  const fill = new THREE.HemisphereLight(0xfff3d6, 0x364c4a, 2.2);
+  scene.add(fill);
   const sun = new THREE.DirectionalLight(0xffd7a4, 2.15);
   sun.position.set(-7, 14, 10);
   scene.add(sun);
 
-  const solids = DEFAULT_MAP.solids.map(({ center, size, color }) => {
+  const solids = map.solids.map(({ center, size, color }) => {
     const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
     mesh.position.set(center.x, center.y, center.z);
@@ -87,7 +88,7 @@ export function createYard(host: HTMLElement) {
     return mesh;
   });
 
-  for (const locker of DEFAULT_MAP === OFFICE_MAP ? LOCKERS : []) {
+  for (const locker of map.id === OFFICE_MAP.id ? LOCKERS : []) {
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 64;
@@ -109,7 +110,7 @@ export function createYard(host: HTMLElement) {
     scene.add(label);
   }
 
-  for (const room of DEFAULT_MAP === OFFICE_MAP ? ROOMS : []) {
+  for (const room of map.id === OFFICE_MAP.id ? ROOMS : []) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 128;
@@ -138,7 +139,7 @@ export function createYard(host: HTMLElement) {
   grid.scale.z = 0.84;
   scene.add(grid);
 
-  for (const spawn of DEFAULT_MAP.spawns) {
+  for (const spawn of map.spawns) {
     const pad = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.61, 22),
       new THREE.MeshBasicMaterial({ color: 0xd1b879, side: THREE.DoubleSide }));
     pad.rotation.x = -Math.PI / 2;
@@ -146,7 +147,7 @@ export function createYard(host: HTMLElement) {
     scene.add(pad);
   }
 
-  const indicators = new Map(DEFAULT_MAP.interactions.map(point => {
+  const indicators = new Map(map.interactions.map(point => {
     const group = new THREE.Group();
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.19, 0.78, 8),
       new THREE.MeshStandardMaterial({ color: 0x29372e }));
@@ -157,6 +158,26 @@ export function createYard(host: HTMLElement) {
     scene.add(group);
     return [point.id, light] as const;
   }));
+
+  const depthMarkers = new Map<string, THREE.Mesh>();
+  const addMarker = (id: string, position: Vec3, color: number, shape: 'post' | 'pin') => {
+    const geometry = shape === 'post' ? new THREE.BoxGeometry(0.42, 0.62, 0.32) : new THREE.OctahedronGeometry(0.25);
+    const point = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2 }));
+    point.position.set(position.x, position.y, position.z);
+    scene.add(point);
+    depthMarkers.set(id, point);
+    return point;
+  };
+  for (const station of map.depth?.stations ?? []) addMarker(station.id, station.position, 0x65cdb4, 'post');
+  const hunt = 'itemSpawns' in map ? map as HuntMap : undefined;
+  for (const exit of hunt?.exits ?? []) addMarker(exit.id, exit.position, 0x9de96c, 'post').visible = false;
+  for (const item of hunt?.itemSpawns ?? []) addMarker(item.id, item.position, 0xffc963, 'pin').visible = false;
+  if (hunt) {
+    addMarker('locker-marker', hunt.locker, 0xe9a269, 'post');
+    addMarker('rescue-marker', hunt.rescue, 0x6ad3ee, 'post');
+  }
+  const clue = addMarker('private-marker', { x: 0, y: 0, z: 0 }, 0xfbf686, 'pin');
+  clue.visible = false;
 
   const actors = new Map<string, THREE.Group>();
   const follow = new THREE.Vector3();
@@ -177,7 +198,20 @@ export function createYard(host: HTMLElement) {
   resize();
 
   function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
-    active: ReadonlySet<string>, dt: number) {
+    active: ReadonlySet<string>, dt: number, fixed?: CameraAnchor,
+    blackout = false, marker?: Vec3) {
+    sun.intensity = blackout ? 0.18 : 2.15;
+    fill.intensity = blackout ? 0.38 : 2.2;
+    renderer.toneMappingExposure = blackout ? 0.43 : 1;
+    for (const point of [...(hunt?.exits ?? []), ...(hunt?.itemSpawns ?? [])]) {
+      const mesh = depthMarkers.get(point.id)!;
+      mesh.visible = active.has(point.id);
+    }
+    clue.visible = !!marker && !fixed;
+    if (marker) {
+      clue.position.set(marker.x, marker.y + 1.2, marker.z);
+      clue.rotation.y += dt;
+    }
     const ids = new Set(players.map(player => player.id));
     for (const [id, actor] of actors) {
       if (ids.has(id)) continue;
@@ -207,7 +241,11 @@ export function createYard(host: HTMLElement) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
       light.emissive.setHex(active.has(id) ? 0x70e83a : 0xbd6925);
     }
-    if (local) {
+    if (fixed) {
+      camera.position.set(fixed.position.x, fixed.position.y, fixed.position.z);
+      camera.lookAt(fixed.lookAt.x, fixed.lookAt.y, fixed.lookAt.z);
+      cameraReady = false;
+    } else if (local) {
       const { x, y, z } = local.position;
       const sin = Math.sin(yaw);
       const cos = Math.cos(yaw);

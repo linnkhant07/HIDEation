@@ -1,7 +1,9 @@
-import { FIXED_DT, INTERACT_DISTANCE, MOCK_PLAYERS, DEFAULT_MAP, SIM_HZ, distance } from '@hop/shared';
-import type { InputFrame, InteractionPoint, PlayerState } from '@hop/shared';
+import { FIXED_DT, INTERACT_DISTANCE, MOCK_PLAYERS, SEEKER_SPEEDS, SIM_HZ, distance } from '@hop/shared';
+import type { CameraView, InputFrame, InteractionPoint, PlayerState, Vec3 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
+import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
 import type { PracticeState } from '@hop/shared/state';
+import { isHunt, roomMap } from './network';
 import type { PracticeConnection } from './network';
 import { createYard } from './yard';
 
@@ -13,16 +15,20 @@ export type Readout = {
   ack: number;
   fps: number;
   ping?: number;
+  round?: HuntRoundState;
 };
 
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
-  'KeyC', 'KeyE', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+  'KeyC', 'KeyE', 'KeyF', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
 ]);
 
 export function startPlay(host: HTMLElement, connection: PracticeConnection | null, report: (readout: Readout) => void,
-  onFailure: (message: string) => void, fixture = false) {
-  const yard = createYard(host);
+  onFailure: (message: string) => void, fixture = false,
+  overlay: () => { paused?: boolean; view?: CameraView; marker?: Vec3; interact?: () => boolean; capture?: () => void } = () => ({})) {
+  const hunt = !!connection && isHunt(connection.name);
+  const map = roomMap(connection?.name);
+  const yard = createYard(host, map);
   const canvas = host.querySelector('canvas')!;
   let raf = 0;
   let disposed = false;
@@ -59,11 +65,22 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   let nearby: InteractionPoint | undefined;
   let ping: number | undefined;
   let dragging = false;
+  let round: HuntRoundState | undefined;
+  const localHunt = () => round?.participants.get(room.sessionId);
+  const speeds = () => localHunt()?.team === 'seeker' ? SEEKER_SPEEDS : undefined;
+
+  function canMove() {
+    if (overlay().paused) return false;
+    if (!round || round.phase === 'waiting') return true;
+    const self = localHunt();
+    return self?.status === 'active' && self.stunnedUntilTick <= round.tick &&
+      (round.phase === 'hunting' || (round.phase === 'head-start' && self.team === 'hider'));
+  }
 
   void import('@hop/shared/physics').then(async ({ initializePhysics, LobbyPhysics }) => {
     await initializePhysics();
     if (disposed) return;
-    physics = new LobbyPhysics(DEFAULT_MAP);
+    physics = new LobbyPhysics(map);
     receive(room.state);
   }).catch(() => {
     if (!disposed) onFailure('The physics engine could not load.');
@@ -71,8 +88,13 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
 
   function receive(state: PracticeState | undefined) {
     if (!state?.players) return;
+    if (hunt) round = (state as HuntState).round;
     roster = Array.from(state.players, ([id, player]) => player.snapshot(id));
     active = new Set(Array.from(state.interactions).filter(([, value]) => value.active).map(([id]) => id));
+    if (round) {
+      for (const [id, item] of round.items) if (item.status === 'available') active.add(id);
+      for (const id of round.openExits) active.add(id);
+    }
     const snapshot = roster.find(player => player.id === room.sessionId);
     if (!snapshot || !physics) return;
     const { x, y, z } = snapshot.position;
@@ -83,18 +105,19 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     local ??= physics.addCharacter(snapshot.position);
     pending = pending.filter(frame => frame.seq > snapshot.ack);
     physics.reset(local, snapshot);
-    for (const frame of pending) physics.move(local, frame);
+    if (canMove()) for (const frame of pending) physics.move(local, frame, speeds());
   }
   room.onStateChange(receive);
   receive(room.state);
 
   function keyDown(event: KeyboardEvent) {
-    if (!GAME_KEYS.has(event.code) || event.altKey || event.metaKey ||
+    if (overlay().paused || !GAME_KEYS.has(event.code) || event.altKey || event.metaKey ||
         event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     if (event.ctrlKey && (event.code === 'KeyC' || event.code === 'KeyA')) return;
     event.preventDefault();
     keys.add(event.code);
-    if (event.code === 'KeyE' && !event.repeat && nearby) room.send('interact', { id: nearby.id });
+    if (event.code === 'KeyE' && !event.repeat && !overlay().interact?.() && nearby) room.send('interact', { id: nearby.id });
+    if (event.code === 'KeyF' && !event.repeat) overlay().capture?.();
   }
   function keyUp(event: KeyboardEvent) { keys.delete(event.code); }
   function resetKeys() { keys.clear(); dragging = false; }
@@ -103,14 +126,14 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     pitch = Math.min(0.9, Math.max(0.12, pitch + dy));
   }
   function pointerDown(event: PointerEvent) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || overlay().paused) return;
     dragging = true;
     if (canvas.requestPointerLock && document.pointerLockElement !== canvas) {
       try { void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch { /* Drag still works. */ }
     }
   }
   function pointerMove(event: PointerEvent) {
-    if (dragging || document.pointerLockElement === canvas) rotate(event.movementX * 0.0032, event.movementY * 0.0025);
+    if (!overlay().paused && (dragging || document.pointerLockElement === canvas)) rotate(event.movementX * 0.0032, event.movementY * 0.0025);
   }
   function pointerUp() { dragging = false; }
   function lockChange() {
@@ -134,34 +157,43 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   const frame = (time: number) => {
     const dt = Math.min((time - last) / 1000, 0.1);
     last = time;
+    if (overlay().paused) resetKeys();
     accumulated = Math.min(accumulated + dt, 3 * FIXED_DT);
     rotate((+pressed('ArrowLeft') - +pressed('ArrowRight')) * dt * -1.85,
       (+pressed('ArrowDown') - +pressed('ArrowUp')) * dt * 0.65);
     while (accumulated >= FIXED_DT) {
       accumulated -= FIXED_DT;
       if (!local || !physics || !room.connection.isOpen) continue;
+      const movable = canMove();
       const input: InputFrame = {
         seq: ++seq,
-        x: +pressed('KeyD') - +pressed('KeyA'),
-        z: +pressed('KeyS') - +pressed('KeyW'),
+        x: movable ? +pressed('KeyD') - +pressed('KeyA') : 0,
+        z: movable ? +pressed('KeyS') - +pressed('KeyW') : 0,
         yaw,
         sprint: pressed('ShiftLeft', 'ShiftRight'),
-        sneak: pressed('KeyC', 'ControlLeft', 'ControlRight'),
+        sneak: movable && pressed('KeyC', 'ControlLeft', 'ControlRight'),
       };
       room.send('input', input);
       pending.push(input);
       if (pending.length > SIM_HZ) pending.shift();
-      physics.move(local, input);
+      physics.move(local, input, speeds());
     }
     let players = roster;
     if (previous && local) {
       const self = { ...previous, ...local.pose, yaw, sneak: pressed('KeyC', 'ControlLeft', 'ControlRight') };
       players = roster.map(player => player.id === room.sessionId ? self : player);
       const origin = { ...local.pose.position, y: local.pose.position.y + 1 };
-      nearby = DEFAULT_MAP.interactions.find(point =>
+      nearby = map.interactions.find(point =>
         distance(origin, point.position) <= INTERACT_DISTANCE && physics!.hasLineOfSight(origin, point.position));
     }
-    yard.render(players, room.sessionId, yaw, pitch, active, dt);
+    const overlayState = overlay();
+    if (round) {
+      players = players.filter(player => round!.participants.get(player.id)?.status !== 'escaped' || player.id === room.sessionId);
+    }
+    const fixed = map.depth?.cameras.find(camera => camera.id === overlayState.view?.id);
+    const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
+    yard.render(fixed ? overlayState.view!.players : players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
+      fixed, blackout, overlayState.marker);
 
     frames += 1;
     sinceReport += dt;
@@ -173,7 +205,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (sinceReport >= 0.15) {
       report({
         self: previous, roster, nearby, nearbyActive: nearby !== undefined && active.has(nearby.id),
-        ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping,
+        ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping, round,
       });
       frames = 0;
       sinceReport = 0;

@@ -1,0 +1,20 @@
+# Sprint 2 game depth
+
+Run `./scripts/setup-dev.sh` on a fresh checkout, then `pnpm dev`. Open [localhost:5173](http://localhost:5173).
+
+- **Office Tower practice** has two mint-colored stations just behind the spawn row. Approach a station and press E or click its prompt to play Codeword or Minesweeper. Use the CCTV menu to preview fixed feeds. Practice puzzles award no powers.
+- **Office Tower match** uses the tower layout and match anchors. **Fixture match** exercises the same systems in a small arena. Join using the same mode and room code as the host. A hunt needs five or six players.
+- The host selects Tag, Name-tag code, or Water blaster before starting a round. Seekers can press F to tag or fire when the target prompt appears. Name-tag mode reveals a four-digit code only to a seeker in reach and sight of that hider. Enter the visible code to attempt capture.
+- During the hunt, play a station to earn a team-appropriate power. Each player can earn one reward per station per round. Open Match tools for inventory, cooldowns, target selection, radio peers, and permitted CCTV feeds. Nearby prompts cover pass pickup and recovery, jail rescue, and escape.
+
+## Server rules and client contract
+
+- **Puzzles.** Send `puzzle` requests to start at a station, play an ordered move, or cancel. The private `puzzle` reply exposes the visible board and acknowledged sequence. Sessions expire in 75 seconds. The server checks station reach, role, current round, and reward capacity before accepting a move. Replayed moves cannot grant a second reward.
+- **Powers.** A second life automatically prevents the next valid capture and grants brief protection. Proximity warns an equipped active hider on entry within 5 m and rearms past 6 m. A vertical cutoff prevents warnings across floors. Stun lasts two seconds and checks reach and line of sight. A hint pins an available pass. A scan pins an opponent's position at the moment of use and privately notifies that opponent. Active tools share a three-second cooldown. Radio ownership and reachable peer/jail state are published privately for the later voice integration.
+- **Capture.** Successful tags, name-tag checks, and aimed water hits use the same jail, inventory, and recapture rules and emit a `capture` event. The server validates team, status, range, line of sight, cooldown, and aim. Rejected attempts do not jail anyone.
+- **CCTV and blackout.** Active seekers can request fixed feeds during hunts. Practice participants can preview feeds. A host can trigger one eight-second blackout per round, which dims the scene, plays a cue after browser audio is unlocked, and revokes live CCTV permission until it ends. Escaped players cannot use cameras, radio, or powers. Normal room snapshots still carry existing player transforms.
+- **Maps.** [The shared contract](../packages/shared/src/depth.ts) defines stations, cameras, private tool profiles, notices, and requests. [Office Tower](../packages/shared/src/office-map.ts) and the [hunt fixture](../packages/shared/src/hunt-fixture.ts) provide public anchors. Changes to Ark's unreleased TTC content live separately.
+
+## Verification
+
+`pnpm test` checks puzzle rules, duplicate rewards, tool validation, capture rules, and real five- and six-client match scenarios. `pnpm test:e2e` covers browser room flows, the two practice puzzles, and CCTV. An assertion failure exits nonzero. Use the Office Tower mode for the joint playtest with friends.

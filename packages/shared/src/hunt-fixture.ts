@@ -14,10 +14,23 @@ export const HUNT_FIXTURE: HuntMap = {
     solid('south', 0, 1, 9.8, 24, 2, 0.4),
     solid('west', -11.8, 1, 0, 0.4, 2, 19.2),
     solid('east', 11.8, 1, 0, 0.4, 2, 19.2),
+    solid('jail-back', 5, 1, 4.15, 2.45, 2, 0.18),
+    solid('jail-side-a', 3.8, 1, 3.2, 0.18, 2, 1.9),
+    solid('jail-side-b', 6.2, 1, 3.2, 0.18, 2, 1.9),
     solid('cover', -6, 1, -4, 2, 2, 3),
   ],
   spawns: [-3, -2, -1, 0, 1, 2].map(x => at(x, 0.05, 0)),
   interactions: [],
+  depth: {
+    stations: [
+      { id: 'word-desk', game: 'word', position: at(-2, 1, 1) },
+      { id: 'mine-desk', game: 'mines', position: at(2, 1, 1) },
+    ],
+    cameras: [
+      { id: 'yard-camera', label: 'Yard', position: at(1, 5, 8), lookAt: at(0, 0, 0) },
+      { id: 'jail-camera', label: 'Jail', position: at(8, 5, 6), lookAt: at(5, 0, 3) },
+    ],
+  },
   seekerSpawns: [-3, -4, -5, -6].map(x => at(x, 0.05, 4)),
   jailSpawn: at(5, 0.05, 3),
   rescue: at(5, 1, 1.8),

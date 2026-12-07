@@ -1,6 +1,8 @@
+import type { CaptureMode } from './depth.js';
 import type { MapDefinition, Vec3 } from './contracts.js';
 
 export const HUNT_ROOM = 'hunt';
+export const OFFICE_HUNT_ROOM = 'office-hunt';
 export const HUNT_PROTOCOL = 1;
 export const MIN_HUNT_PLAYERS = 5;
 
@@ -42,4 +44,5 @@ export const SEEKER_SPEEDS = { walk: 4.2, run: 7.2, sneak: 1.65 } as const;
 
 export type HuntAction =
   | { kind: 'start' | 'rematch' }
+  | { kind: 'mode'; mode: CaptureMode }
   | { kind: 'tag' | 'rescue' | 'pickup' | 'recover' | 'escape'; targetId: string };

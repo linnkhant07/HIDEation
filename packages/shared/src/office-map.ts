@@ -1,3 +1,4 @@
+import type { HuntMap } from './hunt.js';
 import type { Box, MapDefinition, Vec3 } from './contracts.js';
 
 const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -272,7 +273,39 @@ export const OFFICE_MAP: MapDefinition = {
     position(-5, 0.06, 7), position(-2.7, 0.06, 7), position(-0.4, 0.06, 7),
     position(1.9, 0.06, 7), position(4.2, 0.06, 7), position(6, 0.06, 7),
   ],
+  depth: {
+    stations: [
+      { id: 'office-word', game: 'word', position: position(-2.7, 1, 8.4) },
+      { id: 'office-mines', game: 'mines', position: position(1.9, 1, 8.4) },
+    ],
+    cameras: [
+      { id: 'office-lobby', label: 'Lobby', position: position(2, 3.4, 12), lookAt: position(1, 0, 4) },
+      { id: 'office-desks', label: 'Desks', position: position(14, 3.4, 4), lookAt: position(7, 0, 0) },
+    ],
+  },
   interactions: [
     { id: 'lobby-beacon', label: 'Training beacon', position: position(-2.7, 0.85, 3.6), kind: 'toggle' },
+  ],
+};
+
+export const OFFICE_HUNT_MAP: HuntMap = {
+  ...OFFICE_MAP,
+  seekerSpawns: [-14, -11, -9, -6].map(x => position(x, 0.06, 9)),
+  jailSpawn: position(-8, 0.06, 0.5),
+  rescue: position(-8, 1, 4.7),
+  release: position(-8, 0.06, 5.5),
+  locker: position(0, 5, 11.5),
+  itemSpawns: [
+    { id: 'office-pass-1', position: position(-2, 1, 5) },
+    { id: 'office-pass-2', position: position(4, 1, 9) },
+    { id: 'office-pass-3', position: position(13, 1, 7) },
+    { id: 'office-pass-4', position: position(0, 1, -4) },
+    { id: 'office-pass-5', position: position(3, 5, 5) },
+    { id: 'office-pass-6', position: position(-3, 5, 10) },
+  ],
+  exits: [
+    { id: 'east', position: position(18.1, 1, -4.2) },
+    { id: 'west', position: position(-18.1, 1, -4.2) },
+    { id: 'south', position: position(0, 1, 13.1) },
   ],
 };

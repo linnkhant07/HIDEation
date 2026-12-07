@@ -4,7 +4,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import {
-  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, HUNT_ROOM, MAX_PLAYERS, MIN_HUNT_PLAYERS, ROOM_TYPE, validateMap,
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, HUNT_ROOM, MAX_PLAYERS, MIN_HUNT_PLAYERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, validateMap,
 } from '@hop/shared';
 import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
@@ -18,6 +18,7 @@ export async function createServer({
   huntMap = HUNT_FIXTURE,
   huntRules,
   huntRandomIndex = randomInt as (max: number) => number,
+  puzzleRandomIndex = randomInt as (max: number) => number,
 }: {
   serveClient?: boolean;
   handleSignals?: boolean;
@@ -25,11 +26,11 @@ export async function createServer({
   huntMap?: HuntMap;
   huntRules?: Partial<HuntRules>;
   huntRandomIndex?: (max: number) => number;
+  puzzleRandomIndex?: (max: number) => number;
 } = {}) {
   const rules: HuntRules = { ...DEFAULT_HUNT_RULES, ...huntRules };
-  const huntStarts = [...huntMap.spawns, ...huntMap.seekerSpawns, huntMap.jailSpawn, huntMap.release];
   const errors = [
-    ...validateMap(map), ...validateMap({ ...huntMap, spawns: huntStarts }), ...validateHunt(huntMap, rules),
+    ...validateMap(map), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules),
   ];
   if (errors.length) throw new Error(errors.join('\n'));
   await initializePhysics();
@@ -46,17 +47,22 @@ export async function createServer({
   });
   server.define(ROOM_TYPE, class extends PracticeRoom {
     protected override map = map;
+    protected override puzzleRandom = puzzleRandomIndex;
   });
-  server.define(HUNT_ROOM, class extends HuntRoom {
-    protected override map = huntMap;
-    protected override rules = rules;
-    protected override randomIndex = huntRandomIndex;
-  });
+  for (const [name, layout] of [[HUNT_ROOM, huntMap], [OFFICE_HUNT_ROOM, OFFICE_HUNT_MAP]] as const) {
+    server.define(name, class extends HuntRoom {
+      protected override map = layout;
+      protected override rules = rules;
+      protected override randomIndex = huntRandomIndex;
+      protected override puzzleRandom = puzzleRandomIndex;
+    });
+  }
   return { server, transport };
 }
 
 function validateHunt(map: HuntMap, rules: HuntRules): string[] {
-  const errors: string[] = [];
+  const starts = [...map.spawns, ...map.seekerSpawns, map.jailSpawn, map.release];
+  const errors = validateMap({ ...map, spawns: starts });
   if (map.spawns.length < MAX_PLAYERS) errors.push(`Hunt needs ${MAX_PLAYERS} lobby spawns.`);
   const validCount = (value: number, max: number) => Number.isInteger(value) && value > 0 && value <= max;
   if (!validCount(rules.seekers, Math.min(MIN_HUNT_PLAYERS - 1, map.seekerSpawns.length))) {
