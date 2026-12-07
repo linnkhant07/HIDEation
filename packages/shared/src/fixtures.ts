@@ -4,7 +4,7 @@ import type { InteractionState, Inventory, MatchState, PlayerState } from './con
 export const FIXTURE_MAP = DEFAULT_MAP;
 export const MOCK_PLAYERS: readonly PlayerState[] = FIXTURE_MAP.spawns.map((position, index) => ({
   id: `fixture-${index + 1}`, name: `Guest ${index + 1}`, slot: index, position,
-  yaw: 0, verticalSpeed: 0, grounded: true, sneak: false, ack: 0,
+  yaw: 0, verticalSpeed: 0, grounded: true, sneak: false, speed: 0, movement: 'idle', ack: 0,
 }));
 export const MOCK_MATCH: MatchState = { phase: 'practice', mapId: FIXTURE_MAP.id };
 export const MOCK_INTERACTIONS: Readonly<Record<string, InteractionState>> = Object.fromEntries(

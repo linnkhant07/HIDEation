@@ -2,12 +2,35 @@ import { fileURLToPath } from 'node:url';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
-import { DEFAULT_MAP, ROOM_TYPE, validateMap } from '@hop/shared';
+import { randomInt } from 'node:crypto';
+import {
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, HUNT_ROOM, MAX_PLAYERS, MIN_HUNT_PLAYERS, ROOM_TYPE, validateMap,
+} from '@hop/shared';
+import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
 import { PracticeRoom } from './practice-room.js';
+import { HuntRoom } from './hunt-room.js';
 
-export async function createServer({ serveClient = false, handleSignals = true, map = DEFAULT_MAP } = {}) {
-  const errors = validateMap(map);
+export async function createServer({
+  serveClient = false,
+  handleSignals = true,
+  map = DEFAULT_MAP,
+  huntMap = HUNT_FIXTURE,
+  huntRules,
+  huntRandomIndex = randomInt as (max: number) => number,
+}: {
+  serveClient?: boolean;
+  handleSignals?: boolean;
+  map?: MapDefinition;
+  huntMap?: HuntMap;
+  huntRules?: Partial<HuntRules>;
+  huntRandomIndex?: (max: number) => number;
+} = {}) {
+  const rules: HuntRules = { ...DEFAULT_HUNT_RULES, ...huntRules };
+  const huntStarts = [...huntMap.spawns, ...huntMap.seekerSpawns, huntMap.jailSpawn, huntMap.release];
+  const errors = [
+    ...validateMap(map), ...validateMap({ ...huntMap, spawns: huntStarts }), ...validateHunt(huntMap, rules),
+  ];
   if (errors.length) throw new Error(errors.join('\n'));
   await initializePhysics();
 
@@ -24,5 +47,38 @@ export async function createServer({ serveClient = false, handleSignals = true, 
   server.define(ROOM_TYPE, class extends PracticeRoom {
     protected override map = map;
   });
+  server.define(HUNT_ROOM, class extends HuntRoom {
+    protected override map = huntMap;
+    protected override rules = rules;
+    protected override randomIndex = huntRandomIndex;
+  });
   return { server, transport };
+}
+
+function validateHunt(map: HuntMap, rules: HuntRules): string[] {
+  const errors: string[] = [];
+  if (map.spawns.length < MAX_PLAYERS) errors.push(`Hunt needs ${MAX_PLAYERS} lobby spawns.`);
+  const validCount = (value: number, max: number) => Number.isInteger(value) && value > 0 && value <= max;
+  if (!validCount(rules.seekers, Math.min(MIN_HUNT_PLAYERS - 1, map.seekerSpawns.length))) {
+    errors.push('Hunt needs at least one player on each team and a spawn for every seeker.');
+  }
+  if (!validCount(rules.itemsPerRound, map.itemSpawns.length) ||
+      !validCount(rules.openExits, map.exits.length) || map.exits.length < 2) {
+    errors.push('Hunt needs enough item and exit anchors to fill its configured round.');
+  }
+  const durations = [rules.headStartSeconds, rules.huntSeconds, rules.protectionSeconds];
+  if (durations.some(value => !Number.isFinite(value) || value < 0 || value > 3600) || rules.huntSeconds <= 0) {
+    errors.push('Hunt timers must be finite and between 0 and 3600 seconds. The hunt timer must be positive.');
+  }
+  for (const anchors of [map.itemSpawns, map.exits]) {
+    if (anchors.some(anchor => !anchor.id) || new Set(anchors.map(anchor => anchor.id)).size !== anchors.length) {
+      errors.push('Hunt item and exit anchors must have unique, nonempty IDs within their group.');
+    }
+  }
+  const positions = [map.jailSpawn, map.rescue, map.release, map.locker, ...map.seekerSpawns,
+    ...map.itemSpawns.map(anchor => anchor.position), ...map.exits.map(anchor => anchor.position)];
+  if (positions.some(({ x, y, z }) => ![x, y, z].every(Number.isFinite))) {
+    errors.push('Hunt anchor positions must be finite.');
+  }
+  return errors;
 }

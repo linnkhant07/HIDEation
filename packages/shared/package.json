@@ -5,7 +5,8 @@
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./physics": { "types": "./dist/physics.d.ts", "default": "./dist/physics.js" },
-    "./state": { "types": "./dist/state.d.ts", "default": "./dist/state.js" }
+    "./state": { "types": "./dist/state.d.ts", "default": "./dist/state.js" },
+    "./hunt-state": { "types": "./dist/hunt-state.d.ts", "default": "./dist/hunt-state.js" }
   },
   "scripts": {
     "dev": "tsc --watch --preserveWatchOutput",

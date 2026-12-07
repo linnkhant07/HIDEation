@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import { FIXED_DT, IDLE, INTERACT_DISTANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
-import type { InputFrame, MapDefinition } from '@hop/shared';
+import type { InputFrame, MapDefinition, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
-import type { Character } from '@hop/shared/physics';
+import type { Character, MovementSpeeds } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
@@ -61,34 +61,53 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   }
 
   onDispose() {
-    this.physics.dispose();
+    this.physics?.dispose();
   }
 
-  private tick() {
+  protected canMove(_id: string): boolean { return true; }
+
+  protected speeds(_id: string): MovementSpeeds | undefined { return undefined; }
+
+  protected place(id: string, position: Vec3) {
+    const session = this.sessions.get(id);
+    const player = this.state.players.get(id);
+    if (!session || !player) return;
+    session.queue.length = 0;
+    this.physics.reset(session.character, { position, verticalSpeed: 0, grounded: false });
+    Object.assign(player, position, {
+      verticalSpeed: 0, grounded: false, speed: 0, movement: 'idle', sneak: false, ack: session.lastSeq,
+    });
+  }
+
+  protected canReach(id: string, target: Vec3, range: number) {
+    const feet = this.sessions.get(id)?.character.pose.position;
+    if (!feet) return false;
+    const origin = { x: feet.x, y: feet.y + 1, z: feet.z };
+    return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target);
+  }
+
+  protected tick() {
     for (const [id, player] of this.state.players) {
       const session = this.sessions.get(id)!;
       const input = session.queue.shift();
-      const pose = this.physics.move(session.character, input ?? IDLE);
-      if (pose.position.y < -12) {
-        this.physics.reset(session.character, {
-          position: this.map.spawns[player.slot], verticalSpeed: 0, grounded: false,
-        });
+      const move = input && this.canMove(id) ? input : IDLE;
+      const before = session.character.pose.position;
+      const { position, verticalSpeed, grounded } = this.physics.move(session.character, move, this.speeds(id));
+      if (position.y < -12) {
+        this.place(id, this.map.spawns[player.slot]);
+        continue;
       }
-      const { position, verticalSpeed, grounded } = session.character.pose;
-      Object.assign(player, { x: position.x, y: position.y, z: position.z, verticalSpeed, grounded });
-      if (input) Object.assign(player, { yaw: input.yaw, sneak: input.sneak, ack: input.seq });
+      const speed = Math.hypot(position.x - before.x, position.z - before.z) / FIXED_DT;
+      const movement = speed < 0.05 ? 'idle' : move.sneak ? 'sneak' : move.sprint ? 'run' : 'walk';
+      Object.assign(player, position, { verticalSpeed, grounded, speed, movement });
+      if (input) Object.assign(player, { yaw: input.yaw, sneak: move.sneak, ack: input.seq });
     }
   }
 
   private interact(sessionId: string, payload: unknown) {
     if (!payload || typeof payload !== 'object' || !('id' in payload)) return;
     const point = this.map.interactions.find(item => item.id === payload.id);
-    const session = this.sessions.get(sessionId);
-    if (!point || !session) return;
-    const feet = session.character.pose.position;
-    const origin = { x: feet.x, y: feet.y + 1, z: feet.z };
-    if (distance(origin, point.position) > INTERACT_DISTANCE ||
-        !this.physics.hasLineOfSight(origin, point.position)) return;
+    if (!point || !this.canReach(sessionId, point.position, INTERACT_DISTANCE)) return;
     const now = this.clock.elapsedTime;
     if (now - (this.lastInteraction.get(point.id) ?? -Infinity) < 250) return;
     const state = this.state.interactions.get(point.id)!;

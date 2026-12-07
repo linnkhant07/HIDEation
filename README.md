@@ -27,3 +27,5 @@ For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the
 - [Ark’s onboarding and Sprint 1 handoff](docs/ARK_ONBOARDING.md)
 - [Architecture, map contract, and staging](docs/SPRINT_0.md)
 - [Engineering conventions](AGENTS.md), [agent tooling](docs/AGENT_TOOLING.md), and [dependency pins](docs/tooling-manifest.json)
+
+The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on a fixture map and can be exercised with the SDK test clients.

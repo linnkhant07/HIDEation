@@ -13,6 +13,9 @@ let initialization: Promise<void> | undefined;
 
 export const initializePhysics = () => initialization ??= RAPIER.init();
 
+export type MovementSpeeds = Readonly<{ walk: number; run: number; sneak: number }>;
+export const DEFAULT_MOVEMENT_SPEEDS: MovementSpeeds = { walk: 4.2, run: 6.8, sneak: 1.75 };
+
 export type BodyPose = { position: Vec3; verticalSpeed: number; grounded: boolean };
 export type Character = { collider: Collider; pose: BodyPose };
 
@@ -49,9 +52,9 @@ export class LobbyPhysics {
     character.collider.setTranslation({ x, y: y + CENTER_HEIGHT, z });
   }
 
-  move(character: Character, input: Movement): BodyPose {
+  move(character: Character, input: Movement, speeds = DEFAULT_MOVEMENT_SPEEDS): BodyPose {
     const { position, verticalSpeed, grounded } = character.pose;
-    const scale = (input.sneak ? 1.75 : input.sprint ? 6.8 : 4.2) * FIXED_DT;
+    const scale = (input.sneak ? speeds.sneak : input.sprint ? speeds.run : speeds.walk) * FIXED_DT;
     const length = Math.max(1, Math.hypot(input.x, input.z));
     const localX = input.x / length;
     const localZ = input.z / length;

@@ -1,0 +1,76 @@
+import { ArraySchema, MapSchema, Schema, defineTypes } from '@colyseus/schema';
+import type { HuntPhase, HuntStatus, ItemStatus, Team } from './hunt.js';
+import { PracticeState } from './state.js';
+
+export class HuntParticipant extends Schema {
+  declare team: Team;
+  declare status: HuntStatus;
+  declare protectedUntilTick: number;
+  declare inventory: ArraySchema<string>;
+
+  constructor() {
+    super();
+    this.team = 'hider';
+    this.status = 'active';
+    this.protectedUntilTick = 0;
+    this.inventory = new ArraySchema<string>();
+  }
+}
+defineTypes(HuntParticipant, {
+  team: 'string', status: 'string', protectedUntilTick: 'uint32', inventory: ['string'],
+});
+
+export class HuntItem extends Schema {
+  declare status: ItemStatus;
+  declare ownerId: string;
+
+  constructor() {
+    super();
+    this.status = 'available';
+    this.ownerId = '';
+  }
+}
+defineTypes(HuntItem, { status: 'string', ownerId: 'string' });
+
+export class HuntRoundState extends Schema {
+  declare phase: HuntPhase;
+  declare hostId: string;
+  declare number: number;
+  declare tick: number;
+  declare remainingMs: number;
+  declare hiderScore: number;
+  declare seekerScore: number;
+  declare winner: Team | '';
+  declare captures: number;
+  declare rescues: number;
+  declare escapes: number;
+  declare participants: MapSchema<HuntParticipant>;
+  declare items: MapSchema<HuntItem>;
+  declare openExits: ArraySchema<string>;
+
+  constructor() {
+    super();
+    Object.assign(this, {
+      phase: 'waiting', hostId: '', number: 0, tick: 0, remainingMs: 0, hiderScore: 0, seekerScore: 0,
+      winner: '', captures: 0, rescues: 0, escapes: 0, participants: new MapSchema<HuntParticipant>(),
+      items: new MapSchema<HuntItem>(), openExits: new ArraySchema<string>(),
+    });
+  }
+}
+defineTypes(HuntRoundState, {
+  phase: 'string', hostId: 'string', number: 'uint32', tick: 'uint32', remainingMs: 'uint32',
+  hiderScore: 'uint32', seekerScore: 'uint32', winner: 'string',
+  captures: 'uint32', rescues: 'uint32', escapes: 'uint32',
+  participants: { map: HuntParticipant }, items: { map: HuntItem }, openExits: ['string'],
+});
+
+export class HuntState extends PracticeState {
+  declare round: HuntRoundState;
+
+  constructor() {
+    super();
+    this.phase = 'hunt';
+    this.round = new HuntRoundState();
+  }
+}
+defineTypes(HuntState, { round: HuntRoundState });

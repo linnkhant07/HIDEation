@@ -16,6 +16,8 @@ export type MapDefinition = Readonly<{
   interactions: readonly InteractionPoint[];
 }>;
 
+export type MovementMode = 'idle' | 'walk' | 'run' | 'sneak';
+
 export type Movement = Readonly<{
   x: number;
   z: number;
@@ -34,6 +36,8 @@ export type PlayerState = Readonly<{
   yaw: number;
   verticalSpeed: number;
   grounded: boolean;
+  speed: number;
+  movement: MovementMode;
   sneak: boolean;
   ack: number;
 }>;
