@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PRACTICE_MAP } from '@hop/shared';
+import { PRACTICE_MAP, LOCKERS, ROOMS } from '@hop/shared';
 import type { PlayerState, Vec3 } from '@hop/shared';
 
 const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
@@ -86,6 +86,52 @@ export function createYard(host: HTMLElement) {
     scene.add(mesh);
     return mesh;
   });
+
+   for (const locker of LOCKERS) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    const pen = canvas.getContext('2d')!;
+    pen.font = '700 40px system-ui';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.lineWidth = 6;
+    pen.strokeStyle = '#000000';
+    pen.fillStyle = '#ffffff';
+    pen.strokeText(String(locker.number), 64, 34);
+    pen.fillText(String(locker.number), 64, 34);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3),
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
+    label.position.set(locker.position.x, locker.position.y, locker.position.z - 0.03);
+    label.rotation.y = Math.PI;
+    scene.add(label);
+  }
+
+  for (const room of ROOMS) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const pen = canvas.getContext('2d')!;
+    pen.fillStyle = '#1b2330';
+    pen.fillRect(0, 0, 256, 128);
+    pen.strokeStyle = '#f1c40f';
+    pen.lineWidth = 8;
+    pen.strokeRect(4, 4, 248, 120);
+    pen.font = '700 80px system-ui';
+    pen.fillStyle = '#ffffff';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.fillText(String(room.number), 128, 70);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6),
+      new THREE.MeshBasicMaterial({ map: texture }));
+    sign.position.set(room.sign.x, room.sign.y, room.sign.z);
+    if (room.facing < 0) sign.rotation.y = Math.PI;
+    scene.add(sign);
+  }
 
   const grid = new THREE.GridHelper(32, 32, 0xb3ae83, 0x66786a);
   grid.position.y = 0.013;

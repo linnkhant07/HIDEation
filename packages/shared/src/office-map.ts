@@ -4,21 +4,269 @@ const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
   ({ id, center: position(x, y, z), size: position(w, h, d), color });
 
+const WALL_H = 2.5;
+const T = 0.4;
+const FLOOR_Y: Record<number, number> = { 1: 0, 2: 4, 3: 8 };
+const SLAB = '#555b63';
+type Door = { offset: number; width: number };
+type Side = 'n' | 's' | 'e' | 'w';
+const DOOR: Door = { offset: 0, width: 2.4 };
+const SIDE_DOOR: Door = { offset: 1.1, width: 1.1 }; // lines up with an aisle between desk rows
+
+// A straight wall with an optional doorway gap.
+function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, length: number,
+                 y0: number, color: string, door?: Door): Box[] {
+  const pieces: [number, number][] = door
+    ? [[-length / 2, door.offset - door.width / 2], [door.offset + door.width / 2, length / 2]]
+    : [[-length / 2, length / 2]];
+  return pieces.filter(([a, b]) => b - a > 0.05).map(([a, b], i) => {
+    const mid = center + (a + b) / 2;
+    const len = b - a;
+    const y = y0 + WALL_H / 2;
+    return axis === 'x'
+      ? box(`${id}-${i}`, mid, y, fixed, len, WALL_H, T, color)
+      : box(`${id}-${i}`, fixed, y, mid, T, WALL_H, len, color);
+  });
+}
+
+// A rectangular room with doorways on any sides.
+function room(id: string, cx: number, cz: number, w: number, d: number, y0: number, color: string,
+              doors: Partial<Record<Side, Door>>): Box[] {
+  return [
+    ...wallRun(`${id}-n`, 'x', cz - d / 2, cx, w, y0, color, doors.n),
+    ...wallRun(`${id}-s`, 'x', cz + d / 2, cx, w, y0, color, doors.s),
+    ...wallRun(`${id}-w`, 'z', cx - w / 2, cz, d, y0, color, doors.w),
+    ...wallRun(`${id}-e`, 'z', cx + w / 2, cz, d, y0, color, doors.e),
+  ];
+}
+
+// ---------- Rooms (number = floor * 100 + room number, room numbers start at 1 on each floor) ----------
+
+type OfficeSpec = { number: number; cx: number; w: number; locker: string };
+const OFFICE_D = 8;
+const OFFICE_CZ = -10;
+const OFFICE_SPECS: OfficeSpec[] = [
+  { number: 101, cx: -15, w: 8, locker: '#c0392b' },
+  { number: 102, cx: -6, w: 8, locker: '#2980b9' },
+  { number: 103, cx: 3, w: 8, locker: '#27ae60' },
+  { number: 104, cx: 12, w: 8, locker: '#f1c40f' },
+  { number: 201, cx: -15, w: 8, locker: '#8e44ad' },
+  { number: 202, cx: -6, w: 8, locker: '#e67e22' },
+  { number: 203, cx: 3, w: 8, locker: '#2980b9' },
+  { number: 204, cx: 12, w: 8, locker: '#c0392b' },
+];
+
+// Floor 3: four big desk rooms in the middle. Both stair strips (|x| > 12.2) stay empty.
+type DeskSpec = { number: number; cx: number; cz: number; doors: Partial<Record<Side, Door>>; signSouth: boolean };
+const DESK_W = 10.8;
+const DESK_D = 11.6;
+const DESK_SPECS: DeskSpec[] = [
+  { number: 301, cx: -6.6, cz: -7.9, doors: { s: DOOR, e: SIDE_DOOR }, signSouth: true },
+  { number: 302, cx: 6.6, cz: -7.9, doors: { s: DOOR, w: SIDE_DOOR }, signSouth: true },
+  { number: 303, cx: -6.6, cz: 6.1, doors: { n: DOOR, e: SIDE_DOOR }, signSouth: false },
+  { number: 304, cx: 6.6, cz: 6.1, doors: { n: DOOR, w: SIDE_DOOR }, signSouth: false },
+];
+
+export type RoomInfo = { id: string; number: number; floor: number; sign: Vec3; facing: 1 | -1 };
+function roomInfo(number: number, cx: number, cz: number, d: number, south: boolean): RoomInfo {
+  const facing = south ? 1 : -1;
+  const floor = Math.floor(number / 100);
+  return {
+    id: `r${number}`, number, floor, facing,
+    sign: position(cx + 2.2, FLOOR_Y[floor] + 1.5, cz + facing * (d / 2 + T / 2 + 0.03)),
+  };
+}
+
+// Every numbered room, with where its number sign hangs.
+export const ROOMS: RoomInfo[] = [
+  ...OFFICE_SPECS.map(s => roomInfo(s.number, s.cx, OFFICE_CZ, OFFICE_D, true)),
+  ...DESK_SPECS.map(s => roomInfo(s.number, s.cx, s.cz, DESK_D, s.signSouth)),
+];
+
+// A small office room: walls, south door, desk, locker, cabinet.
+function officeRoom({ number, cx, w, locker }: OfficeSpec): Box[] {
+  const id = `r${number}`;
+  const y0 = FLOOR_Y[Math.floor(number / 100)];
+  const inset = w / 2 - 1;
+  return [
+    ...room(id, cx, OFFICE_CZ, w, OFFICE_D, y0, '#b9a98a', { s: DOOR }),
+    box(`${id}-desk`, cx, y0 + 0.4, OFFICE_CZ - 1.5, 2, 0.8, 1, '#8b5a2b'),
+    box(`${id}-locker`, cx - inset, y0 + 1, OFFICE_CZ - 3.2, 0.8, 2, 0.8, locker),
+    box(`${id}-cabinet`, cx + inset, y0 + 0.9, OFFICE_CZ - 3.3, 1, 1.8, 0.6, '#6d7b8a'),
+  ];
+}
+
+// A big room with 20 desks (4 columns x 5 rows). Aisles are 1.1 wide between columns and 1.2 between rows.
+function deskRoom({ number, cx, cz, doors }: DeskSpec): Box[] {
+  const id = `r${number}`;
+  const y0 = FLOOR_Y[Math.floor(number / 100)];
+  const desks: Box[] = [];
+  for (let col = 0; col < 4; col++) {
+    for (let row = 0; row < 5; row++) {
+      desks.push(box(`${id}-desk-${row * 4 + col + 1}`,
+        cx + (col - 1.5) * 2.6, y0 + 0.4, cz + (row - 2) * 2.2, 1.5, 0.8, 1, '#8b5a2b'));
+    }
+  }
+  return [...room(id, cx, cz, DESK_W, DESK_D, y0, '#a9b98a', doors), ...desks];
+}
+
+const deskGrid = (prefix: string, y0: number, xs: number[], zs: number[]): Box[] =>
+  xs.flatMap((x, i) => zs.map((z, j) => box(`${prefix}-${i + 1}-${j + 1}`, x, y0 + 0.4, z, 2, 0.8, 1, '#8b5a2b')));
+
+// ---------- Stairs, floors, railings ----------
+//
+// West side (the east side is a mirror image):
+//   Stair A  x = -17.4  floor 1 -> 2, starts at z = 9.6 and climbs NORTH, tops out at z = -2.4
+//   Stair B  x = -14.4  floor 2 -> 3, starts at z = -2.4 (right beside A's top) and climbs SOUTH, tops out at z = 9.6
+// Each stair is 3.0 wide, 20 steps of 0.2 rise and 0.6 depth.
+
+const SW = 3;
+function stairs(id: string, x: number, baseY: number, zStart: number, dir: 1 | -1, color: string): Box[] {
+  return Array.from({ length: 20 }, (_, i) => {
+    const h = (i + 1) * 0.2;
+    return box(`${id}-step-${i + 1}`, x, baseY + h / 2, zStart + dir * (i + 0.5) * 0.6, SW, h, 0.6, color);
+  });
+}
+
+// Floor 2 slab with a hole above each stair A.
+function floorTwoSlab(): Box[] {
+  const y = 3.7;
+  return [
+    box('f2-slab-mid', 0, y, 0, 31.8, 0.6, 30, SLAB),
+    ...[-1, 1].flatMap(s => {
+      const n = s < 0 ? 'w' : 'e';
+      return [
+        box(`f2-slab-${n}-edge`, s * 19.45, y, 0, 1.1, 0.6, 30, SLAB),
+        box(`f2-slab-${n}-north`, s * 17.4, y, -8.7, SW, 0.6, 12.6, SLAB),
+        box(`f2-slab-${n}-south`, s * 17.4, y, 12.5, SW, 0.6, 5, SLAB),
+      ];
+    }),
+  ];
+}
+
+// Floor 3 slab with a hole above each stair B (z from 1.2 to 9.6).
+function floorThreeSlab(): Box[] {
+  const y = 7.7;
+  return [
+    box('f3-slab-mid', 0, y, 0, 25.8, 0.6, 30, SLAB),
+    ...[-1, 1].flatMap(s => {
+      const n = s < 0 ? 'w' : 'e';
+      return [
+        box(`f3-slab-${n}-outer`, s * 17.95, y, 0, 4.1, 0.6, 30, SLAB),
+        box(`f3-slab-${n}-north`, s * 14.4, y, -6.9, SW, 0.6, 16.2, SLAB),
+        box(`f3-slab-${n}-south`, s * 14.4, y, 12.3, SW, 0.6, 5.4, SLAB),
+      ];
+    }),
+  ];
+}
+
+// Railings around the stair A holes on floor 2 (the north end stays open so you can step off).
+function railsFloorTwo(): Box[] {
+  const rail = (id: string, x: number, z: number, w: number, d: number) =>
+    box(id, x, 4.5, z, w, 1, d, '#c9a227');
+  return [-1, 1].flatMap(s => {
+    const n = s < 0 ? 'w' : 'e';
+    return [
+      rail(`f2-rail-${n}-edge`, s * 18.9, 3.8, 0.15, 12.4),
+      rail(`f2-rail-${n}-south`, s * 17.4, 10, SW, 0.15),
+    ];
+  });
+}
+
+// Railings around the stair B holes on floor 3 (the south end stays open so you can step off).
+function railsFloorThree(): Box[] {
+  const rail = (id: string, x: number, z: number, w: number, d: number) =>
+    box(id, x, 8.5, z, w, 1, d, '#c9a227');
+  return [-1, 1].flatMap(s => {
+    const n = s < 0 ? 'w' : 'e';
+    return [
+      rail(`f3-rail-${n}-outer`, s * 15.9, 5.4, 0.15, 8.4),
+      rail(`f3-rail-${n}-inner`, s * 12.9, 5.4, 0.15, 8.4),
+      rail(`f3-rail-${n}-north`, s * 14.4, 1.2, SW, 0.15),
+    ];
+  });
+}
+
+// ---------- Lockers ----------
+
+const LOCKER_PALETTE = ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#e67e22', '#8e44ad', '#16a085', '#d35400'];
+const LOCKER_COLS = 18;
+const LOCKER_TIERS = 5;
+const DOOR_W = 0.8;
+const DOOR_H = 0.4;
+
+export type LockerInfo = { id: string; number: number; color: string; position: Vec3 };
+
+// Every locker in the locker room: number, color and position (1 = top-left, numbers go top to bottom, then left to right).
+export const LOCKERS: LockerInfo[] = Array.from({ length: LOCKER_COLS * LOCKER_TIERS }, (_, n) => {
+  const col = Math.floor(n / LOCKER_TIERS);
+  const tier = n % LOCKER_TIERS;
+  return {
+    id: `locker-${n + 1}`,
+    number: n + 1,
+    color: LOCKER_PALETTE[(col * 2 + tier * 3) % LOCKER_PALETTE.length],
+    position: position(
+      (LOCKER_COLS * DOOR_W) / 2 - DOOR_W / 2 - col * DOOR_W,
+      4 + DOOR_H / 2 + (LOCKER_TIERS - 1 - tier) * DOOR_H,
+      12.475),
+  };
+});
+
+// One beige cabinet body with a small colored door for each locker.
+const lockerWall = (): Box[] => [
+  box('locker-body', 0, 5, 12.9, LOCKER_COLS * DOOR_W, 2, 0.8, '#d8d0bd'),
+  ...LOCKERS.map(l =>
+    box(l.id, l.position.x, l.position.y, l.position.z, DOOR_W - 0.06, DOOR_H - 0.06, 0.05, l.color)),
+];
+
+// ---------- The map ----------
+
 export const OFFICE_MAP: MapDefinition = {
   id: 'office-tower',
   name: 'Office Tower',
   solids: [
-    box('floor-1', 0, -0.3, 0, 40, 0.6, 30, '#555b63'),
-    box('f1-north-wall', 0, 1.25, -14.7, 40, 2.5, 0.6, '#8a8f98'),
-    box('f1-south-wall', 0, 1.25, 14.7, 40, 2.5, 0.6, '#8a8f98'),
-    box('f1-west-wall', -19.7, 1.25, 0, 0.6, 2.5, 29.4, '#8a8f98'),
-    box('f1-east-wall', 19.7, 1.25, 0, 0.6, 2.5, 29.4, '#8a8f98'),
-    box('r101-wall-north', -12, 1.25, -4, 8, 2.5, 0.4, '#b9a98a'),
-    box('r101-wall-west', -16, 1.25, -1, 0.4, 2.5, 6, '#b9a98a'),
-    box('r101-wall-east', -8, 1.25, -1, 0.4, 2.5, 6, '#b9a98a'),
-    box('r101-wall-south-left', -14.5, 1.25, 2, 3, 2.5, 0.4, '#b9a98a'),
-    box('r101-desk', -12, 0.4, -2.5, 2, 0.8, 1, '#8b5a2b'),
-    box('r101-locker-red', -15.3, 1, -3.3, 0.8, 2, 0.8, '#c0392b'),
+    // Ground floor and outer shell (12 tall = three floors)
+    box('floor-1', 0, -0.3, 0, 40, 0.6, 30, SLAB),
+    box('outer-north', 0, 6, -14.7, 40, 12, 0.6, '#8a8f98'),
+    box('outer-south', 0, 6, 14.7, 40, 12, 0.6, '#8a8f98'),
+    box('outer-west', -19.7, 6, 0, 0.6, 12, 29.4, '#8a8f98'),
+    box('outer-east', 19.7, 6, 0, 0.6, 12, 29.4, '#8a8f98'),
+
+    // Floors 2 and 3 slabs, then the switchback stairs on both sides
+    ...floorTwoSlab(),
+    ...floorThreeSlab(),
+    ...stairs('stair-w', -17.4, 0, 9.6, -1, '#9aa5b1'),
+    ...stairs('stair-e', 17.4, 0, 9.6, -1, '#9aa5b1'),
+    ...stairs('stair2-w', -14.4, 4, -2.4, 1, '#b8c2cd'),
+    ...stairs('stair2-e', 14.4, 4, -2.4, 1, '#b8c2cd'),
+    ...railsFloorTwo(),
+    ...railsFloorThree(),
+
+    // Floor 1: rooms 101-104
+    ...OFFICE_SPECS.slice(0, 4).flatMap(officeRoom),
+
+    // Floor 1: jail with three approaches (north, south, east)
+    ...room('jail', -8, 0.5, 8, 7, 0, '#6b6f76', { n: DOOR, s: DOOR, e: DOOR }),
+    box('jail-bench', -9.5, 0.25, 0.5, 0.6, 0.5, 3, '#7d6b57'),
+
+    // Floor 1: open-plan desks
+    ...deskGrid('f1-desk', 0, [6, 9.5], [-1.5, 1.5]),
+
+    // Floor 1: three exit doors (east, west, south)
+    box('exit-a-door', 19.2, 1.2, -4.2, 0.2, 2.4, 2.6, '#2ecc71'),
+    box('exit-b-door', -19.2, 1.2, -4.2, 0.2, 2.4, 2.6, '#2ecc71'),
+    box('exit-c-door', 0, 1.2, 14.2, 2.6, 2.4, 0.2, '#2ecc71'),
+
+    // Floor 2: rooms 201-204
+    ...OFFICE_SPECS.slice(4).flatMap(officeRoom),
+
+    // Floor 2: open-plan desks and the colored locker room
+    ...deskGrid('f2-desk', 4, [-6, -2, 2, 6], [-1.5, 2]),
+    ...room('locker-room', 0, 10, 16, 7, 4, '#9aa5b1', { n: DOOR, e: DOOR }),
+    ...lockerWall(),
+
+    // Floor 3: four big rooms (301-304), 20 desks each
+    ...DESK_SPECS.flatMap(deskRoom),
   ],
   spawns: [
     position(-5, 0.06, 7), position(-2.7, 0.06, 7), position(-0.4, 0.06, 7),
