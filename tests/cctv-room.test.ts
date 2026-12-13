@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterEach, expect, it } from 'vitest';
-import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, ROOM_TYPE, monitorDesk } from '@hop/shared';
+import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, ROOM_TYPE, monitorDesk, turnLimits } from '@hop/shared';
 import type { CameraAnchor, CctvMonitor, CctvRequest, CctvStatus, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
@@ -192,3 +192,54 @@ async function walkTo(room: Seat, goal: Vec3) {
   const at = feet(room);
   if (Math.hypot(goal.x - at.x, goal.z - at.z) > 0.4) throw new Error(`Did not reach (${goal.x}, ${goal.z}); at ${at.x}, ${at.z}`);
 }
+
+it('turns one physical camera for every viewer and every client, within its limits, from held keys only', async () => {
+  const endpoint = await start({ map: PRACTICE_MAP });
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  const far = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  rooms.push(a, b, far);
+  await poll(() => far.state.players.size).toBe(3);
+  const [A, B] = [a, b].map(watch);
+  const open = { kind: 'open', monitorId: MONITOR.id } as const;
+  const aim = (room: Seat, id = 'cam-1') => room.state.cctv.get(id)!;
+  const limit = turnLimits(CAMERAS[0]);
+  A.send(open);
+  B.send(open);
+  await poll(() => [A.last()?.open, B.last()?.open]).toEqual([true, true]);
+
+  // Out-of-range or malformed turns are ignored: nothing moves.
+  for (const bad of [{ kind: 'turn', x: 50, y: 0 }, { kind: 'turn', x: 1 }, { kind: 'turn', x: '1', y: '1' }]) a.send('cctv', bad);
+  await delay(300);
+  expect([aim(far).yaw, aim(far).pitch]).toEqual([0, 0]);
+
+  // A holds left and up: everyone, including a player who is not watching, sees camera 1 turn the same way.
+  A.send({ kind: 'turn', x: -1, y: 1 });
+  await poll(() => aim(far).yaw).toBeGreaterThan(0.1);
+  await poll(() => aim(far).pitch).toBeCloseTo(limit.pitch, 4);
+  // Held long enough, it stops exactly at its limits and goes no further.
+  await poll(() => aim(far).yaw).toBeCloseTo(limit.yaw, 4);
+  await delay(300);
+  for (const room of [a, b, far]) {
+    expect(aim(room).yaw).toBeCloseTo(limit.yaw, 4);
+    expect(aim(room).pitch).toBeCloseTo(limit.pitch, 4);
+  }
+  // B pushes the other way while A still holds: the camera holds still instead of jittering.
+  B.send({ kind: 'turn', x: 1, y: -1 });
+  await delay(150);
+  const held = aim(far).yaw;
+  await delay(400);
+  expect(aim(far).yaw).toBe(held);
+  // A lets go: B's keys now turn it back.
+  A.send({ kind: 'turn', x: 0, y: 0 });
+  await poll(() => aim(far).yaw).toBeLessThan(held - 0.1);
+  // B exits while holding: the camera stops where it is, and no other camera moved.
+  B.send({ kind: 'close' });
+  await poll(() => B.last()?.open).toBe(false);
+  // The exit reply is instant, but angles arrive with the next state update (every 50 ms): let the last one land.
+  await delay(200);
+  const stopped = aim(far).yaw;
+  await delay(400);
+  expect(aim(far).yaw).toBe(stopped);
+  expect(['cam-2', 'cam-3', 'cam-4'].map(id => [aim(far, id).yaw, aim(far, id).pitch])).toEqual([[0, 0], [0, 0], [0, 0]]);
+}, 20000);

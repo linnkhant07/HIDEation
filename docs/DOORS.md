@@ -15,6 +15,8 @@ E and left click do exactly the same thing everywhere. The prompt at the bottom 
 | Item in an open locker | `Small Package - Press E / Left Click to Pick Up` |
 | Puzzle station | `Codeword - Press E / Left Click to Play` |
 | CCTV monitor | `Press E / Left Click to Access CCTV` ([CCTV](CCTV.md)) |
+| Elevator call button | `Left Elevator - Press E / Left Click to Call` ([Elevators](ELEVATORS.md)) |
+| Inside an elevator car | `Press E / Left Click to Use Elevator Panel` |
 | Exit pass (match) | `Pass - Press E / Left Click to Pick Up` |
 | Confiscated pass (match) | `Confiscated Pass - Press E / Left Click to Recover` |
 | Rescue post (match) | `Sam - Press E / Left Click to Rescue` |

@@ -9,6 +9,7 @@ import { Interaction, Player, PracticeState } from '@hop/shared/state';
 import { Puzzle } from './puzzles.js';
 import { LockerSystem } from './lockers.js';
 import { DoorSystem } from './doors.js';
+import { ElevatorSystem } from './elevators.js';
 import { CctvSystem } from './cctv.js';
 import type { CctvAccess } from './cctv.js';
 
@@ -30,6 +31,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected lockers!: LockerSystem;
   protected doors!: DoorSystem;
   protected cctv!: CctvSystem;
+  protected elevators!: ElevatorSystem;
 
   async onCreate() {
     this.roomId = randomBytes(5).toString('hex').toUpperCase();
@@ -51,6 +53,12 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       canReach: (id, point, range, doorId) => this.canReach(id, point, range, doorId),
       characters: () => Array.from(this.sessions.values(), session => session.character),
     });
+    this.elevators = new ElevatorSystem(this.state, this.map.elevators ?? [], this.physics, {
+      canUse: id => this.canUseObjects(id),
+      canReach: (id, point, range) => this.canReach(id, point, range),
+      characters: () => Array.from(this.sessions, ([id, session]) => [id, session.character] as [string, Character]),
+      powered: () => this.elevatorPower(),
+    });
     this.cctv = new CctvSystem(this.state, this.map.depth?.cameras ?? [], this.map.depth?.monitors ?? [], {
       access: id => this.cctvAccess(id),
       atMonitor: (id, monitor) => this.canReach(id, monitor.position, INTERACT_DISTANCE),
@@ -70,6 +78,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('locker', (client, payload) => this.lockers.request(client.sessionId, payload));
     this.onMessage<unknown>('door', (client, payload) => this.doors.request(client.sessionId, payload));
     this.onMessage<unknown>('cctv', (client, payload) => this.cctv.request(client.sessionId, payload));
+    this.onMessage<unknown>('elevator', (client, payload) => this.elevators.request(client.sessionId, payload));
     this.setSimulationInterval(() => this.tick(), FIXED_DT * 1000);
   }
 
@@ -106,13 +115,16 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
 
   protected canMove(_id: string): boolean { return true; }
 
-  // Whether a player may use lockers and doors right now. Matches add their own conditions.
+  // Whether a player may use lockers, doors and elevator buttons right now. Matches add their own conditions.
   private canUseObjects(id: string) {
     return this.state.players.has(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) && this.canUseWorld(id);
   }
 
   // Whether a player may watch CCTV (at a monitor). Matches add their own conditions.
   protected cctvAccess(id: string): CctvAccess { return this.state.players.has(id) ? 'ok' : 'denied'; }
+
+  // Whether the elevators have power. Matches cut it during a blackout.
+  protected elevatorPower() { return true; }
 
   // Whether a player collides with the map's barriers (jailed players in a match).
   protected confined(_id: string) { return false; }
@@ -190,7 +202,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   }
 
   protected tick() {
-    // Doors move first so they can push players before this tick's movement.
+    // Elevators move first, carrying their riders, then doors, so both act before this tick's movement.
+    this.elevators.step(FIXED_DT);
     this.doors.step(FIXED_DT);
     const now = Date.now();
     for (const [id, puzzle] of this.puzzles) if (now >= puzzle.expiresAt) this.cancelPuzzle(id, 'expired');

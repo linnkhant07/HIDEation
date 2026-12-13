@@ -24,7 +24,9 @@ export const TEAM_POWERS: Readonly<Record<Team, readonly Power[]>> = {
 export type Station = MatchAnchor & Readonly<{ game: PuzzleKind }>;
 // A physical CCTV camera: where it hangs, the point it faces, the place it watches (`label`) and its field of view.
 // The feed is drawn from exactly this position and direction.
-export type CameraAnchor = MatchAnchor & Readonly<{ lookAt: Vec3; label: string; fov?: number }>;
+// A fixed security camera. `lookAt` is its resting aim. Viewers can turn it up to `pan` degrees left or right
+// and `tilt` degrees up or down from there (defaults: CCTV_PAN and CCTV_TILT).
+export type CameraAnchor = MatchAnchor & Readonly<{ lookAt: Vec3; label: string; fov?: number; pan?: number; tilt?: number }>;
 // `monitors` are the only places CCTV can be opened from.
 export type MapDepth = Readonly<{
   stations: readonly Station[];

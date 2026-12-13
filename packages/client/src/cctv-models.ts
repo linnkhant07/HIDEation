@@ -1,12 +1,16 @@
 import * as THREE from 'three';
-import type { CameraAnchor, CctvMonitor } from '@hop/shared';
+import { CCTV_TURN_SPEED, cameraDirection, turnCamera } from '@hop/shared';
+import type { CameraAnchor, CameraTurn, CctvMonitor, TurnInput, Vec3 } from '@hop/shared';
 
 // Placeholder looks for CCTV hardware. Replace these two functions with final models; nothing else reads them.
 
-// A camera body pointing along -z from the origin (the lens), with a small status light on top.
-// The lens sits at the origin so the feed is drawn from exactly where the lens is.
+// A camera pointing along -z from the origin (the lens), with a small status light on top. The head (lens, body,
+// light) turns; the mount arm behind it stays fixed to the wall. The lens sits at the origin, so the feed is drawn
+// from exactly where the lens is.
 export function createCameraModel() {
   const root = new THREE.Group();
+  const head = new THREE.Group();
+  const mount = new THREE.Group();
   const shell = new THREE.MeshStandardMaterial({ color: '#e4e2dc', roughness: 0.55 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.34), shell);
   body.position.z = 0.2;
@@ -20,11 +24,16 @@ export function createCameraModel() {
   const light = new THREE.MeshStandardMaterial({ color: '#3a0d0d', emissive: '#000000', roughness: 0.4 });
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 8), light);
   led.position.set(0.05, 0.075, 0.06);
-  root.add(body, lens, arm, led);
+  head.add(body, lens, led);
+  mount.add(arm);
+  root.add(mount, head);
   return {
     root,
+    head,
+    mount,
+    light,
     // Meshes that would sit in front of the feed if drawn from the lens. Hidden while viewing this camera.
-    body: [body, lens, arm, led],
+    body: [body, lens, led, arm],
     setLive(live: boolean) {
       light.color.set(live ? '#ff2a1f' : '#3a0d0d');
       light.emissive.set(live ? '#ff1a10' : '#000000');
@@ -50,16 +59,32 @@ export function createMonitorModel() {
 }
 
 // Places every camera and monitor in the scene and keeps each camera's light in step with its watcher count.
+// One camera's synced state: viewers (its light) and how far it is turned from its resting aim.
+export type CctvCameraState = { watchers: number } & CameraTurn;
+
+// How far ahead of the server a viewer's own held keys are shown, in seconds, so turning starts at once.
+const LEAD_SECONDS = 0.12;
+// How fast a shown camera may catch up with where it should be, as a multiple of its turning speed.
+const CATCH_UP = 2;
+
+// Places every camera and monitor in the scene. Keeps each camera's light in step with its viewers, and turns each
+// camera's head to the shared direction. The feed is drawn along that same direction, so model and feed always match.
 export function createCctvViews(scene: THREE.Scene, cameras: readonly CameraAnchor[], monitors: readonly CctvMonitor[]) {
   const views = new Map<string, ReturnType<typeof createCameraModel>>();
+  const anchors = new Map(cameras.map(anchor => [anchor.id, anchor]));
+  const synced = new Map<string, CameraTurn>();
+  const shown = new Map<string, CameraTurn>();
   for (const anchor of cameras) {
     const model = createCameraModel();
-    model.root.position.set(anchor.position.x, anchor.position.y, anchor.position.z);
-    // Object3D.lookAt points +z at the target; the lens faces -z, so look away from the target.
     const { x, y, z } = anchor.position;
-    model.root.lookAt(2 * x - anchor.lookAt.x, 2 * y - anchor.lookAt.y, 2 * z - anchor.lookAt.z);
+    model.root.position.set(x, y, z);
+    // Object3D.lookAt points +z at the target; the lens faces -z, so look away from the target.
+    model.mount.lookAt(2 * x - anchor.lookAt.x, 2 * y - anchor.lookAt.y, 2 * z - anchor.lookAt.z);
     scene.add(model.root);
     views.set(anchor.id, model);
+    synced.set(anchor.id, { yaw: 0, pitch: 0 });
+    shown.set(anchor.id, { yaw: 0, pitch: 0 });
+    point(anchor.id);
   }
   for (const monitor of monitors) {
     const { root } = createMonitorModel();
@@ -68,12 +93,50 @@ export function createCctvViews(scene: THREE.Scene, cameras: readonly CameraAnch
     scene.add(root);
   }
   let hidden = '';
+  let steering: { cameraId: string; input: TurnInput } | undefined;
+
+  // Turns a camera's head to where it is shown pointing.
+  function point(id: string) {
+    const model = views.get(id)!;
+    model.root.updateMatrixWorld();
+    const { x, y, z } = model.root.position;
+    const direction = cameraDirection(anchors.get(id)!, shown.get(id)!);
+    model.head.lookAt(x - direction.x, y - direction.y, z - direction.z);
+  }
+
   return {
-    // Turns each camera's red light on while at least one player watches it.
-    sync(watchers: ReadonlyMap<string, number>) {
-      for (const [id, model] of views) model.setLive((watchers.get(id) ?? 0) > 0);
+    // Turns each camera's red light on while at least one player watches it, and records its shared direction.
+    sync(states: ReadonlyMap<string, CctvCameraState>) {
+      for (const [id, model] of views) {
+        const state = states.get(id);
+        model.setLive((state?.watchers ?? 0) > 0);
+        if (state) synced.set(id, { yaw: state.yaw, pitch: state.pitch });
+      }
     },
-    // Hides the body of the camera being looked through, so it does not block its own feed.
+    // The turn keys this player holds for the camera they watch, shown before the server confirms them.
+    steer(cameraId?: string, input?: TurnInput) {
+      steering = cameraId && input && (input.x || input.y) ? { cameraId, input } : undefined;
+    },
+    // Moves every shown camera toward its shared direction (or just ahead of it, for this player's own turning).
+    update(dt: number) {
+      for (const [id, anchor] of anchors) {
+        const base = synced.get(id)!;
+        const goal = steering?.cameraId === id ? turnCamera(anchor, base, steering.input, LEAD_SECONDS) : base;
+        const now = shown.get(id)!;
+        const step = CCTV_TURN_SPEED * CATCH_UP * Math.PI / 180 * dt;
+        const toward = (from: number, to: number) => from + Math.max(-step, Math.min(step, to - from));
+        const next = { yaw: toward(now.yaw, goal.yaw), pitch: toward(now.pitch, goal.pitch) };
+        if (next.yaw === now.yaw && next.pitch === now.pitch) continue;
+        shown.set(id, next);
+        point(id);
+      }
+    },
+    // Where to draw a camera's feed from: its lens, along the direction its head points.
+    aim(id: string): { position: Vec3; direction: Vec3 } | undefined {
+      const anchor = anchors.get(id);
+      return anchor && { position: anchor.position, direction: cameraDirection(anchor, shown.get(id)!) };
+    },
+    // Hides the camera being looked through, so it does not block its own feed.
     viewFrom(id?: string) {
       if (hidden === (id ?? '')) return;
       for (const mesh of views.get(hidden)?.body ?? []) mesh.visible = true;

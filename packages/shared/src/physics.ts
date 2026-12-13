@@ -7,6 +7,8 @@ export { DEFAULT_MOVEMENT_SPEEDS };
 export type { MovementSpeeds };
 import type { MapDefinition, Movement, Vec3 } from './contracts.js';
 import { leafPose } from './doors.js';
+import { carParts, floorAt, inDoorway, initialElevator, insideCar, landingDoors, placeCarPart, stepElevator } from './elevators.js';
+import type { ElevatorSpec, ElevatorState } from './elevators.js';
 
 const RADIUS = 0.31;
 const HALF_SEGMENT = 0.55;
@@ -36,6 +38,8 @@ export class LobbyPhysics {
   private controller = this.world.createCharacterController(0.018);
   // Each door's panels: solid colliders that move as the door turns.
   private doors = new Map<string, { leaves: NonNullable<MapDefinition['doors']>[number]['leaves']; colliders: Collider[] }>();
+  // Each elevator's car parts (floor, walls, ceiling, sliding doors) and each floor's landing doors.
+  private elevators = new Map<string, { spec: ElevatorSpec; car: Collider[]; landings: Collider[][] }>();
 
   constructor(map: MapDefinition) {
     this.world.timestep = FIXED_DT;
@@ -50,6 +54,14 @@ export class LobbyPhysics {
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
         .setTranslation(center.x, center.y, center.z)
         .setCollisionGroups(BARRIER_GROUP));
+    }
+    for (const spec of map.elevators ?? []) {
+      const cuboid = ({ size }: { size: Vec3 }) => this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2).setCollisionGroups(STATIC_GROUP));
+      const car = carParts(spec, 0).map(cuboid);
+      const landings = spec.floors.map((_, floor) => landingDoors(spec, floor, 0).map(cuboid));
+      this.elevators.set(spec.id, { spec, car, landings });
+      this.placeElevator(spec.id, initialElevator(spec));
     }
     for (const door of map.doors ?? []) {
       const colliders = door.leaves.map(leaf => this.world.createCollider(
@@ -70,6 +82,54 @@ export class LobbyPhysics {
       door.colliders[index].setRotation({ x: 0, y: Math.sin(pose.yaw / 2), z: 0, w: Math.cos(pose.yaw / 2) });
     });
     // Ray casts and movement only see moved colliders after a step. The world has no free bodies, so this only refreshes queries.
+    this.world.step();
+  }
+
+  // Puts an elevator's car and doors where `state` says, without refreshing queries (see stepElevators).
+  private placeElevator(id: string, state: ElevatorState) {
+    const elevator = this.elevators.get(id);
+    if (!elevator) return;
+    const { spec, car, landings } = elevator;
+    carParts(spec, state.door).forEach((part, index) => car[index].setTranslation(placeCarPart(spec, state.y, part).center));
+    // Landing doors open together with the car's doors, but only on the floor the car is level with.
+    const level = floorAt(spec, state);
+    landings.forEach((colliders, floor) => landingDoors(spec, floor, floor === level ? state.door : 0)
+      .forEach((part, index) => colliders[index].setTranslation(part.center)));
+  }
+
+  // One tick for every elevator, shared by the server and by client prediction: each car moves, anyone standing in
+  // it moves the same distance with it, and the colliders follow. `characters` are the bodies the car can carry or
+  // that can hold its doors open. Without power, cars stop dead and nothing else changes.
+  stepElevators(states: ReadonlyMap<string, ElevatorState>, dt: number, powered: boolean, characters: Iterable<Character>) {
+    const bodies = Array.from(characters);
+    let moved = false;
+    for (const [id, { spec }] of this.elevators) {
+      const state = states.get(id);
+      if (!state) continue;
+      const before = { y: state.y, door: state.door };
+      // Only open doors can be held: someone standing at a shut landing door never stops the car.
+      const blocked = state.door > 0 && bodies.some(body => inDoorway(spec, state.y, body.pose.position));
+      stepElevator(spec, state, dt, powered, blocked);
+      const dy = state.y - before.y;
+      if (dy) {
+        for (const body of bodies) {
+          if (!insideCar(spec, before.y, body.pose.position)) continue;
+          const { position } = body.pose;
+          this.reset(body, { ...body.pose, position: { ...position, y: position.y + dy } });
+        }
+      }
+      if (dy || state.door !== before.door) {
+        this.placeElevator(id, state);
+        moved = true;
+      }
+    }
+    // Ray casts and movement only see moved colliders after a step. The world has no free bodies.
+    if (moved) this.world.step();
+  }
+
+  // Puts every elevator exactly where `states` says (a server update, or a new round), refreshing queries once.
+  setElevators(states: ReadonlyMap<string, ElevatorState>) {
+    for (const [id, state] of states) this.placeElevator(id, state);
     this.world.step();
   }
 

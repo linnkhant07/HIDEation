@@ -244,7 +244,7 @@ test('uses office lockers in third and first person, switching views without mov
 });
 
 test('opens the jail CCTV only at its monitor, switches cameras and exits with Escape', async ({ page }, info) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
@@ -286,6 +286,19 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   await page.waitForTimeout(300);
   expect((await read())[2]).toBeCloseTo(watching[2], 2);
 
+  // WASD turns the camera: the feed changes while the player stays exactly where they are.
+  await expect(page.getByTestId('cctv-hint')).toHaveText(/Turn camera/);
+  const feed = cctv.locator('.cctv-screen');
+  const before = await feed.screenshot();
+  await page.keyboard.down('KeyA');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('KeyA');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('cctv-camera-1-turned.png') });
+  expect((await feed.screenshot()).equals(before)).toBe(false);
+  expect((await read())[2]).toBeCloseTo(watching[2], 2);
+  expect((await read())[0]).toBeCloseTo(watching[0], 2);
+
   // Buttons and arrow keys switch cameras, wrapping at both ends.
   const labels = ['Ground Floor Lobby', 'Ground Floor Corridor', 'Second Floor Hall', 'Third Floor Aisle'];
   for (let n = 2; n <= 4; n++) {
@@ -320,6 +333,53 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   // Walking away removes the prompt.
   await walk('x', -8);
   await expect(page.getByText(/Access CCTV/)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('calls an elevator, rides it to floor 2 with the in-car panel, and steps out', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await page.getByRole('button', { name: 'Diagnostics' }).click();
+  const { read, walk, prompt } = controls(page);
+
+  // From the spawn row to the elevator lobby in the north-east corner, keeping west of the east stairs.
+  await walk('x', 14.6);
+  await walk('z', -9.8);
+  await walk('x', 15.6);
+  await expect(prompt).toHaveText('Left Elevator - Press E / Left Click to Call');
+  await page.screenshot({ path: info.outputPath('elevator-lobby.png') });
+  // The car is already on floor 1, so the call opens its doors. Then walk in.
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(1600);
+  await page.screenshot({ path: info.outputPath('elevator-open.png') });
+  await walk('z', -13.3);
+  await expect(prompt).toHaveText('Press E / Left Click to Use Elevator Panel');
+  await page.keyboard.press('KeyE');
+  const panel = page.getByRole('dialog', { name: 'Left Elevator panel' });
+  await expect(panel).toBeVisible();
+  await expect(page.getByTestId('elevator-display')).toHaveText('1');
+  await page.screenshot({ path: info.outputPath('elevator-panel.png') });
+  // Choose floor 2: the button lights up and the car travels, showing its direction, then arrives.
+  await panel.getByRole('button', { name: 'Floor 2' }).click();
+  await expect(panel.getByRole('button', { name: 'Floor 2' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('elevator-display')).toHaveText(/▲/, { timeout: 8000 });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath('elevator-riding.png') });
+  await expect(page.getByTestId('elevator-display')).toHaveText('2', { timeout: 10_000 });
+  await expect(panel.getByRole('button', { name: 'Floor 2' })).toHaveAttribute('aria-pressed', 'false');
+  expect((await read())[1]).toBeGreaterThan(3.9);
+  // Close the panel, wait for the doors, and step out onto floor 2.
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.waitForTimeout(1300);
+  await walk('z', -10);
+  const [, y] = await read();
+  expect(y).toBeGreaterThan(3.9);
+  expect(y).toBeLessThan(4.2);
+  await page.screenshot({ path: info.outputPath('elevator-floor-2.png') });
   expect(errors).toEqual([]);
 });
 

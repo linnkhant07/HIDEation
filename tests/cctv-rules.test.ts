@@ -1,5 +1,8 @@
-import { expect, it } from 'vitest';
-import { CCTV_PROMPT, cameraNumber, readCctvRequest, stepCamera, watcherCounts } from '@hop/shared';
+import { describe, expect, it } from 'vitest';
+import {
+  CCTV_PAN, CCTV_PROMPT, CCTV_TILT, CCTV_TURN_SPEED, cameraDirection, cameraNumber, combineTurns, readCctvRequest,
+  stepCamera, turnCamera, turnLimits, watcherCounts,
+} from '@hop/shared';
 import type { CameraAnchor, CctvMonitor, CctvStatus } from '@hop/shared';
 import { PracticeState } from '@hop/shared/state';
 import { CctvSystem } from '../packages/server/src/cctv.js';
@@ -129,4 +132,100 @@ it('opens only at the monitor and with access, never twice, and ignores switchin
   t.select('a', 1);
   expect(t.cctv.request('a', { kind: 'select', cameraId: 'missing' })).toBe(false);
   expect(t.lights()).toEqual([1, 0, 0, 0]);
+});
+
+describe('turning cameras', () => {
+  const DEG = Math.PI / 180;
+  const aim = (t: ReturnType<typeof rig>, n: number) => {
+    const { yaw, pitch } = t.state.cctv.get(`cam-${n}`)!;
+    return { yaw: yaw / DEG, pitch: pitch / DEG };
+  };
+  const ticks = (t: ReturnType<typeof rig>, count: number) => { for (let i = 0; i < count; i++) t.cctv.tick(); };
+  const turn = (t: ReturnType<typeof rig>, id: string, x: -1 | 0 | 1, y: -1 | 0 | 1) =>
+    t.cctv.request(id, { kind: 'turn', x, y });
+
+  it('reads only whole-step turn requests and keeps turns within the limits at a steady speed', () => {
+    expect(readCctvRequest({ kind: 'turn', x: 1, y: -1 })).toEqual({ kind: 'turn', x: 1, y: -1 });
+    for (const bad of [{ kind: 'turn', x: 2, y: 0 }, { kind: 'turn', x: 0.5, y: 0 }, { kind: 'turn', x: '1', y: 0 },
+      { kind: 'turn', x: 1 }, { kind: 'turn', x: Number.NaN, y: 0 }, { kind: 'turn', x: 1e9, y: -1e9 }]) {
+      expect(readCctvRequest(bad)).toBeUndefined();
+    }
+    const camera = CAMERAS[0];
+    expect(turnLimits(camera)).toEqual({ yaw: CCTV_PAN * DEG, pitch: CCTV_TILT * DEG });
+    expect(turnLimits({ ...camera, pan: 40, tilt: 10 })).toEqual({ yaw: 40 * DEG, pitch: 10 * DEG });
+    // One second of holding right and up: 30 degrees right (negative yaw) and up, capped at the limits.
+    const second = turnCamera(camera, { yaw: 0, pitch: 0 }, { x: 1, y: 1 }, 1);
+    expect(second.yaw / DEG).toBeCloseTo(-CCTV_PAN);
+    expect(second.pitch / DEG).toBeCloseTo(CCTV_TILT);
+    const small = turnCamera(camera, { yaw: 0, pitch: 0 }, { x: -1, y: 0 }, 0.1);
+    expect(small.yaw / DEG).toBeCloseTo(CCTV_TURN_SPEED * 0.1);
+    expect(combineTurns([{ x: 1, y: 0 }, { x: 1, y: 1 }])).toEqual({ x: 1, y: 1 });
+    expect(combineTurns([{ x: 1, y: 1 }, { x: -1, y: 0 }])).toEqual({ x: 0, y: 1 });
+    // The direction stays a unit vector and turning left from facing +x swings toward -z.
+    const rest = cameraDirection(camera, { yaw: 0, pitch: 0 });
+    expect(rest.x).toBeCloseTo(1);
+    const left = cameraDirection(camera, { yaw: 10 * DEG, pitch: 0 });
+    expect(left.z).toBeLessThan(0);
+    expect(Math.hypot(left.x, left.y, left.z)).toBeCloseTo(1);
+  });
+
+  it('turns only while a viewer holds a key, stops at the limit, and only the camera being watched', () => {
+    const t = rig();
+    expect(turn(t, 'a', 1, 0)).toBe(false);
+    t.open('a');
+    expect(turn(t, 'a', -1, 1)).toBe(true);
+    ticks(t, 15);
+    expect(aim(t, 1).yaw).toBeCloseTo(15, 1);
+    expect(aim(t, 1).pitch).toBeCloseTo(CCTV_TILT, 1);
+    ticks(t, 60);
+    expect(aim(t, 1)).toEqual({ yaw: expect.closeTo(CCTV_PAN, 3), pitch: expect.closeTo(CCTV_TILT, 3) });
+    turn(t, 'a', 0, 0);
+    ticks(t, 30);
+    expect(aim(t, 1).yaw).toBeCloseTo(CCTV_PAN, 3);
+    expect([2, 3, 4].map(n => aim(t, n))).toEqual([2, 3, 4].map(() => ({ yaw: 0, pitch: 0 })));
+  });
+
+  it('shares one direction per camera: viewers add up to one speed and opposite keys cancel without jitter', () => {
+    const t = rig();
+    t.open('a');
+    t.open('b');
+    // Both on camera 1, both turning left: the same speed as one viewer, never double.
+    turn(t, 'a', -1, 0);
+    turn(t, 'b', -1, 0);
+    ticks(t, 6);
+    expect(aim(t, 1).yaw).toBeCloseTo(6, 1);
+    // Opposite keys: the camera holds perfectly still.
+    turn(t, 'b', 1, 0);
+    const held = aim(t, 1).yaw;
+    for (let i = 0; i < 10; i++) {
+      t.cctv.tick();
+      expect(aim(t, 1).yaw).toBe(held);
+    }
+    // B switches away while holding: their key stops counting for camera 1, which turns left again.
+    t.select('b', 2);
+    expect(t.cctv.cameraOf('b')).toBe('cam-2');
+    ticks(t, 3);
+    expect(aim(t, 1).yaw).toBeCloseTo(held + 3, 1);
+    expect(aim(t, 2)).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it("stops turning when the viewer exits or disconnects, leaves the camera where it is, and recentres each round", () => {
+    const t = rig();
+    t.open('a');
+    turn(t, 'a', 1, -1);
+    ticks(t, 9);
+    const left = aim(t, 1);
+    expect(left.yaw).toBeCloseTo(-9, 1);
+    t.cctv.request('a', { kind: 'close' });
+    ticks(t, 30);
+    expect(aim(t, 1)).toEqual(left);
+    t.open('b');
+    turn(t, 'b', -1, 0);
+    t.cctv.leave('b');
+    ticks(t, 30);
+    expect(aim(t, 1)).toEqual(left);
+    // A new round (a new game) points every camera back at its resting aim.
+    t.cctv.reset();
+    expect(CAMERAS.map((_, i) => aim(t, i + 1))).toEqual(CAMERAS.map(() => ({ yaw: 0, pitch: 0 })));
+  });
 });

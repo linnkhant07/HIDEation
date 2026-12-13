@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { CCTV_PROMPT, cameraNumber, stepCamera } from '@hop/shared';
-import type { CctvCloseReason, CctvRequest, CctvStatus, MapDefinition } from '@hop/shared';
+import { CCTV_PROMPT, NO_TURN, cameraNumber, stepCamera } from '@hop/shared';
+import type { CctvCloseReason, CctvRequest, CctvStatus, MapDefinition, TurnInput } from '@hop/shared';
 import type { PracticeConnection } from './network';
 import type { Readout } from './play';
 import type { NearbyAction } from './interaction';
 
-// What the CCTV screen adds to the game loop: the camera to draw from, a pause while open, and the monitor prompt.
-export type CctvOverlay = { paused?: boolean; cameraId?: string; actions?: () => readonly NearbyAction[] };
+// What the CCTV screen adds to the game loop: the camera to draw from, the turn keys held, a pause while open,
+// and the monitor prompt.
+export type CctvOverlay = { paused?: boolean; cameraId?: string; turn?: TurnInput; actions?: () => readonly NearbyAction[] };
+
+// The keys that turn the watched camera. Walking is frozen while watching, so these never move the player.
+const TURN_KEYS: Record<string, [x: number, y: number]> = { KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, 1], KeyS: [0, -1] };
+const heldTurn = (held: ReadonlySet<string>): TurnInput => {
+  let x = 0;
+  let y = 0;
+  for (const code of held) { x += TURN_KEYS[code][0]; y += TURN_KEYS[code][1]; }
+  return { x: Math.sign(x) as TurnInput['x'], y: Math.sign(y) as TurnInput['y'] };
+};
 
 const CLOSED_TEXT: Partial<Record<CctvCloseReason, string>> = {
   blackout: 'CCTV is offline during the blackout.',
@@ -30,6 +40,16 @@ export function CctvUi({ room, map, readout, overlay }: {
   const [clock, setClock] = useState(() => new Date());
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  // Turn keys held right now, and the turn last sent to the server.
+  const held = useRef(new Set<string>());
+  const turn = useRef<TurnInput>(NO_TURN);
+  const sendTurn = () => {
+    const next = held.current.size ? heldTurn(held.current) : NO_TURN;
+    if (next.x === turn.current.x && next.y === turn.current.y) return;
+    turn.current = next;
+    if (sessionRef.current) send({ kind: 'turn', ...next });
+  };
+  const releaseTurn = () => { held.current.clear(); sendTurn(); };
   const send = (request: CctvRequest) => room.send('cctv', request);
 
   useEffect(() => {
@@ -55,6 +75,9 @@ export function CctvUi({ room, map, readout, overlay }: {
     if (!current || !next || next.id === current.cameraId) return;
     setSession({ ...current, cameraId: next.id });
     send({ kind: 'select', cameraId: next.id });
+    // The server drops held keys on a switch; re-send any still held so the new camera turns too.
+    turn.current = NO_TURN;
+    sendTurn();
   };
   const close = () => { if (sessionRef.current) send({ kind: 'close' }); };
 
@@ -63,7 +86,11 @@ export function CctvUi({ room, map, readout, overlay }: {
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     const key = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
+      if (event.code in TURN_KEYS) {
+        event.preventDefault();
+        held.current.add(event.code);
+        sendTurn();
+      } else if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
         event.preventDefault();
         if (!event.repeat) select(event.code === 'ArrowLeft' ? -1 : 1);
       } else if (event.code === 'Escape') {
@@ -71,8 +98,22 @@ export function CctvUi({ room, map, readout, overlay }: {
         close();
       }
     };
+    const keyUp = (event: KeyboardEvent) => {
+      if (!held.current.delete(event.code)) return;
+      sendTurn();
+    };
     window.addEventListener('keydown', key);
-    return () => { window.clearInterval(timer); window.removeEventListener('keydown', key); };
+    window.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', releaseTurn);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', releaseTurn);
+      // Closing (for any reason) lets go of the keys; the server already dropped this viewer.
+      held.current.clear();
+      turn.current = NO_TURN;
+    };
   }, [!!session]);
 
   // Who may see the monitor prompt. The server checks again when the player uses it.
@@ -85,6 +126,7 @@ export function CctvUi({ room, map, readout, overlay }: {
   overlay.current = {
     paused: !!session,
     cameraId: session?.cameraId,
+    turn: session ? turn.current : undefined,
     actions: () => session || !allowed || !cameras.length ? [] : monitors.map(monitor => ({
       key: `cctv:${monitor.id}`, position: monitor.position, action: 'cctv', title: CCTV_PROMPT,
       run: () => {
@@ -105,6 +147,7 @@ export function CctvUi({ room, map, readout, overlay }: {
       <time>{clock.toLocaleTimeString([], { hour12: false })}</time>
     </header>
     <div className="cctv-screen" aria-label={`Live feed from ${cameraNumber(index)}, ${camera?.label}`} />
+    <p className="cctv-hint" data-testid="cctv-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Turn camera</p>
     <footer className="cctv-bar">
       <button type="button" onClick={() => select(-1)} disabled={cameras.length < 2}><kbd>←</kbd> Previous camera</button>
       <button type="button" onClick={() => select(1)} disabled={cameras.length < 2}>Next camera <kbd>→</kbd></button>

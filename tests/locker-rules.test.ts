@@ -182,5 +182,6 @@ describe('Office Tower lockers', () => {
         }
       }
     }
-  });
+  // Pure geometry over all 98 lockers: about 2 s alone, but slower while the whole suite runs in parallel.
+  }, 20_000);
 });

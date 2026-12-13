@@ -6,6 +6,8 @@ import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
 import type { DoorSpec } from './doors.js';
 import { monitorDesk } from './cctv.js';
 import type { CctvMonitor } from './cctv.js';
+import { elevatorShaft } from './elevators.js';
+import type { ElevatorSpec } from './elevators.js';
 
 const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
@@ -79,11 +81,12 @@ const OFFICE_SPECS: OfficeSpec[] = [
   { number: 101, cx: -15, w: 8, locker: '#c0392b' },
   { number: 102, cx: -6, w: 8, locker: '#2980b9' },
   { number: 103, cx: 3, w: 8, locker: '#27ae60' },
-  { number: 104, cx: 12, w: 8, locker: '#f1c40f' },
+  // 104 and 204 are 6 m wide, leaving the north-east corner (x 14.2 to 19.4) for the elevator bank.
+  { number: 104, cx: 11, w: 6, locker: '#f1c40f' },
   { number: 201, cx: -15, w: 8, locker: '#8e44ad' },
   { number: 202, cx: -6, w: 8, locker: '#e67e22' },
   { number: 203, cx: 3, w: 8, locker: '#2980b9' },
-  { number: 204, cx: 12, w: 8, locker: '#c0392b' },
+  { number: 204, cx: 11, w: 6, locker: '#c0392b' },
 ];
 
 // Floor 3: four big desk rooms in the middle. Both stair strips (|x| > 12.2) stay empty.
@@ -231,6 +234,44 @@ function railsFloorThree(): Box[] {
   });
 }
 
+// ---------- Elevators ----------
+//
+// Two cars side by side in the north-east corner, doors facing south onto a small lobby on every floor.
+// Each shaft runs from a shallow pit under floor 1 to a roof above floor 3. The floor slabs have a hole over the
+// shafts, so the only ways in are the landing doorways.
+
+const ELEVATOR_FLOORS = [1, 2, 3].map(floor => ({ label: String(floor), y: FLOOR_Y[floor] }));
+const elevator = (id: string, label: string, x: number): ElevatorSpec =>
+  ({ id, label, x, z: -13.1, width: 2.2, depth: 2.2, facing: 1, floors: ELEVATOR_FLOORS });
+export const ELEVATORS: readonly ElevatorSpec[] = [
+  elevator('elevator-left', 'Left Elevator', 15.6),
+  elevator('elevator-right', 'Right Elevator', 18.2),
+];
+const SHAFT_BOTTOM = -0.6;
+const SHAFT_TOP = 11;
+// Everything the shafts and their landing walls cover, which no floor slab may cross.
+const SHAFT_HOLE = { x0: 14.2, x1: 19.4, z0: -14.4, z1: -11.6 };
+
+// Splits a slab into the pieces around a rectangular hole (in x and z). A slab the hole misses is kept whole.
+function cutHole(slab: Box, hole: typeof SHAFT_HOLE): Box[] {
+  const { center: c, size } = slab;
+  const [x0, x1, z0, z1] = [c.x - size.x / 2, c.x + size.x / 2, c.z - size.z / 2, c.z + size.z / 2];
+  if (hole.x1 <= x0 || hole.x0 >= x1 || hole.z1 <= z0 || hole.z0 >= z1) return [slab];
+  const piece = (suffix: string, ax: number, bx: number, az: number, bz: number): Box[] =>
+    bx - ax > 0.01 && bz - az > 0.01
+      ? [box(`${slab.id}-${suffix}`, (ax + bx) / 2, c.y, (az + bz) / 2, bx - ax, size.y, bz - az, slab.color)]
+      : [];
+  const [mx0, mx1] = [Math.max(x0, hole.x0), Math.min(x1, hole.x1)];
+  return [
+    ...piece('w', x0, mx0, z0, z1),
+    ...piece('e', mx1, x1, z0, z1),
+    ...piece('n', mx0, mx1, z0, Math.max(z0, hole.z0)),
+    ...piece('s', mx0, mx1, Math.min(z1, hole.z1), z1),
+  ];
+}
+const isSlab = (solid: Box) => solid.id === 'floor-1' || solid.id.startsWith('f2-slab') || solid.id.startsWith('f3-slab');
+const withShaftHoles = (solids: Box[]) => solids.flatMap(solid => isSlab(solid) ? cutHole(solid, SHAFT_HOLE) : [solid]);
+
 // ---------- Lockers ----------
 
 const LOCKER_PALETTE = ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#e67e22', '#8e44ad', '#16a085', '#d35400'];
@@ -250,7 +291,7 @@ export const LOCKERS: readonly LockerSpec[] = [...LOCKER_WALL.lockers, ...OFFICE
 export const OFFICE_MAP: MapDefinition = {
   id: 'office-tower',
   name: 'Office Tower',
-  solids: [
+  solids: withShaftHoles([
     // Ground floor and outer shell (12 tall = three floors)
     box('floor-1', 0, -0.3, 0, 40, 0.6, 30, SLAB),
     box('outer-north', 0, 6, -14.7, 40, 12, 0.6, '#8a8f98'),
@@ -303,7 +344,10 @@ export const OFFICE_MAP: MapDefinition = {
 
     // Floor 3: four big rooms (301-304), 20 desks each
     ...DESK_SPECS.flatMap(deskRoom),
-  ],
+
+    // The elevator bank: two shafts with landing walls and doorways on every floor
+    ...ELEVATORS.flatMap(spec => elevatorShaft(spec, SHAFT_BOTTOM, SHAFT_TOP)),
+  ]),
   spawns: [
     position(-5, 0.06, 7), position(-2.7, 0.06, 7), position(-0.4, 0.06, 7),
     position(1.9, 0.06, 7), position(4.2, 0.06, 7), position(6, 0.06, 7),
@@ -324,6 +368,7 @@ export const OFFICE_MAP: MapDefinition = {
   },
   lockers: LOCKERS,
   doors: DOORS,
+  elevators: ELEVATORS,
   // Jailed hiders cannot pass the jail's doorways, open or shut.
   barriers: DOORS.filter(door => door.id.startsWith('jail-')).map(door => doorwayBarrier(door, T)),
   interactions: [

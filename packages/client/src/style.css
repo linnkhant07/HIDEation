@@ -332,3 +332,59 @@ form select, .play-screen select, .play-screen input {
   background: rgba(20, 24, 22, 0.88);
   color: #ffd9d4;
 }
+/* Sits over the bottom of the feed; absolutely placed so it takes no grid row. */
+.cctv-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4.4rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.4rem;
+  background: rgba(9, 12, 11, 0.72);
+  color: #d6f5e4;
+  font-size: 0.82rem;
+}
+.cctv-hint kbd { margin-right: 0.2rem; }
+/* The panel inside an elevator car. */
+.elevator-panel {
+  position: absolute;
+  z-index: 35;
+  top: 50%;
+  right: clamp(0.6rem, 4vw, 3rem);
+  transform: translateY(-50%);
+  display: grid;
+  gap: 0.6rem;
+  width: min(15rem, 80vw);
+  padding: 0.9rem;
+  border-radius: 0.7rem;
+  border: 1px solid #ffffff3a;
+  background: #1a1d21f2;
+  color: var(--text);
+  pointer-events: auto;
+}
+.elevator-panel header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.elevator-display {
+  min-width: 4.5rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.3rem;
+  background: #080a0c;
+  color: #ffb347;
+  font: 700 1.25rem ui-monospace, monospace;
+  text-align: center;
+}
+.elevator-display.out { color: #ff5a4a; font-size: 0.72rem; }
+.elevator-floors { display: grid; gap: 0.45rem; justify-items: center; }
+.play-screen .elevator-floors button {
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  font-size: 1.15rem;
+}
+.play-screen .elevator-floors button[aria-pressed="true"] {
+  background: #ffb347;
+  color: #1a1d21;
+  box-shadow: 0 0 14px #ffb347aa;
+}
+.elevator-doors { display: flex; gap: 0.45rem; justify-content: center; }
+.elevator-panel p { margin: 0; font-size: 0.78rem; color: var(--soft); text-align: center; }

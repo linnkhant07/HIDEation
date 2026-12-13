@@ -7,7 +7,20 @@ Office Tower has four security cameras and one CCTV monitor. The monitor stands 
 1. Stand within reach of the monitor (2.4 m from your chest, with a clear line to the screen). The prompt reads `Press E / Left Click to Access CCTV`.
 2. Press E or left click. The screen opens on Camera 01.
 3. Switch with **← Previous camera** / **Next camera →** or the left and right arrow keys. Switching wraps from the last camera to the first.
-4. Leave with **Exit CCTV** or Escape.
+4. Turn the camera you are watching with **W A S D**: A and D pan left and right, W and S tilt up and down. Hold a key to keep turning, at 30° a second, until the camera reaches its limit.
+5. Leave with **Exit CCTV** or Escape.
+
+## Turning cameras
+
+Every camera turns up to 25° left or right of its starting direction and 15° up or down. A camera can set its own limits with `pan` and `tilt` (degrees each way) in its entry in [office-map.ts](../packages/shared/src/office-map.ts); the map check allows pan 0–60° and tilt 0–45°.
+
+There is one direction per physical camera, kept by the server and shared with everyone. When one viewer turns Camera 02, every viewer of Camera 02 sees the feed turn, and every player in the building sees the camera's head turn on its mount. If two viewers hold opposite keys at once, the turns cancel and the camera holds still rather than jittering. The server ignores anything other than -1, 0 or 1 for each axis.
+
+Releasing every key, switching camera, leaving CCTV, a blackout or a disconnect stops that viewer's turning. The camera stays pointing where it was left until the next round, when every camera returns to its starting direction.
+
+Your own screen starts turning the moment you press a key and catches up with the server's direction within a fraction of a second, so turning feels immediate even with network delay.
+
+Settings: `CCTV_PAN`, `CCTV_TILT` and `CCTV_TURN_SPEED` in [cctv.ts](../packages/shared/src/cctv.ts).
 
 While watching you stand still: movement keys, doors, lockers and puzzles are ignored. Other players see you standing at the monitor. The game's own panels are hidden behind the CCTV screen.
 

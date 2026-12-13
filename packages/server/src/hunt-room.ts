@@ -112,6 +112,11 @@ export class HuntRoom extends PracticeRoom {
       !(this.round.phase === 'head-start' && player.team === 'seeker') ? 'ok' : 'denied';
   }
 
+  // A blackout cuts the elevators' power: they stop where they are and resume when it ends.
+  protected override elevatorPower() {
+    return !(this.playing && this.round.phase === 'hunting' && this.round.blackoutUntilTick > this.round.tick);
+  }
+
   // Jailed hiders walk around the jail but collide with its doorways.
   protected override confined(id: string) {
     return this.playing && this.round.participants.get(id)?.status === 'jailed';
@@ -233,6 +238,8 @@ export class HuntRoom extends PracticeRoom {
     this.lockers.reset();
     this.doors.reset();
     this.cctv.reset();
+    // A new game: both elevators back to floor 1, doors shut, no calls (players are already placed elsewhere).
+    this.elevators.reset();
     void this.lock();
   }
 

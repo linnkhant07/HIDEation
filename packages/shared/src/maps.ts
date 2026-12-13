@@ -13,7 +13,8 @@ export function validateMap(map: MapDefinition): string[] {
   const barriers = map.barriers ?? [];
   const lockers = map.lockers ?? [];
   const doors = map.doors ?? [];
-  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors].map(({ id }) => id);
+  const elevators = map.elevators ?? [];
+  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -42,6 +43,18 @@ export function validateMap(map: MapDefinition): string[] {
   }
   if (cameras.some(camera => camera.fov !== undefined && !(camera.fov > 10 && camera.fov < 150))) {
     errors.push('CCTV camera fields of view must be between 10 and 150 degrees.');
+  }
+  // Turning must never swing a camera round to face the wall it hangs on, or straight up or down.
+  if (cameras.some(camera => (camera.pan !== undefined && !(camera.pan >= 0 && camera.pan <= 60)) ||
+      (camera.tilt !== undefined && !(camera.tilt >= 0 && camera.tilt <= 45)))) {
+    errors.push('CCTV camera turn limits must be 0-60 degrees across and 0-45 degrees up or down.');
+  }
+  // Elevators: a label, a real car, doors facing along z, and at least two floors listed from the bottom up.
+  if (elevators.some(spec => !spec.label || !Number.isFinite(spec.x) || !Number.isFinite(spec.z) ||
+      !(spec.width >= 1.6 && spec.depth >= 1.6) || ![1, -1].includes(spec.facing) || spec.floors.length < 2 ||
+      spec.floors.length > 30 || spec.floors.some((floor, i) => !floor.label || !Number.isFinite(floor.y) ||
+        (i > 0 && floor.y - spec.floors[i - 1].y < 3)))) {
+    errors.push('Elevators need a label, a car at least 1.6 m square, doors facing along z, and 2-30 floors at least 3 m apart.');
   }
   if (monitors.some(monitor => !monitor.label || !finite(monitor.position) || !Number.isFinite(monitor.facing.x) ||
       !Number.isFinite(monitor.facing.z) || Math.abs(Math.hypot(monitor.facing.x, monitor.facing.z) - 1) > 1e-6)) {

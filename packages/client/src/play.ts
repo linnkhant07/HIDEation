@@ -1,8 +1,10 @@
 import {
   FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, distance, doorPrompt, huntMovementSpeeds, itemType,
-  lockerAction, lockerPrompt, lockerReach, useText,
+  insideCar, lockerAction, lockerPrompt, lockerReach, useText,
 } from '@hop/shared';
-import type { InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, Vec3 } from '@hop/shared';
+import type {
+  ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
+} from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
 import type { PracticeState } from '@hop/shared/state';
@@ -44,7 +46,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   onFailure: (message: string) => void, fixture = false,
   overlay: () => {
     // `cctv` is the camera this player is watching; the view is drawn from it.
-    paused?: boolean; cctv?: string; marker?: Vec3; actions?: () => readonly NearbyAction[]; capture?: () => void;
+    paused?: boolean; cctv?: string; cctvTurn?: TurnInput; marker?: Vec3; actions?: () => readonly NearbyAction[]; capture?: () => void;
   } = () => ({})) {
   const hunt = !!connection && isHunt(connection.name);
   const map = roomMap(connection?.name);
@@ -91,6 +93,26 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   let bag: [string, number][] = [];
   let lockerTarget: LockerTarget | undefined;
   let interaction: Interaction | undefined;
+  // Elevators: the server's last word on each car, the cars as predicted up to this client's newest input (what is
+  // drawn and collided with), and whether each has power.
+  let liftsServer = new Map<string, ElevatorState>();
+  let lifts = new Map<string, ElevatorState>();
+  let liftPower = new Map<string, boolean>();
+  const liftSpecs = map.elevators ?? [];
+  const copyLifts = (from: ReadonlyMap<string, ElevatorState>) => new Map(Array.from(from, ([id, car]) => [id, { ...car }]));
+  // One prediction tick for the cars, carrying this player if they ride one. Other players are the server's job.
+  const stepLifts = (carry = true) => {
+    if (!physics || !lifts.size) return;
+    const powered = Array.from(liftPower.values()).every(Boolean);
+    physics.stepElevators(lifts, FIXED_DT, powered, carry && local ? [local] : []);
+  };
+  // Restarts the cars from the server's states and runs them forward over the inputs it has not confirmed yet.
+  const replayLifts = (carry: boolean) => {
+    lifts = copyLifts(liftsServer);
+    if (!lifts.size || !physics) return;
+    physics.setElevators(lifts);
+    for (let i = 0; i < pending.length; i++) stepLifts(carry);
+  };
   // Each door's synced state, and the angle last given to local physics.
   let doorStates = new Map<string, { open: boolean; angle: number }>();
   const doorApplied = new Map<string, number>();
@@ -108,6 +130,23 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (!round || !team || round.phase === 'waiting' || round.phase === 'finished') return;
     return huntMovementSpeeds(team, team === 'seeker' ? round.seekerSpeed : round.hiderSpeed);
   };
+
+  // Other players are drawn a moment in the past, but the cars are drawn now. Someone riding a car is therefore drawn
+  // at their height above its floor, on the car as shown, so they never appear to sink into it or float above it.
+  function riding(players: PlayerState[]) {
+    if (!lifts.size) return players;
+    return players.map(player => {
+      if (player.id === room.sessionId) return player;
+      const latest = roster.find(entry => entry.id === player.id)?.position;
+      for (const spec of liftSpecs) {
+        const server = liftsServer.get(spec.id);
+        const shown = lifts.get(spec.id);
+        if (!latest || !server || !shown || !insideCar(spec, server.y, latest)) continue;
+        return { ...player, position: { ...player.position, y: latest.y - server.y + shown.y } };
+      }
+      return player;
+    });
+  }
 
   function canMove() {
     if (overlay().paused) return false;
@@ -151,24 +190,39 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         doorApplied.set(id, door.angle);
       }
     }
-    if (state.cctv) yard.syncCctv(new Map(Array.from(state.cctv, ([id, slot]) => [id, slot.watchers])));
+    if (state.elevators) {
+      liftsServer = new Map(Array.from(state.elevators, ([id, slot]) => [id, slot.snapshot()]));
+      liftPower = new Map(Array.from(state.elevators, ([id, slot]) => [id, slot.powered]));
+      if (!lifts.size) lifts = copyLifts(liftsServer);
+    }
+    if (state.cctv) {
+      yard.syncCctv(new Map(Array.from(state.cctv, ([id, slot]) => [id, { watchers: slot.watchers, yaw: slot.yaw, pitch: slot.pitch }])));
+    }
     bag = Array.from(state.bags?.get(room.sessionId)?.items ?? [], ([id, count]) => [id, count]);
     if (round) {
       for (const [id, item] of round.items) if (item.status === 'available') active.add(id);
       for (const id of round.openExits) active.add(id);
     }
     const snapshot = roster.find(player => player.id === room.sessionId);
-    if (!snapshot || !physics) return;
+    if (!snapshot || !physics) return replayLifts(false);
     const { x, y, z } = snapshot.position;
+    // This player has not moved since the last update: only the cars need to catch up.
     if (previous?.ack === snapshot.ack && previous.position.x === x &&
         previous.position.y === y && previous.position.z === z &&
-        previous.verticalSpeed === snapshot.verticalSpeed && previous.grounded === snapshot.grounded) return;
+        previous.verticalSpeed === snapshot.verticalSpeed && previous.grounded === snapshot.grounded) return replayLifts(false);
     previous = snapshot;
     local ??= physics.addCharacter(snapshot.position);
     pending = pending.filter(frame => frame.seq > snapshot.ack);
     physics.reset(local, snapshot);
     local.confined = jailed();
-    if (canMove()) for (const frame of pending) physics.move(local, frame, speeds());
+    // Replay the inputs the server has not confirmed yet, with the cars moving on from where the server has them.
+    lifts = copyLifts(liftsServer);
+    if (lifts.size) physics.setElevators(lifts);
+    const movable = canMove();
+    for (const frame of pending) {
+      stepLifts();
+      if (movable) physics.move(local, frame, speeds());
+    }
   }
   room.onStateChange(receive);
   receive(room.state);
@@ -309,9 +363,10 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       room.send('input', input);
       pending.push(input);
       if (pending.length > SIM_HZ) pending.shift();
+      stepLifts();
       physics.move(local, input, speeds());
     }
-    let players = trail.sample(time, roster, room.sessionId);
+    let players = riding(trail.sample(time, roster, room.sessionId));
     if (previous && local) {
       const sneak = canMove() && pressed('KeyC', 'ControlLeft', 'ControlRight');
       const self: PlayerState = {
@@ -329,11 +384,13 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     }
     // Watching CCTV: draw the live scene, everyone included, from the chosen camera's lens.
     const fixed = overlayState.cctv ? map.depth?.cameras.find(camera => camera.id === overlayState.cctv) : undefined;
+    yard.steerCctv(fixed?.id, overlayState.cctvTurn);
     const mode = cameraMode.get();
     cameraBlend = stepBlend(cameraBlend, mode, dt);
     // Ease the view into the new perspective's look-up and look-down limits instead of snapping.
     pitch += (clampPitch(mode, pitch) - pitch) * Math.min(1, dt * 10);
     const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
+    if (lifts.size) yard.showElevators(lifts, liftPower);
     yard.render(players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
       fixed, blackout, overlayState.marker, cameraBlend);
     // One target for E and left click: what the center dot is on first, otherwise the best nearby action.

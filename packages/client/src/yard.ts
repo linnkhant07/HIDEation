@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
-import type { CameraAnchor, HuntMap, MapDefinition, PlayerState, Vec3 } from '@hop/shared';
+import type { CameraAnchor, ElevatorState, HuntMap, MapDefinition, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
 import { createLockerViews } from './locker-view';
@@ -8,6 +8,8 @@ import { createLockerAim } from './locker-aim';
 import type { AimHit } from './locker-aim';
 import { createDoorViews } from './door-view';
 import { createCctvViews } from './cctv-models';
+import type { CctvCameraState } from './cctv-models';
+import { createElevatorViews } from './elevator-models';
 import { blendPose, firstPersonPose, thirdPersonPose } from './camera';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
@@ -127,6 +129,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   });
   const doors = createDoorViews(scene, map.doors ?? []);
   const cctv = createCctvViews(scene, map.depth?.cameras ?? [], map.depth?.monitors ?? []);
+  const elevators = createElevatorViews(scene, map.elevators ?? []);
   const lockerAim = createLockerAim(lockers, solids, doors);
   let aimReady = false;
 
@@ -286,6 +289,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
       light.emissive.setHex(active.has(id) ? 0x70e83a : 0xbd6925);
     }
+    cctv.update(dt);
     cctv.viewFrom(fixed?.id);
     // A CCTV feed uses its camera's own field of view; the player's view uses the default.
     const fov = fixed ? fixed.fov ?? CCTV_FOV : PLAYER_FOV;
@@ -293,9 +297,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    if (fixed) {
-      camera.position.set(fixed.position.x, fixed.position.y, fixed.position.z);
-      camera.lookAt(fixed.lookAt.x, fixed.lookAt.y, fixed.lookAt.z);
+    const feed = fixed && cctv.aim(fixed.id);
+    if (feed) {
+      // The feed looks exactly where the physical camera's head points.
+      const { position: from, direction } = feed;
+      camera.position.set(from.x, from.y, from.z);
+      camera.lookAt(from.x + direction.x, from.y + direction.y, from.z + direction.z);
       cameraReady = false;
     } else if (local) {
       // One camera for both perspectives: blend 0 is first person, 1 is third person.
@@ -312,7 +319,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
         if (length > 0.001) {
           ray.set(follow, direction.normalize());
           ray.far = length;
-          hit = ray.intersectObjects([...solids, ...lockers.doors, ...doors.targets], false)[0];
+          hit = ray.intersectObjects([...solids, ...lockers.doors, ...doors.targets, ...elevators.blockers], false)[0];
           if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
         }
       }
@@ -344,7 +351,11 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
     highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),
     syncDoors: (angles: ReadonlyMap<string, number>) => doors.sync(angles),
-    syncCctv: (watchers: ReadonlyMap<string, number>) => cctv.sync(watchers),
+    syncCctv: (states: ReadonlyMap<string, CctvCameraState>) => cctv.sync(states),
+    steerCctv: (cameraId?: string, input?: TurnInput) => cctv.steer(cameraId, input),
+    showElevators: (states: ReadonlyMap<string, ElevatorState>, powered: ReadonlyMap<string, boolean>) =>
+      elevators.show(states, powered),
+    elevatorDisplays: () => elevators.displays(),
     highlightDoor: (id?: string) => doors.highlight(id),
     dispose() {
       observer.disconnect();

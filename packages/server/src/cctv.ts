@@ -1,5 +1,5 @@
-import { readCctvRequest, watcherCounts } from '@hop/shared';
-import type { CameraAnchor, CctvCloseReason, CctvMonitor, CctvStatus } from '@hop/shared';
+import { FIXED_DT, NO_TURN, combineTurns, readCctvRequest, turnCamera, watcherCounts } from '@hop/shared';
+import type { CameraAnchor, CctvCloseReason, CctvMonitor, CctvStatus, TurnInput } from '@hop/shared';
 import { CctvSlot } from '@hop/shared/state';
 import type { PracticeState } from '@hop/shared/state';
 
@@ -13,11 +13,14 @@ export type CctvHooks = {
   send: (playerId: string, status: CctvStatus) => void;
 };
 
-type Session = { monitorId: string; cameraId: string };
+// `turn` is which way this viewer is holding the turn keys. It only ever applies to the camera they watch.
+type Session = { monitorId: string; cameraId: string; turn: TurnInput };
 
 // Owns every player's CCTV session. Each player watches at most one camera, and only while standing at a monitor.
 // The shared watcher counts (the red lights) are always recomputed from these sessions, never adjusted by hand,
 // so a light can only be on while someone is actually watching that camera.
+// Each physical camera points one way for everyone. Its viewers' held turn keys are combined every tick, so two
+// viewers turning it at once never fight: the same direction adds up to one speed, opposite directions cancel.
 export class CctvSystem {
   private sessions = new Map<string, Session>();
   private cameras: readonly CameraAnchor[];
@@ -41,10 +44,18 @@ export class CctvSystem {
       this.end(playerId, 'closed');
       return true;
     }
+    if (request.kind === 'turn') {
+      const session = this.sessions.get(playerId);
+      if (!session) return false;
+      session.turn = { x: request.x, y: request.y };
+      return true;
+    }
     if (request.kind === 'select') {
       const session = this.sessions.get(playerId);
       if (!session || !this.cameras.some(camera => camera.id === request.cameraId)) return false;
       session.cameraId = request.cameraId;
+      // Keys held for the old camera do not carry over to the new one.
+      session.turn = NO_TURN;
       this.publish();
       this.hooks.send(playerId, { open: true, monitorId: session.monitorId, cameraId: session.cameraId });
       return true;
@@ -53,7 +64,7 @@ export class CctvSystem {
     // client never shows CCTV closed while the server still counts it as a viewer.
     const current = this.sessions.get(playerId);
     if (current) {
-      this.hooks.send(playerId, { open: true, ...current });
+      this.hooks.send(playerId, { open: true, monitorId: current.monitorId, cameraId: current.cameraId });
       return false;
     }
     const monitor = this.monitors.get(request.monitorId);
@@ -63,10 +74,10 @@ export class CctvSystem {
       this.hooks.send(playerId, { open: false, reason: access === 'blackout' ? 'blackout' : 'denied' });
       return false;
     }
-    const session = { monitorId: monitor.id, cameraId: this.cameras[0].id };
+    const session: Session = { monitorId: monitor.id, cameraId: this.cameras[0].id, turn: NO_TURN };
     this.sessions.set(playerId, session);
     this.publish();
-    this.hooks.send(playerId, { open: true, ...session });
+    this.hooks.send(playerId, { open: true, monitorId: session.monitorId, cameraId: session.cameraId });
     return true;
   }
 
@@ -76,6 +87,20 @@ export class CctvSystem {
       const access = this.hooks.access(playerId);
       if (access !== 'ok') this.end(playerId, access === 'blackout' ? 'blackout' : 'lost-access');
       else if (!this.hooks.atMonitor(playerId, this.monitors.get(session.monitorId)!)) this.end(playerId, 'lost-access');
+    }
+    this.turn(FIXED_DT);
+  }
+
+  // Turns each watched camera by its viewers' combined held keys. Unwatched cameras stay where they were left.
+  private turn(dt: number) {
+    for (const camera of this.cameras) {
+      const viewers = Array.from(this.sessions.values()).filter(session => session.cameraId === camera.id);
+      const input = combineTurns(viewers.map(session => session.turn));
+      if (!input.x && !input.y) continue;
+      const slot = this.state.cctv.get(camera.id)!;
+      const next = turnCamera(camera, slot, input, dt);
+      if (next.yaw !== slot.yaw) slot.yaw = next.yaw;
+      if (next.pitch !== slot.pitch) slot.pitch = next.pitch;
     }
   }
 
@@ -89,9 +114,10 @@ export class CctvSystem {
     if (this.sessions.delete(playerId)) this.publish();
   }
 
-  // Ends every session, such as at the start of a round.
+  // Ends every session and points every camera back at its resting aim: each round is a new game.
   reset() {
     for (const playerId of Array.from(this.sessions.keys())) this.end(playerId, 'lost-access');
+    for (const slot of this.state.cctv.values()) Object.assign(slot, { yaw: 0, pitch: 0 });
   }
 
   private end(playerId: string, reason: CctvCloseReason) {
