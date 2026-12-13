@@ -1,11 +1,10 @@
 import type { Box, Vec3 } from './contracts.js';
-import { useText } from './doors.js';
 import type { Flat } from './doors.js';
 import type { CameraAnchor } from './depth.js';
 
 // Field of view (degrees, vertical) for a camera that does not set its own.
 export const CCTV_FOV = 70;
-export const CCTV_PROMPT = useText('Access CCTV');
+export const CCTV_PROMPT = 'Access CCTV';
 // How far a viewer can turn a camera from its resting aim, in degrees each way, unless the camera sets its own.
 export const CCTV_PAN = 25;
 export const CCTV_TILT = 15;

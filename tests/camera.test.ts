@@ -4,7 +4,7 @@ import {
   CAMERA_MODES, CAMERA_SWITCH_SECONDS, DEFAULT_CAMERA_MODE, PITCH_LIMITS, blendPose, cameraMode, clampPitch,
   firstPersonPose, stepBlend, thirdPersonPose,
 } from '../packages/client/src/camera.js';
-import { createAimWorld } from '../packages/client/src/locker-aim.js';
+import { createAimWorld } from '../packages/client/src/aim.js';
 
 const feet = { x: 2, y: 4, z: 1 };
 

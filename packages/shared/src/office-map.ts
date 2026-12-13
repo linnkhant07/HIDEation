@@ -54,10 +54,12 @@ function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, len
   walls.push(axis === 'x'
     ? box(`${id}-lintel`, at, y, fixed, door.width, lintelH, T, color)
     : box(`${id}-lintel`, fixed, y, at, T, lintelH, door.width, color));
-  DOORS.push(doorway({
+  const spec = doorway({
     id: `${id}-door`, label: door.label, axis, wallAt: fixed, wallThickness: T, center: at, floor: y0,
     width: door.width, inward, hinge: door.hinge,
-  }));
+  });
+  // The door's seals (spec.seals) cover the gaps round it while it is shut; they belong to the door, not the walls.
+  DOORS.push(spec);
   return walls;
 }
 
@@ -380,7 +382,8 @@ export const OFFICE_HUNT_MAP: HuntMap = {
   ...OFFICE_MAP,
   seekerSpawns: [-14, -11, -9, -6].map(x => position(x, 0.06, 9)),
   jailSpawn: position(-8, 0.06, 0.5),
-  rescue: position(-8, 1, 5.7),
+  // Beside the jail's south door, clear of its swing: the door opens outward when pushed from inside the jail.
+  rescue: position(-9.3, 1, 5.7),
   release: position(-8, 0.06, 6.5),
   locker: position(0, 5, 11.5),
   itemSpawns: [

@@ -30,10 +30,19 @@ function world(extra: Box[] = []) {
   const physics = new LobbyPhysics(map(extra));
   const state = new PracticeState();
   const characters: Character[] = [];
+  const named = new Map<string, Character>();
   const doors = new DoorSystem(state, [DOOR, OTHER], physics, {
     canUse: () => true, canReach: () => true, characters: () => characters,
+    position: id => named.get(id)?.pose.position,
   });
-  const add = (feet: Vec3) => { const c = physics.addCharacter(feet); physics.reset(c, { position: feet, verticalSpeed: 0, grounded: true }); characters.push(c); return c; };
+  // A player standing at `feet`. Give an id to let them press doors from there.
+  const add = (feet: Vec3, id?: string) => {
+    const c = physics.addCharacter(feet);
+    physics.reset(c, { position: feet, verticalSpeed: 0, grounded: true });
+    characters.push(c);
+    if (id) named.set(id, c);
+    return c;
+  };
   const walk = (c: Character, move: Partial<Movement>, ticks: number) => {
     for (let i = 0; i < ticks; i++) { doors.step(FIXED_DT); physics.move(c, { ...IDLE, ...move }); }
   };
@@ -115,6 +124,87 @@ it('stops the door instead of forcing a pinned player, then finishes once they s
   t.doors.request('p', { kind: 'toggle', doorId: DOOR.id });
   t.settle();
   expect(t.slot(DOOR.id).angle).toBeCloseTo(DOOR_OPEN_ANGLE);
+});
+
+it('opens away from whoever pushes it: into the room from the hallway, out of it from inside', () => {
+  const t = world();
+  // The rooms are on the +z side of the wall.
+  t.add({ x: -2, y: 0, z: -1.2 }, 'hall');
+  t.add({ x: 2.5, y: 0, z: 1.2 }, 'room');
+  expect(t.doors.request('hall', { kind: 'toggle', doorId: DOOR.id })).toBe(true);
+  t.settle();
+  expect(t.slot(DOOR.id).angle).toBeCloseTo(DOOR_OPEN_ANGLE);
+  // Closing from the other side brings it straight back; it never swings through to the other side.
+  expect(t.doors.request('room', { kind: 'toggle', doorId: DOOR.id })).toBe(true);
+  let lowest = Infinity;
+  for (let i = 0; i < 40; i++) { t.doors.step(FIXED_DT); lowest = Math.min(lowest, t.slot(DOOR.id).angle); }
+  expect(t.slot(DOOR.id).angle).toBe(0);
+  expect(lowest).toBe(0);
+  // From inside the room, the shut door opens outward: a negative angle.
+  expect(t.doors.request('room', { kind: 'toggle', doorId: DOOR.id })).toBe(true);
+  t.settle();
+  expect(t.slot(DOOR.id).angle).toBeCloseTo(-DOOR_OPEN_ANGLE);
+  // Closing it from the hallway also returns it to shut, from the outward side.
+  expect(t.doors.request('hall', { kind: 'toggle', doorId: DOOR.id })).toBe(true);
+  let highest = -Infinity;
+  for (let i = 0; i < 40; i++) { t.doors.step(FIXED_DT); highest = Math.max(highest, t.slot(DOOR.id).angle); }
+  expect(t.slot(DOOR.id).angle).toBe(0);
+  expect(highest).toBe(0);
+});
+
+it('lets the first of two simultaneous presses choose the way, and ignores the other', () => {
+  const t = world();
+  t.add({ x: 0.5, y: 0, z: -1.2 }, 'hall');
+  t.add({ x: -0.5, y: 0, z: 1.4 }, 'room');
+  // Both press within the same tick; the server handles them one at a time.
+  expect(t.doors.request('room', { kind: 'toggle', doorId: DOOR.id })).toBe(true);
+  expect(t.doors.request('hall', { kind: 'toggle', doorId: DOOR.id })).toBe(false);
+  t.settle();
+  expect(t.slot(DOOR.id).angle).toBeCloseTo(-DOOR_OPEN_ANGLE);
+  expect(t.slot(DOOR.id).by).toBe('room');
+});
+
+it('swings outward through a player in the hallway by pushing them gently aside', () => {
+  const t = world();
+  t.add({ x: 2.5, y: 0, z: 1.2 }, 'room');
+  // Standing right in front of the door in the hallway, where it swings out.
+  const player = t.add({ x: 0.1, y: 0, z: -0.6 });
+  let previous = player.pose.position;
+  let largest = 0;
+  t.doors.request('room', { kind: 'toggle', doorId: DOOR.id });
+  for (let i = 0; i < 40; i++) {
+    t.doors.step(FIXED_DT);
+    const now = player.pose.position;
+    largest = Math.max(largest, Math.hypot(now.x - previous.x, now.z - previous.z));
+    previous = now;
+  }
+  expect(t.slot(DOOR.id).angle).toBeCloseTo(-DOOR_OPEN_ANGLE);
+  expect(t.physics.doorOverlap(DOOR.id, player)).toBeUndefined();
+  expect(largest).toBeGreaterThan(0);
+  expect(largest).toBeLessThan(0.12);
+});
+
+it('keeps its seals solid only while shut: they give way as soon as the door moves, either way', () => {
+  const t = world();
+  t.add({ x: -2, y: 0, z: -1.2 }, 'hall');
+  t.add({ x: 2.5, y: 0, z: 1.2 }, 'room');
+  // A short line through the hinge-side seal only: in the 1 cm gap between the jamb and the pivot end of the panel,
+  // where the panel never reaches at any angle, behind the shut panel on the hallway side.
+  const seal = DOOR.seals.find(entry => entry.id.endsWith('-seal-a'))!;
+  const x = -DOOR.width / 2 + 0.005;
+  const through = () => t.physics.hasLineOfSight({ x, y: 1, z: seal.center.z - 0.05 }, { x, y: 1, z: seal.center.z + 0.009 });
+  expect(through()).toBe(false);
+  for (const who of ['hall', 'room']) {
+    t.doors.request(who, { kind: 'toggle', doorId: DOOR.id });
+    t.doors.step(FIXED_DT);
+    expect(Math.abs(t.slot(DOOR.id).angle)).toBeGreaterThan(0);
+    expect(through(), who).toBe(true);
+    t.settle();
+    t.doors.request(who, { kind: 'toggle', doorId: DOOR.id });
+    t.settle();
+    expect(t.slot(DOOR.id).angle).toBe(0);
+    expect(through(), `${who} shut again`).toBe(false);
+  }
 });
 
 it('rejects malformed and unknown door requests', () => {

@@ -10,6 +10,8 @@ export type CctvHooks = {
   access: (playerId: string) => CctvAccess;
   // Whether the player stands within reach of the monitor and can see it.
   atMonitor: (playerId: string, monitor: CctvMonitor) => boolean;
+  // Whether the player faces the monitor. Needed to open it; a viewer may then look anywhere on the screen.
+  facing: (playerId: string, monitor: CctvMonitor) => boolean;
   send: (playerId: string, status: CctvStatus) => void;
 };
 
@@ -70,7 +72,7 @@ export class CctvSystem {
     const monitor = this.monitors.get(request.monitorId);
     const access = this.hooks.access(playerId);
     if (!monitor || !this.cameras.length || access !== 'ok' ||
-        !this.hooks.atMonitor(playerId, monitor)) {
+        !this.hooks.atMonitor(playerId, monitor) || !this.hooks.facing(playerId, monitor)) {
       this.hooks.send(playerId, { open: false, reason: access === 'blackout' ? 'blackout' : 'denied' });
       return false;
     }

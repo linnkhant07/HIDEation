@@ -1,5 +1,4 @@
 import type { Box, Vec3 } from './contracts.js';
-import { useText } from './doors.js';
 import type { ItemModel } from './items.js';
 
 // Chance that a locker holds an item when contents are rolled. The server can override it (HOP_LOCKER_ITEM_CHANCE).
@@ -77,9 +76,9 @@ export function lockerAction(open: boolean, hasItem: boolean, part: LockerAimPar
 
 export function lockerPrompt(locker: LockerSpec, open: boolean, itemName: string | undefined, part: LockerAimPart) {
   const action = lockerAction(open, !!itemName, part);
-  if (action === 'open') return { action, title: `${locker.label} - ${useText('Open')}` };
-  if (action === 'pickup') return { action, title: `${itemName} - ${useText('Pick Up')}` };
-  return { action, title: `${locker.label} - ${useText('Close')}`, hint: itemName ? undefined : 'Empty' };
+  if (action === 'open') return { action, title: 'Open Locker', hint: locker.label };
+  if (action === 'pickup') return { action, title: 'Pick Up', hint: itemName };
+  return { action, title: 'Close Locker', hint: itemName ? locker.label : `${locker.label} · Empty` };
 }
 
 const at = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -87,7 +86,10 @@ const block = (id: string, x: number, y: number, z: number, w: number, h: number
   ({ id, center: at(x, y, z), size: at(w, h, d), color });
 
 const BOARD = 0.04;
-const DOOR_GAP = 0.06;
+// Space between neighbouring doors in a bank of lockers. Smaller than BOARD, so each closed door overlaps the shelves
+// and dividers round its opening and every gap between doors has a board behind it: nothing shows through. A
+// swinging door's free edge moves at most 1.5 mm toward its neighbour, well inside this.
+const DOOR_GAP = 0.012;
 
 export type LockerGridOptions = {
   id: string;

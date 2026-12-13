@@ -1,9 +1,9 @@
 import {
-  FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, distance, doorPrompt, huntMovementSpeeds, itemType,
-  insideCar, lockerAction, lockerPrompt, lockerReach, useText,
+  CAR_BUTTON_SIZE, FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, callButtonAt, callButtonLabel, carButtonLabel,
+  carButtons, distance, doorPrompt, huntMovementSpeeds, insideCar, itemType, lockerAction, lockerPrompt, lockerReach,
 } from '@hop/shared';
 import type {
-  ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
+  ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
@@ -14,8 +14,8 @@ import { createYard } from './yard';
 import { PlayerTrail } from './player-trail';
 import type { LockerSnapshot } from './locker-view';
 import { cameraMode, clampPitch, modeBlend, stepBlend } from './camera';
-import { chooseInteraction, chooseNearby, createUseInput } from './interaction';
-import type { Interaction, NearbyAction } from './interaction';
+import { createUseInput, withinUse } from './interaction';
+import type { Interaction, UseAction } from './interaction';
 
 // The locker part the player is aiming at and can reach.
 export type LockerTarget = Readonly<{ lockerId: string; part: LockerAimPart; open: boolean; item: string }>;
@@ -23,11 +23,13 @@ export type LockerTarget = Readonly<{ lockerId: string; part: LockerAimPart; ope
 export type Readout = {
   self?: PlayerState;
   locker?: LockerTarget;
-  // What E and left click will do right now.
-  prompt?: Pick<Interaction, 'title' | 'hint' | 'action'>;
+  // What the center dot is on and what E and left click will do to it. `usable` is false for information only.
+  prompt?: Pick<Interaction, 'title' | 'hint' | 'action'> & { usable: boolean };
   // Collected items as [item type ID, quantity].
   bag: readonly (readonly [string, number])[];
   aiming: boolean;
+  // Where the view points, in radians: yaw 0 looks toward -z (positive turns left), positive pitch looks down.
+  view?: { yaw: number; pitch: number };
   roster: readonly PlayerState[];
   nearby?: InteractionPoint;
   nearbyActive: boolean;
@@ -46,7 +48,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   onFailure: (message: string) => void, fixture = false,
   overlay: () => {
     // `cctv` is the camera this player is watching; the view is drawn from it.
-    paused?: boolean; cctv?: string; cctvTurn?: TurnInput; marker?: Vec3; actions?: () => readonly NearbyAction[]; capture?: () => void;
+    paused?: boolean; cctv?: string; cctvTurn?: TurnInput; marker?: Vec3; actions?: () => readonly UseAction[]; capture?: () => void;
   } = () => ({})) {
   const hunt = !!connection && isHunt(connection.name);
   const map = roomMap(connection?.name);
@@ -248,13 +250,11 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     room.send('locker', request);
   }
   const canUseWorld = () => canMove() || round?.phase === 'finished';
-  function aimLocker(origin: Vec3, hit: ReturnType<typeof yard.aim>): LockerTarget | undefined {
+  function aimLocker(chest: Vec3, yaw: number, hit: ReturnType<typeof yard.aim>): LockerTarget | undefined {
     if (hit?.kind !== 'locker') return;
     const spec = lockerSpecs.get(hit.lockerId);
     const state = spec && lockerStates.get(spec.id);
-    if (!spec || !state) return;
-    const reach = lockerReach(spec);
-    if (distance(origin, reach) > INTERACT_DISTANCE || !physics?.hasLineOfSight(origin, reach)) return;
+    if (!spec || !state || !withinUse(chest, yaw, lockerReach(spec), point => !!physics?.hasLineOfSight(chest, point))) return;
     return { lockerId: hit.lockerId, part: hit.part, ...state };
   }
   function lockerInteraction(target: LockerTarget): Interaction | undefined {
@@ -263,9 +263,9 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const prompt = lockerPrompt(spec, target.open, itemType(target.item)?.name, target.part);
     return { key: `locker:${spec.id}:${prompt.action}`, ...prompt, run: () => useLocker(target) };
   }
-  function doorReachable(origin: Vec3, id: string) {
+  function doorReachable(chest: Vec3, yaw: number, id: string) {
     const spec = doorSpecs.get(id);
-    return !!spec && distance(origin, spec.center) <= INTERACT_DISTANCE && !!physics?.hasLineOfSight(origin, spec.center, id);
+    return !!spec && withinUse(chest, yaw, spec.center, point => !!physics?.hasLineOfSight(chest, point, id));
   }
   function doorInteraction(id: string): Interaction | undefined {
     const state = doorStates.get(id);
@@ -281,19 +281,48 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       },
     };
   }
-  // Doors, switches and the overlay's stations, rescue posts, passes and exits, for when nothing is aimed at.
-  function nearbyActions(): NearbyAction[] {
-    const doors = jailed() ? [] : Array.from(doorStates.keys(), id => {
-      const spec = doorSpecs.get(id)!;
-      const door = doorInteraction(id);
-      return door && { ...door, position: spec.center, range: 1.6 };
-    }).filter(entry => !!entry);
-    const switches = map.interactions.map(point => ({
+  // Everything used through an aim box: training switches, elevator buttons, and the overlays' monitors, stations,
+  // posts, passes and exits. Only the one under the center dot is ever offered.
+  function useActions(): UseAction[] {
+    const switches = map.interactions.map((point): UseAction => ({
       key: `switch:${point.id}`, position: point.position, action: 'toggle',
-      title: `${point.label} - ${useText(active.has(point.id) ? 'Turn Off' : 'Turn On')}`,
+      title: active.has(point.id) ? 'Turn Off' : 'Turn On', hint: point.label,
       run: () => room.send('interact', { id: point.id }),
     }));
-    return [...(overlay().actions?.() ?? []), ...doors, ...switches];
+    return [...(overlay().actions?.() ?? []), ...switches, ...elevatorActions()];
+  }
+  // Each landing's call button, and the buttons inside the car this player stands in. Unpowered buttons offer nothing.
+  function elevatorActions(): UseAction[] {
+    if (jailed()) return [];
+    const feet = local?.pose.position;
+    const press = (request: ElevatorRequest) => () => room.send('elevator', request);
+    return liftSpecs.flatMap(spec => {
+      const car = lifts.get(spec.id);
+      if (!car) return [];
+      const powered = liftPower.get(spec.id) ?? true;
+      const list: UseAction[] = [];
+      spec.floors.forEach((_, floor) => {
+        const label = callButtonLabel(car, floor, powered);
+        if (!label) return;
+        list.push({
+          key: `elevator-call:${spec.id}:${floor}`, position: callButtonAt(spec, floor), action: 'elevator-call',
+          aim: { size: { x: 0.2, y: 0.3, z: 0.12 } }, title: label.title, hint: spec.label,
+          run: label.usable ? press({ kind: 'call', elevatorId: spec.id, floor }) : undefined,
+        });
+      });
+      if (feet && insideCar(spec, car.y, feet)) {
+        for (const button of carButtons(spec, car.y)) {
+          const label = carButtonLabel(spec, car, button, powered);
+          if (!label) continue;
+          list.push({
+            key: `elevator-button:${button.id}`, position: button.position, action: `elevator-${button.request.kind}`,
+            aim: { size: { x: CAR_BUTTON_SIZE, y: CAR_BUTTON_SIZE, z: 0.04 } }, title: label.title,
+            run: label.usable ? press({ ...button.request, elevatorId: spec.id }) : undefined,
+          });
+        }
+      }
+      return list;
+    });
   }
   function resetKeys() { keys.clear(); dragging = false; }
   function rotate(dx: number, dy: number) {
@@ -391,23 +420,30 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     pitch += (clampPitch(mode, pitch) - pitch) * Math.min(1, dt * 10);
     const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
     if (lifts.size) yard.showElevators(lifts, liftPower);
+    // This frame's aim boxes, placed before drawing so the aim below sees them where they are now.
+    const actions = useActions();
+    yard.setUseSpots(actions);
     yard.render(players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
       fixed, blackout, overlayState.marker, cameraBlend);
-    // One target for E and left click: what the center dot is on first, otherwise the best nearby action.
+    // One target for E and left click, for every kind of object: only what the center dot is on, and only while it
+    // is within reach, in front of the player and in sight. Nothing else is ever offered.
     lockerTarget = undefined;
     let doorTarget: string | undefined;
     interaction = undefined;
     if (local && !fixed && !overlayState.paused && canUseWorld()) {
       const chest = { ...local.pose.position, y: local.pose.position.y + 1 };
+      const hit = yard.aim();
       // Jailed hiders cannot use doors or lockers; their aim still stops at them.
-      const hit = jailed() ? undefined : yard.aim();
-      lockerTarget = aimLocker(chest, hit);
-      if (hit?.kind === 'door' && doorReachable(chest, hit.doorId)) doorTarget = hit.doorId;
-      const aimed = lockerTarget ? lockerInteraction(lockerTarget) : doorTarget ? doorInteraction(doorTarget) : undefined;
-      const close = aimed ? undefined : chooseNearby(nearbyActions(), chest, yaw,
-        action => !!physics?.hasLineOfSight(chest, action.position, action.door));
-      interaction = chooseInteraction(aimed, close);
-      doorTarget = interaction?.door;
+      if (!jailed()) {
+        lockerTarget = aimLocker(chest, yaw, hit);
+        if (hit?.kind === 'door' && doorReachable(chest, yaw, hit.doorId)) doorTarget = hit.doorId;
+      }
+      if (lockerTarget) interaction = lockerInteraction(lockerTarget);
+      else if (doorTarget) interaction = doorInteraction(doorTarget);
+      else if (hit?.kind === 'use') {
+        const action = actions.find(entry => entry.key === hit.key);
+        if (action && withinUse(chest, yaw, action.position, point => !!physics?.hasLineOfSight(chest, point))) interaction = action;
+      }
     }
     yard.highlightLocker(lockerTarget);
     yard.highlightDoor(doorTarget);
@@ -423,8 +459,10 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       report({
         self: previous, roster, nearby, nearbyActive: nearby !== undefined && active.has(nearby.id),
         locker: lockerTarget, bag, aiming: !!local && !fixed,
-        prompt: interaction && { title: interaction.title, hint: interaction.hint, action: interaction.action },
-        ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping, round,
+        prompt: interaction && {
+          title: interaction.title, hint: interaction.hint, action: interaction.action, usable: !!interaction.run,
+        },
+        ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping, round, view: { yaw, pitch },
       });
       frames = 0;
       sinceReport = 0;

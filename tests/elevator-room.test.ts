@@ -3,11 +3,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterEach, expect, it } from 'vitest';
-import { HUNT_PROTOCOL, HUNT_ROOM, IDLE, OFFICE_HUNT_MAP, OFFICE_MAP, ROOM_TYPE, insideCar } from '@hop/shared';
+import {
+  HUNT_PROTOCOL, HUNT_ROOM, IDLE, OFFICE_HUNT_MAP, OFFICE_MAP, ROOM_TYPE, callButtonAt, carButtons, insideCar,
+} from '@hop/shared';
 import type { ElevatorRequest, HuntMap, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 import { createServer } from '../packages/server/src/server.js';
+import { face, faceAway, nextSeq } from './facing.js';
 
 const [LEFT, RIGHT] = OFFICE_MAP.elevators!;
 const at = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -36,11 +39,22 @@ async function start(options: Parameters<typeof createServer>[0]) {
 const poll = <T>(read: () => T, timeout = 6000) => expect.poll(read, { interval: 20, timeout });
 const feet = (room: Seat) => room.state.players.get(room.sessionId)!;
 const car = (room: Seat, id = LEFT.id) => room.state.elevators.get(id)!;
-const press = (room: Seat, request: ElevatorRequest) => room.send('elevator', request);
+const SPECS = new Map([LEFT, RIGHT].map(spec => [spec.id, spec]));
+// Where the button for a request is: the landing call button, or the button inside the car.
+function buttonFor(room: Seat, request: ElevatorRequest) {
+  const spec = SPECS.get(request.elevatorId)!;
+  if (request.kind === 'call') return callButtonAt(spec, request.floor);
+  return carButtons(spec, car(room, spec.id).y).find(button => button.request.kind === request.kind &&
+    (request.kind !== 'select' || (button.request.kind === 'select' && button.request.floor === request.floor)))!.position;
+}
+// Presses a button the way a player does: look at it, then use it.
+async function press(room: Seat, request: ElevatorRequest) {
+  await face(room, buttonFor(room, request));
+  room.send('elevator', request);
+}
 
 async function walkTo(room: Seat, goal: Pick<Vec3, 'x' | 'z'>, tolerance = 0.3) {
-  let seq = feet(room).ack;
-  const input = (value: Partial<Movement>) => room.send('input', { ...IDLE, ...value, seq: ++seq });
+  const input = (value: Partial<Movement>) => room.send('input', { ...IDLE, ...value, seq: nextSeq(room) });
   for (let i = 0; i < 150; i++) {
     const from = feet(room);
     const dx = goal.x - from.x;
@@ -58,9 +72,8 @@ async function walkTo(room: Seat, goal: Pick<Vec3, 'x' | 'z'>, tolerance = 0.3) 
 }
 // Holds a direction for a while, as a player trying to walk somewhere would.
 async function push(room: Seat, move: Partial<Movement>, ms: number) {
-  let seq = feet(room).ack;
-  for (let i = 0; i < ms / 34; i++) { room.send('input', { ...IDLE, ...move, seq: ++seq }); await delay(34); }
-  room.send('input', { ...IDLE, seq: ++seq });
+  for (let i = 0; i < ms / 34; i++) { room.send('input', { ...IDLE, ...move, seq: nextSeq(room) }); await delay(34); }
+  room.send('input', { ...IDLE, seq: nextSeq(room) });
   await delay(150);
 }
 
@@ -84,7 +97,7 @@ it('runs the two elevators independently, for every client, and carries two ride
   }
 
   // Floor 2 calls the right elevator: only the right car travels up; the left one never moves or opens.
-  press(upstairs, { kind: 'call', elevatorId: RIGHT.id, floor: 1 });
+  await press(upstairs, { kind: 'call', elevatorId: RIGHT.id, floor: 1 });
   await poll(() => car(upstairs, RIGHT.id).phase).toBe('moving');
   await poll(() => car(a, RIGHT.id).y).toBeGreaterThan(1);
   expect(car(a).phase).toBe('idle');
@@ -95,21 +108,26 @@ it('runs the two elevators independently, for every client, and carries two ride
   expect(car(a).door).toBe(0);
 
   // A presses a floor button from the lobby: refused, they are not in the car. A far-away call is refused too.
-  press(a, { kind: 'select', elevatorId: LEFT.id, floor: 2 });
-  press(a, { kind: 'call', elevatorId: LEFT.id, floor: 2 });
+  await press(a, { kind: 'select', elevatorId: LEFT.id, floor: 2 });
+  await press(a, { kind: 'call', elevatorId: LEFT.id, floor: 2 });
   await delay(300);
   expect(car(a).carCalls | car(a).hallCalls).toBe(0);
 
   // A calls the left elevator, which is already on floor 1: it opens without travelling.
-  press(a, { kind: 'call', elevatorId: LEFT.id, floor: 0 });
+  await press(a, { kind: 'call', elevatorId: LEFT.id, floor: 0 });
   await poll(() => car(b).phase).toBe('open');
   expect(car(b).y).toBe(0);
   // A and B walk in; A chooses floor 3 and B floor 2. The car stops at 2 first, then 3.
   await walkTo(a, { x: LEFT.x - 0.5, z: -13.4 });
   await walkTo(b, { x: LEFT.x + 0.5, z: -13.4 });
   for (const rider of [a, b]) expect(insideCar(LEFT, 0, feet(rider))).toBe(true);
-  press(a, { kind: 'select', elevatorId: LEFT.id, floor: 2 });
-  press(b, { kind: 'select', elevatorId: LEFT.id, floor: 1 });
+  // Turned away from the buttons, a press does nothing: the server checks the player looks toward the button.
+  await faceAway(b, buttonFor(b, { kind: 'select', elevatorId: LEFT.id, floor: 1 }));
+  b.send('elevator', { kind: 'select', elevatorId: LEFT.id, floor: 1 });
+  await delay(300);
+  expect(car(c).carCalls).toBe(0);
+  await press(a, { kind: 'select', elevatorId: LEFT.id, floor: 2 });
+  await press(b, { kind: 'select', elevatorId: LEFT.id, floor: 1 });
   await poll(() => car(c).carCalls).toBe(0b110);
   await poll(() => car(c).phase, 8000).toBe('moving');
   // Both riders travel with the car, and every client agrees where it is.
@@ -150,12 +168,12 @@ it('stops both elevators dead in a blackout, keeps riders in, refuses buttons, a
 
   // The rider calls the left car (already here), steps in and chooses floor 3. The right car goes up empty.
   await walkTo(rider, { x: LEFT.x, z: -10 });
-  press(rider, { kind: 'call', elevatorId: LEFT.id, floor: 0 });
+  await press(rider, { kind: 'call', elevatorId: LEFT.id, floor: 0 });
   await poll(() => car(host).phase).toBe('open');
   await walkTo(rider, { x: LEFT.x, z: -13.4 });
-  press(rider, { kind: 'select', elevatorId: LEFT.id, floor: 2 });
+  await press(rider, { kind: 'select', elevatorId: LEFT.id, floor: 2 });
   await walkTo(third === rider ? other : third, { x: RIGHT.x, z: -10 });
-  press(third === rider ? other : third, { kind: 'call', elevatorId: RIGHT.id, floor: 0 });
+  await press(third === rider ? other : third, { kind: 'call', elevatorId: RIGHT.id, floor: 0 });
   await poll(() => car(host).y, 12000).toBeGreaterThan(2.5);
 
   // Blackout mid-trip: both cars stop where they are, without snapping to a floor, and show no power.
@@ -169,9 +187,9 @@ it('stops both elevators dead in a blackout, keeps riders in, refuses buttons, a
   const right = { y: car(host, RIGHT.id).y, door: car(host, RIGHT.id).door };
   // The rider tries every way out, and every button: nothing changes.
   for (const way of [{ z: 1 }, { z: -1 }, { x: 1 }, { x: -1 }]) await push(rider, { ...way, sprint: true }, 500);
-  press(rider, { kind: 'open', elevatorId: LEFT.id });
-  press(rider, { kind: 'select', elevatorId: LEFT.id, floor: 0 });
-  press(host, { kind: 'call', elevatorId: LEFT.id, floor: 0 });
+  await press(rider, { kind: 'open', elevatorId: LEFT.id });
+  await press(rider, { kind: 'select', elevatorId: LEFT.id, floor: 0 });
+  await press(host, { kind: 'call', elevatorId: LEFT.id, floor: 0 });
   await delay(300);
   expect(car(host).y).toBe(stopped);
   expect(car(host).door).toBe(0);

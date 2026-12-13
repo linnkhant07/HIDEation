@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { LOCKERS, OFFICE_MAP } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
-import { createAimWorld } from '../packages/client/src/locker-aim.js';
+import { createAimWorld } from '../packages/client/src/aim.js';
 
 // The game's own locker views and aim code on the Office Tower map, without a renderer.
 function world() {

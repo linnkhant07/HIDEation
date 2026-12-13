@@ -10,3 +10,4 @@ export * from './lockers.js';
 export * from './doors.js';
 export * from './cctv.js';
 export * from './elevators.js';
+export * from './reach.js';

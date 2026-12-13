@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {
   CAPTURE_MODES, CAPTURE_RANGE, HUNT_SPEED_MAX, HUNT_SPEED_MIN, INTERACT_DISTANCE, MAX_HUNT_SEEKERS,
-  MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, distance, huntTeamSplit, useText, validHuntSeekerCount, waterAim,
+  MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, distance, huntTeamSplit, validHuntSeekerCount, waterAim,
 } from '@hop/shared';
 import type {
   CaptureEvent, DepthNotice, DepthProfile, DepthRequest, HuntAction, HuntMap, MapDefinition,
@@ -11,17 +11,22 @@ import type {
 import { isHunt } from './network';
 import type { PracticeConnection } from './network';
 import type { Readout } from './play';
-import type { NearbyAction } from './interaction';
+import type { UseAction } from './interaction';
 
 export type SceneOverlay = {
   paused?: boolean;
   marker?: Vec3;
   // Things used by standing near them. E and left click run the one the game picks.
-  actions?: () => readonly NearbyAction[];
+  actions?: () => readonly UseAction[];
   capture?: () => void;
 };
 
 const EMPTY_PROFILE: DepthProfile = { tools: [], codes: [], radioPeers: [] };
+// Aim boxes matching the marker shapes drawn for posts (stations, rescue, recovery, exits) and passes, with a few
+// centimetres to spare so the edges are easy to hit. A post stands on the floor, 1 m below its use point, up to 0.31 m
+// above it: any part of it can be aimed at.
+const post = (at: Vec3) => ({ center: { ...at, y: at.y + 0.31 - 1.31 / 2 }, size: { x: 0.48, y: 1.35, z: 0.38 } });
+const PIN = { size: { x: 0.4, y: 0.4, z: 0.4 } };
 const CAPTURE_NAMES = { tag: 'Tag', 'name-tag': 'Name-tag code', water: 'Water blaster' };
 const SPEED_CHOICES = Array.from({ length: (HUNT_SPEED_MAX - HUNT_SPEED_MIN) / 5 + 1 }, (_, index) => HUNT_SPEED_MIN + index * 5);
 const SEEKER_CHOICES = Array.from({ length: MAX_HUNT_SEEKERS }, (_, index) => index + 1);
@@ -211,38 +216,38 @@ export function DepthUi({ room, map, readout, overlay }: {
     send({ kind: 'capture', targetId: captureTarget.id });
   }
 
-  // Everything a player here can use by standing near it. The game offers the one in reach they face.
-  function actions(): NearbyAction[] {
-    const list: NearbyAction[] = [];
+  // Everything a player here can use. The game offers one only while the center dot is on it.
+  function actions(): UseAction[] {
+    const list: UseAction[] = [];
     if (canPlayStations) {
       for (const item of map.depth?.stations ?? []) {
         const game = item.game === 'word' ? 'Codeword' : 'Minesweeper';
-        list.push({ key: `station:${item.id}`, position: item.position, action: 'play',
-          title: `${game} - ${useText('Play')}`, run: () => openStation(item) });
+        list.push({ key: `station:${item.id}`, position: item.position, action: 'play', aim: post(item.position),
+          title: `Play ${game}`, run: () => openStation(item) });
       }
     }
     if (!hunt || !active || player?.team !== 'hider' || stunned) return list;
     for (const item of passes) {
-      list.push({ key: `pass:${item.id}`, position: item.position, action: 'pickup',
-        title: `Pass - ${useText('Pick Up')}`, run: () => huntAction({ kind: 'pickup', targetId: item.id }) });
+      list.push({ key: `pass:${item.id}`, position: item.position, action: 'pickup', aim: PIN,
+        title: 'Pick Up', hint: 'Pass', run: () => huntAction({ kind: 'pickup', targetId: item.id }) });
     }
     // One press recovers or rescues one at a time; the next press takes the next one.
     const [held] = confiscated;
     if (held) {
-      list.push({ key: `recover:${held[0]}`, position: hunt.locker, action: 'recover',
-        title: `Confiscated Pass - ${useText('Recover')}`, run: () => huntAction({ kind: 'recover', targetId: held[0] }) });
+      list.push({ key: `recover:${held[0]}`, position: hunt.locker, action: 'recover', aim: post(hunt.locker),
+        title: 'Recover Pass', run: () => huntAction({ kind: 'recover', targetId: held[0] }) });
     }
     const [prisoner] = prisoners;
     if (prisoner) {
-      list.push({ key: `rescue:${prisoner.id}`, position: hunt.rescue, action: 'rescue',
-        title: `${prisoner.name} - ${useText('Rescue')}`, run: () => huntAction({ kind: 'rescue', targetId: prisoner.id }) });
+      list.push({ key: `rescue:${prisoner.id}`, position: hunt.rescue, action: 'rescue', aim: post(hunt.rescue),
+        title: `Rescue ${prisoner.name}`, run: () => huntAction({ kind: 'rescue', targetId: prisoner.id }) });
     }
     for (const exit of openExits) {
       const name = `${exit.id.charAt(0).toUpperCase()}${exit.id.slice(1)} Exit`;
       list.push(player.inventory.length
-        ? { key: `escape:${exit.id}`, position: exit.position, action: 'escape', title: `${name} - ${useText('Escape')}`,
+        ? { key: `escape:${exit.id}`, position: exit.position, action: 'escape', aim: post(exit.position), title: 'Escape', hint: name,
             run: () => huntAction({ kind: 'escape', targetId: exit.id }) }
-        : { key: `escape:${exit.id}`, position: exit.position, action: 'escape', title: name, hint: 'Find a pass to escape' });
+        : { key: `escape:${exit.id}`, position: exit.position, action: 'escape', aim: post(exit.position), title: name, hint: 'Find a pass to escape' });
     }
     return list;
   }

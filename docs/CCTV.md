@@ -4,7 +4,7 @@ Office Tower has four security cameras and one CCTV monitor. The monitor stands 
 
 ## Using it
 
-1. Stand within reach of the monitor (2.4 m from your chest, with a clear line to the screen). The prompt reads `Press E / Left Click to Access CCTV`.
+1. Stand within reach of the monitor (2.4 m from your chest, with a clear line to the screen) and point the center dot at its screen. The prompt reads `Access CCTV`. Turned away from it, nothing is offered and the server refuses.
 2. Press E or left click. The screen opens on Camera 01.
 3. Switch with **← Previous camera** / **Next camera →** or the left and right arrow keys. Switching wraps from the last camera to the first.
 4. Turn the camera you are watching with **W A S D**: A and D pan left and right, W and S tilt up and down. Hold a key to keep turning, at 30° a second, until the camera reaches its limit.

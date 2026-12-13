@@ -8,6 +8,7 @@ import type { Box, DoorRequest, MapDefinition, Movement, Vec3 } from '@hop/share
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 import { createServer } from '../packages/server/src/server.js';
+import { face, faceAway, nextSeq } from './facing.js';
 
 const block = (id: string, x: number, z: number, w: number, d: number): Box =>
   ({ id, center: { x, y: 1.25, z }, size: { x: w, y: 2.5, z: d }, color: '#cccccc' });
@@ -83,6 +84,44 @@ it('shares each door between players, swings it fully, blocks walking while clos
   expect(door(host, 'door-b')?.open).toBe(false);
 }, 20000);
 
+it('opens a door away from whoever pushes it, the same way for every player', async () => {
+  const endpoint = await start({ map: PRACTICE_MAP });
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  rooms.push(host, guest);
+  await poll(() => guest.state.players.size).toBe(2);
+  const b = PRACTICE_DOORS[1];
+
+  // From the hallway (the spawn row, z = 6) door A opens into its room, north of the wall.
+  await face(guest, PRACTICE_DOORS[0].center);
+  toggle(guest, 'door-a');
+  await poll(() => door(host, 'door-a')?.angle).toBeCloseTo(DOOR_OPEN_ANGLE, 3);
+  // The host walks through it into the room and over to door B, from the inside.
+  await walkToward(host, { x: 0, y: 0, z: 3.4 }, 90);
+  await walkToward(host, { x: 3, y: 0, z: 3.5 }, 90);
+  expect(feet(host).z).toBeLessThan(4);
+  await face(host, b.center);
+  toggle(host, b.id);
+  // From inside the room, door B swings out into the hallway: a negative angle, the same for both players.
+  await poll(() => door(guest, b.id)?.angle).toBeCloseTo(-DOOR_OPEN_ANGLE, 3);
+  expect(door(host, b.id)?.angle).toBeCloseTo(-DOOR_OPEN_ANGLE, 3);
+
+  // The guest closes it from the hallway: it comes back the way it went and never swings into the room.
+  await walkToward(guest, { x: 4.4, y: 0, z: 6.2 }, 90);
+  await face(guest, b.center);
+  const seen: number[] = [];
+  const watch = setInterval(() => seen.push(door(host, b.id)!.angle), 15);
+  toggle(guest, b.id);
+  await poll(() => door(host, b.id)?.angle).toBe(0);
+  clearInterval(watch);
+  expect(Math.max(...seen)).toBeLessThanOrEqual(0);
+  expect(door(guest, b.id)?.angle).toBe(0);
+
+  // Opened again from the hallway, it now swings into the room.
+  toggle(guest, b.id);
+  await poll(() => door(host, b.id)?.angle).toBeCloseTo(DOOR_OPEN_ANGLE, 3);
+}, 30000);
+
 it('lets both teams use doors when free to act, and closes every door for a new round', async () => {
   const endpoint = await start({
     huntMap: HUNT_MAP, huntRules: { headStartSeconds: 4, huntSeconds: 60 }, huntRandomIndex: () => 0,
@@ -93,7 +132,13 @@ it('lets both teams use doors when free to act, and closes every door for a new 
   rooms.push(host, other);
   await poll(() => host.state.players.size).toBe(2);
 
-  // In the lobby the host (spawned at x = -3, z = 0) opens the door.
+  // In the lobby the host (spawned at x = -3, z = 0) is in reach of the door. Turned away from it, the server refuses:
+  // a client cannot use what it is not looking at. Facing it, the door opens.
+  await faceAway(host, HUNT_DOOR.center);
+  toggle(host, HUNT_DOOR.id);
+  await delay(300);
+  expect(door(other, HUNT_DOOR.id)?.open).toBe(false);
+  await face(host, HUNT_DOOR.center);
   toggle(host, HUNT_DOOR.id);
   await poll(() => door(other, HUNT_DOOR.id)?.open).toBe(true);
 
@@ -105,10 +150,12 @@ it('lets both teams use doors when free to act, and closes every door for a new 
 
   // During the head start the seeker may not use doors, but the hider may.
   await poll(() => Math.hypot(feet(seeker).x + 3, feet(seeker).z - 4)).toBeLessThan(2.2);
+  await face(seeker, HUNT_DOOR.center);
   toggle(seeker, HUNT_DOOR.id);
   await delay(300);
   expect(door(hider, HUNT_DOOR.id)?.open).toBe(false);
   await walkToward(hider, { x: -3, y: 0, z: 0.8 }, 90);
+  await face(hider, HUNT_DOOR.center);
   toggle(hider, HUNT_DOOR.id);
   await poll(() => door(seeker, HUNT_DOOR.id)?.open).toBe(true);
 
@@ -120,8 +167,7 @@ it('lets both teams use doors when free to act, and closes every door for a new 
 
 // Walks toward a goal for at most `ticks` inputs, stopping early once there. Doors and walls may stop the player.
 async function walkToward(room: Seat, goal: Vec3, ticks: number) {
-  let seq = 0;
-  const input = (value: Partial<Movement>) => room.send('input', { ...IDLE, ...value, seq: ++seq });
+  const input = (value: Partial<Movement>) => room.send('input', { ...IDLE, ...value, seq: nextSeq(room) });
   for (let i = 0; i < ticks; i++) {
     const from = feet(room);
     const dx = goal.x - from.x;

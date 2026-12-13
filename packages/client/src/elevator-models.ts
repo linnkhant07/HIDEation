@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  CAR_DOOR_HEIGHT, CAR_DOOR_WIDTH, CAR_HEIGHT, LANDING_WALL, callButtonAt, carPanelAt, carParts, elevatorDisplay, floorAt,
+  CAR_DOOR_HEIGHT, CAR_DOOR_WIDTH, CAR_HEIGHT, LANDING_WALL, callButtonAt, carButtons, carParts, elevatorDisplay, floorAt,
   landingDoors, landingWallZ,
 } from '@hop/shared';
 import type { ElevatorSpec, ElevatorState } from '@hop/shared';
@@ -59,6 +59,37 @@ function callButton() {
   };
 }
 
+// One round button inside a car, with its label printed on its face. It glows while its floor is chosen.
+function carButton(text: string, facing: 1 | -1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const pen = canvas.getContext('2d')!;
+  pen.fillStyle = '#f4f1ea';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.font = `bold ${text.length > 1 ? 26 : 38}px sans-serif`;
+  pen.fillText(text, 32, 34);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshStandardMaterial({ color: '#3a3f46', emissive: '#000000', roughness: 0.35, metalness: 0.5 });
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.016, 20), material);
+  button.rotation.x = Math.PI / 2;
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.06),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false }));
+  // The button faces the back of the car: -z for a car facing +z.
+  face.position.z = -facing * 0.0085;
+  face.rotation.y = facing > 0 ? Math.PI : 0;
+  const group = new THREE.Group();
+  group.add(button, face);
+  return {
+    group,
+    setLit(lit: boolean) {
+      material.emissive.set(lit ? '#ffb347' : '#000000');
+      material.emissiveIntensity = lit ? 1.3 : 0;
+    },
+  };
+}
+
 // Everything visible about one elevator: the car (moving), its doors, each floor's landing doors, displays and
 // call buttons.
 function createElevatorModel(scene: THREE.Scene, spec: ElevatorSpec) {
@@ -87,20 +118,27 @@ function createElevatorModel(scene: THREE.Scene, spec: ElevatorSpec) {
   lamp.position.y = CAR_HEIGHT - 0.01;
   body.add(lamp);
   car.add(body);
-  // Inside: a floor display above the doorway and the floor panel beside it, both facing into the car.
+  // Inside: a floor display above the doorway, and the buttons beside it on a plate, all facing into the car.
   const inside = displayScreen(0.4, 0.13);
   inside.mesh.position.set(0, CAR_DOOR_HEIGHT + 0.2, spec.facing * (spec.depth / 2 - 0.09));
   inside.mesh.rotation.y = spec.facing > 0 ? Math.PI : 0;
-  const panelAt = carPanelAt(spec, 0);
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, 0.03), new THREE.MeshStandardMaterial({ color: '#2a2d31' }));
-  panel.position.set(panelAt.x - spec.x, panelAt.y, panelAt.z - spec.z);
-  for (let i = 0; i < spec.floors.length + 2; i++) {
-    const key = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 12), STEEL);
-    key.rotation.x = Math.PI / 2;
-    key.position.set(0, 0.14 - i * 0.07, -spec.facing * 0.02);
-    panel.add(key);
-  }
-  car.add(inside.mesh, panel);
+  const layout = carButtons(spec, 0);
+  const buttons = layout.map(entry => {
+    const { request } = entry;
+    const view = carButton(request.kind === 'select' ? spec.floors[request.floor].label : request.kind === 'open' ? '◀▶' : '▶◀',
+      spec.facing);
+    view.group.position.set(entry.position.x - spec.x, entry.position.y, entry.position.z - spec.z);
+    car.add(view.group);
+    return { request, view };
+  });
+  const xs = layout.map(entry => entry.position.x - spec.x);
+  const ys = layout.map(entry => entry.position.y);
+  const plate = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(...xs) - Math.min(...xs) + 0.14, Math.max(...ys) - Math.min(...ys) + 0.16, 0.012),
+    new THREE.MeshStandardMaterial({ color: '#2a2d31', roughness: 0.5, metalness: 0.4 }));
+  plate.position.set((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2,
+    layout[0].position.z - spec.z + spec.facing * 0.004);
+  car.add(inside.mesh, plate);
   scene.add(car);
 
   // Outside, on every floor: landing doors, a floor display above the doorway, and this elevator's call button.
@@ -135,6 +173,9 @@ function createElevatorModel(scene: THREE.Scene, spec: ElevatorSpec) {
       const level = floorAt(spec, state);
       const text = elevatorDisplay(spec, state, powered);
       inside.show(text, !powered);
+      for (const { request, view } of buttons) {
+        view.setLit(powered && request.kind === 'select' && (state.carCalls & (1 << request.floor)) !== 0);
+      }
       landings.forEach(({ doors, screen, button }, floor) => {
         const open = floor === level ? state.door : 0;
         landingDoors(spec, floor, open).forEach((part, index) => doors[index].position.x = part.center.x);

@@ -46,8 +46,9 @@ export function LockerHud({ room, readout, open, setOpen }: {
   const total = bag.reduce((sum, [, count]) => sum + count, 0);
 
   return <>
-    {readout?.aiming && <div className={prompt ? 'crosshair targeting' : 'crosshair'} aria-hidden="true" />}
-    {prompt && <div className="interaction-prompt" role="status" data-testid="interaction-prompt" data-action={prompt.action}>
+    {readout?.aiming && <div className={prompt?.usable ? 'crosshair targeting' : 'crosshair'} aria-hidden="true" />}
+    {prompt && <div className={prompt.usable ? 'interaction-prompt' : 'interaction-prompt info'} role="status"
+      data-testid="interaction-prompt" data-action={prompt.action}>
       <strong>{prompt.title}</strong>
       {prompt.hint && <span>{prompt.hint}</span>}
     </div>}

@@ -29,7 +29,8 @@ export class HuntRoom extends PracticeRoom {
   override async onCreate() {
     this.round.seekerCount = this.rules.seekers;
     this.depth = new HuntDepth(this.state, this.map, (id, type, value) => this.clients.getById(id)?.send(type, value),
-      (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id));
+      (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id),
+      (id, point, range) => this.canUseAt(id, point, range));
     await super.onCreate();
     this.onMessage<unknown>('hunt', (client, action) => this.receiveAction(client.sessionId, action));
   }
@@ -181,7 +182,7 @@ export class HuntRoom extends PracticeRoom {
     }
     if (value.kind === 'pickup') this.pickup(id, target);
     if (value.kind === 'recover' && this.round.items.get(target)?.status === 'confiscated' &&
-        this.canReach(id, this.map.locker, INTERACT_DISTANCE)) this.transfer(target, 'carried', id);
+        this.canUseAt(id, this.map.locker, INTERACT_DISTANCE)) this.transfer(target, 'carried', id);
     if (value.kind === 'rescue') this.rescue(id, target);
     if (value.kind === 'escape') this.escape(id, target, participant);
   }
@@ -264,7 +265,7 @@ export class HuntRoom extends PracticeRoom {
 
   private rescue(id: string, targetId: string) {
     const target = this.round.participants.get(targetId);
-    if (target?.status !== 'jailed' || !this.canReach(id, this.map.rescue, INTERACT_DISTANCE)) return;
+    if (target?.status !== 'jailed' || !this.canUseAt(id, this.map.rescue, INTERACT_DISTANCE)) return;
     target.status = 'active';
     target.protectedUntilTick = this.round.tick + Math.ceil(this.rules.protectionSeconds * SIM_HZ);
     this.place(targetId, this.map.release);
@@ -275,13 +276,13 @@ export class HuntRoom extends PracticeRoom {
   private pickup(id: string, itemId: string) {
     const spot = this.map.itemSpawns.find(item => item.id === itemId);
     if (spot && this.round.items.get(itemId)?.status === 'available' &&
-        this.canReach(id, spot.position, INTERACT_DISTANCE)) this.transfer(itemId, 'carried', id);
+        this.canUseAt(id, spot.position, INTERACT_DISTANCE)) this.transfer(itemId, 'carried', id);
   }
 
   private escape(id: string, exitId: string, player: HuntParticipant) {
     if (!this.round.openExits.includes(exitId) || !player.inventory.length) return;
     const exit = this.map.exits.find(spot => spot.id === exitId);
-    if (!exit || !this.canReach(id, exit.position, INTERACT_DISTANCE)) return;
+    if (!exit || !this.canUseAt(id, exit.position, INTERACT_DISTANCE)) return;
     this.transfer(player.inventory[0], 'spent');
     for (const itemId of Array.from(player.inventory)) this.transfer(itemId, 'available');
     player.status = 'escaped';

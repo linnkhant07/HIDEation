@@ -4,8 +4,9 @@ import type { CameraAnchor, ElevatorState, HuntMap, MapDefinition, PlayerState, 
 
 import { TELEPORT_DISTANCE } from './player-trail';
 import { createLockerViews } from './locker-view';
-import { createLockerAim } from './locker-aim';
-import type { AimHit } from './locker-aim';
+import { createAim, createUseSpots } from './aim';
+import type { AimHit } from './aim';
+import type { UseAction } from './interaction';
 import { createDoorViews } from './door-view';
 import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
@@ -82,6 +83,10 @@ function avatar(player: PlayerState, local: boolean) {
 
 const PLAYER_FOV = 58;
 
+// A post's use point is 1 m above the floor; the post reaches from the floor to just above it.
+const POST_TOP = 0.31;
+const POST_HEIGHT = 1 + POST_TOP;
+
 export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8f9a82);
@@ -130,7 +135,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const doors = createDoorViews(scene, map.doors ?? []);
   const cctv = createCctvViews(scene, map.depth?.cameras ?? [], map.depth?.monitors ?? []);
   const elevators = createElevatorViews(scene, map.elevators ?? []);
-  const lockerAim = createLockerAim(lockers, solids, doors);
+  const useSpots = createUseSpots(scene);
+  const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots);
   let aimReady = false;
 
   for (const room of map.id === OFFICE_MAP.id ? ROOMS : []) {
@@ -183,10 +189,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   }));
 
   const depthMarkers = new Map<string, THREE.Mesh>();
+  // Posts (stations, rescue, pass recovery, exits) are kiosks standing on the floor: their use point is 1 m up, at
+  // the top, and the body reaches down to the floor so they never float. Pins (passes) float on purpose.
   const addMarker = (id: string, position: Vec3, color: number, shape: 'post' | 'pin') => {
-    const geometry = shape === 'post' ? new THREE.BoxGeometry(0.42, 0.62, 0.32) : new THREE.OctahedronGeometry(0.25);
+    const geometry = shape === 'post' ? new THREE.BoxGeometry(0.42, POST_HEIGHT, 0.32) : new THREE.OctahedronGeometry(0.25);
     const point = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2 }));
-    point.position.set(position.x, position.y, position.z);
+    point.position.set(position.x, shape === 'post' ? position.y + POST_TOP - POST_HEIGHT / 2 : position.y, position.z);
     scene.add(point);
     depthMarkers.set(id, point);
     return point;
@@ -338,9 +346,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     renderer.render(scene, camera);
   }
 
-  // The locker part or door under the center of the screen, if that is the first thing the camera sees there.
+  // What is under the center of the screen, if it is the first thing the camera sees there.
   function aim(): AimHit | undefined {
-    if (!aimReady || !(lockers.targets.length || doors.targets.length)) return;
+    if (!aimReady) return;
     return lockerAim.fromCamera(camera);
   }
 
@@ -357,6 +365,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       elevators.show(states, powered),
     elevatorDisplays: () => elevators.displays(),
     highlightDoor: (id?: string) => doors.highlight(id),
+    // The aim boxes for monitors, buttons, stations, posts and exits, from this frame's actions.
+    setUseSpots: (actions: readonly UseAction[]) => useSpots.set(actions),
     dispose() {
       observer.disconnect();
       release(scene);

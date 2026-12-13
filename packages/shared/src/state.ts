@@ -59,7 +59,8 @@ export class LockerSlot extends Schema {
 }
 defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string' });
 
-// One door's shared state. open is where the door is heading; angle is where it is now (0 closed, 90 degrees open).
+// One door's shared state. open is where the door is heading; angle is where it is now: 0 shut, +90 degrees open into
+// the room, -90 degrees open out of it (room doors open away from whoever pushes them).
 export class DoorSlot extends Schema {
   declare open: boolean;
   declare angle: number;

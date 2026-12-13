@@ -6,7 +6,7 @@ import type { MovementSpeeds } from './hunt.js';
 export { DEFAULT_MOVEMENT_SPEEDS };
 export type { MovementSpeeds };
 import type { MapDefinition, Movement, Vec3 } from './contracts.js';
-import { leafPose } from './doors.js';
+import { leafPose, sealsShut } from './doors.js';
 import { carParts, floorAt, inDoorway, initialElevator, insideCar, landingDoors, placeCarPart, stepElevator } from './elevators.js';
 import type { ElevatorSpec, ElevatorState } from './elevators.js';
 
@@ -36,8 +36,9 @@ export type Character = { collider: Collider; pose: BodyPose; confined?: boolean
 export class LobbyPhysics {
   private world = new RAPIER.World({ x: 0, y: 0, z: 0 });
   private controller = this.world.createCharacterController(0.018);
-  // Each door's panels: solid colliders that move as the door turns.
-  private doors = new Map<string, { leaves: NonNullable<MapDefinition['doors']>[number]['leaves']; colliders: Collider[] }>();
+  // Each door's panels: solid colliders that move as the door turns. `colliders` holds the panels and then the seals,
+  // which are only switched on while the door is shut.
+  private doors = new Map<string, { leaves: NonNullable<MapDefinition['doors']>[number]['leaves']; colliders: Collider[]; seals: Collider[] }>();
   // Each elevator's car parts (floor, walls, ceiling, sliding doors) and each floor's landing doors.
   private elevators = new Map<string, { spec: ElevatorSpec; car: Collider[]; landings: Collider[][] }>();
 
@@ -64,9 +65,12 @@ export class LobbyPhysics {
       this.placeElevator(spec.id, initialElevator(spec));
     }
     for (const door of map.doors ?? []) {
-      const colliders = door.leaves.map(leaf => this.world.createCollider(
+      const panels = door.leaves.map(leaf => this.world.createCollider(
         RAPIER.ColliderDesc.cuboid(leaf.width / 2, leaf.height / 2, leaf.thickness / 2).setCollisionGroups(STATIC_GROUP)));
-      this.doors.set(door.id, { leaves: door.leaves, colliders });
+      const seals = (door.seals ?? []).map(({ center, size }) => this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2).setTranslation(center.x, center.y, center.z)
+          .setCollisionGroups(STATIC_GROUP)));
+      this.doors.set(door.id, { leaves: door.leaves, colliders: [...panels, ...seals], seals });
       this.setDoorAngle(door.id, 0);
     }
     this.world.step();
@@ -81,6 +85,8 @@ export class LobbyPhysics {
       door.colliders[index].setTranslation(pose.center);
       door.colliders[index].setRotation({ x: 0, y: Math.sin(pose.yaw / 2), z: 0, w: Math.cos(pose.yaw / 2) });
     });
+    // Seals are solid only while the door is fully shut, and give way as soon as it moves either way.
+    for (const seal of door.seals) seal.setEnabled(sealsShut(angle));
     // Ray casts and movement only see moved colliders after a step. The world has no free bodies, so this only refreshes queries.
     this.world.step();
   }
@@ -139,6 +145,7 @@ export class LobbyPhysics {
     let x = 0;
     let z = 0;
     for (const collider of door?.colliders ?? []) {
+      if (!collider.isEnabled()) continue;
       const contact = character.collider.contactCollider(collider, 0);
       if (!contact || contact.distance >= -0.001) continue;
       // normal1 points from the character toward the panel; move the other way by the overlap depth.

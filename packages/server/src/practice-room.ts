@@ -1,7 +1,9 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
-import { FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
+import {
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, facesTarget, readInput,
+} from '@hop/shared';
 import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
 import type { Character } from '@hop/shared/physics';
@@ -43,25 +45,27 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       chance: this.lockerChance,
       random: this.lockerRandom,
       now: () => this.clock.elapsedTime,
-      canReach: (id, point, range) => this.canReach(id, point, range),
+      canReach: (id, point, range) => this.canUseAt(id, point, range),
       canUse: id => this.canUseObjects(id),
       picked: (id, pickup) => this.clients.getById(id)?.send('pickup', pickup),
     });
     this.lockers.fill();
     this.doors = new DoorSystem(this.state, this.map.doors ?? [], this.physics, {
       canUse: id => this.canUseObjects(id),
-      canReach: (id, point, range, doorId) => this.canReach(id, point, range, doorId),
+      canReach: (id, point, range, doorId) => this.canUseAt(id, point, range, doorId),
       characters: () => Array.from(this.sessions.values(), session => session.character),
+      position: id => this.sessions.get(id)?.character.pose.position,
     });
     this.elevators = new ElevatorSystem(this.state, this.map.elevators ?? [], this.physics, {
       canUse: id => this.canUseObjects(id),
-      canReach: (id, point, range) => this.canReach(id, point, range),
+      canReach: (id, point, range) => this.canUseAt(id, point, range),
       characters: () => Array.from(this.sessions, ([id, session]) => [id, session.character] as [string, Character]),
       powered: () => this.elevatorPower(),
     });
     this.cctv = new CctvSystem(this.state, this.map.depth?.cameras ?? [], this.map.depth?.monitors ?? [], {
       access: id => this.cctvAccess(id),
       atMonitor: (id, monitor) => this.canReach(id, monitor.position, INTERACT_DISTANCE),
+      facing: (id, monitor) => this.faces(id, monitor.position),
       send: (id, status) => this.clients.getById(id)?.send('cctv', status),
     });
     this.onMessage<unknown>('input', (client, payload) => {
@@ -153,6 +157,19 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target, ignoreDoor);
   }
 
+  // Whether the player is turned toward a point. The client only offers what is under the center dot; the server
+  // cannot see the dot, so it checks the player at least faces what they ask to use.
+  protected faces(id: string, target: Vec3) {
+    const player = this.state.players.get(id);
+    const feet = this.sessions.get(id)?.character.pose.position;
+    return !!player && !!feet && facesTarget({ x: feet.x, y: feet.y + 1, z: feet.z }, player.yaw, target);
+  }
+
+  // Reach for using an object: close enough, in sight, and facing it. Captures and powers use canReach alone.
+  protected canUseAt(id: string, target: Vec3, range: number, ignoreDoor?: string) {
+    return this.canReach(id, target, range, ignoreDoor) && this.faces(id, target);
+  }
+
   protected playingPuzzle(id: string) { return this.puzzles.get(id)?.status === 'playing'; }
 
   protected cancelPuzzle(id: string, status: 'cancelled' | 'expired' = 'cancelled') {
@@ -163,7 +180,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   }
 
   protected canUseStation(id: string, station: Station, reward?: Power): boolean {
-    return reward === undefined && this.canReach(id, station.position, INTERACT_DISTANCE);
+    return reward === undefined && this.canUseAt(id, station.position, INTERACT_DISTANCE);
   }
 
   protected awardPuzzle(_id: string, _puzzle: Puzzle) {}
@@ -230,7 +247,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   private interact(sessionId: string, payload: unknown) {
     if (!payload || typeof payload !== 'object' || !('id' in payload)) return;
     const point = this.map.interactions.find(item => item.id === payload.id);
-    if (!point || !this.canReach(sessionId, point.position, INTERACT_DISTANCE)) return;
+    if (!point || !this.canUseAt(sessionId, point.position, INTERACT_DISTANCE)) return;
     const now = this.clock.elapsedTime;
     if (now - (this.lastInteraction.get(point.id) ?? -Infinity) < 250) return;
     const state = this.state.interactions.get(point.id)!;

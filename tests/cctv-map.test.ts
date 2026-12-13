@@ -54,9 +54,10 @@ it('makes the jail 9.5 x 8 m, keeps its doors on the same lines and fits the mon
   expect(physics.hasLineOfSight(stand, monitor.position)).toBe(true);
   const spawn = OFFICE_HUNT_MAP.jailSpawn;
   expect(physics.hasLineOfSight({ ...spawn, y: spawn.y + 1 }, monitor.position)).toBe(true);
-  // The rescue post and release point stay just outside the south door.
+  // The rescue post and release point stay just outside the south door. The post stands beside the doorway rather
+  // than in front of it, clear of the door's outward swing (checked in doors-map.test.ts).
   expect(OFFICE_HUNT_MAP.rescue.z).toBeGreaterThan(5.2);
-  expect(distance(OFFICE_HUNT_MAP.rescue, doors[1].center)).toBeLessThan(1);
+  expect(distance(OFFICE_HUNT_MAP.rescue, doors[1].center)).toBeLessThan(1.6);
   expect(inside(OFFICE_HUNT_MAP.rescue, 0.3)).toBeUndefined();
   physics.dispose();
 });

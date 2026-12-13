@@ -8,6 +8,7 @@ import type { CameraAnchor, CctvMonitor, CctvRequest, CctvStatus, MapDefinition,
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 import { createServer } from '../packages/server/src/server.js';
+import { face, faceAway, nextSeq } from './facing.js';
 
 // Practice map: a monitor at the origin facing +z, three spawns in reach of it and three far away.
 const MONITOR: CctvMonitor = { id: 'desk-monitor', label: 'Monitor', position: { x: 0, y: 1.15, z: 0 }, facing: { x: 0, z: 1 } };
@@ -140,6 +141,13 @@ it('gives jailed hiders and seekers CCTV in a match, ends it on capture, and cut
   await walkTo(seeker, { x: 5, y: 0, z: 1 });
   // The seeker stays outside the open cell front, within reach of the monitor.
   await walkTo(seeker, { x: 5.4, y: 0, z: 1.8 });
+  // In reach but turned away, the monitor will not open: the player has to be looking at it.
+  const monitor = HUNT_FIXTURE.depth!.monitors![0].position;
+  await faceAway(hider, monitor);
+  H.send(open);
+  await poll(() => H.last()).toEqual({ open: false, reason: 'denied' });
+  await face(hider, monitor);
+  await face(seeker, monitor);
   H.send(open);
   await poll(() => H.last()).toMatchObject({ open: true, cameraId: ids[0] });
   S.send(open);
@@ -175,8 +183,7 @@ it('gives jailed hiders and seekers CCTV in a match, ends it on capture, and cut
 }, 30000);
 
 async function walkTo(room: Seat, goal: Vec3) {
-  let seq = feet(room).ack;
-  const input = (value: Partial<Movement>) => room.send('input', { ...IDLE, ...value, seq: ++seq });
+  const input = (value: Partial<Movement>) => room.send('input', { ...IDLE, ...value, seq: nextSeq(room) });
   for (let i = 0; i < 150; i++) {
     const from = feet(room);
     const dx = goal.x - from.x;

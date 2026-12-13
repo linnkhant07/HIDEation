@@ -11,8 +11,6 @@ import { DepthUi } from './depth-ui';
 import { LockerHud } from './inventory-ui';
 import { CctvUi } from './cctv-ui';
 import type { CctvOverlay } from './cctv-ui';
-import { ElevatorUi } from './elevator-ui';
-import type { ElevatorOverlay } from './elevator-ui';
 import { CAMERA_MODES, cameraMode } from './camera';
 import type { SceneOverlay } from './depth-ui';
 import './style.css';
@@ -37,20 +35,18 @@ function App() {
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get);
   const overlay = useRef<SceneOverlay>({});
   const cctv = useRef<CctvOverlay>({});
-  const lifts = useRef<ElevatorOverlay>({});
   const map = roomMap(room?.name);
 
   useEffect(() => {
     try {
-      // The match HUD, the CCTV screen and the elevator panel each add to what the game loop sees: pauses, prompts
-      // and the CCTV camera.
+      // The match HUD and the CCTV screen each add to what the game loop sees: pauses, objects to use and the CCTV
+      // camera.
       return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => {
         const match = overlay.current;
         const screen = cctv.current;
-        const lift = lifts.current;
         return {
-          ...match, paused: match.paused || screen.paused || lift.paused, cctv: screen.cameraId, cctvTurn: screen.turn,
-          actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? []), ...(lift.actions?.() ?? [])],
+          ...match, paused: match.paused || screen.paused, cctv: screen.cameraId, cctvTurn: screen.turn,
+          actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
         };
       });
     } catch {
@@ -176,7 +172,6 @@ function App() {
           </header>
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
           <CctvUi key={`cctv-${room.roomId}`} room={room} map={map} readout={readout} overlay={cctv} />
-          <ElevatorUi key={`lifts-${room.roomId}`} room={room} map={map} readout={readout} overlay={lifts} />
           <LockerHud key={`lockers-${room.roomId}`} room={room} readout={readout}
             open={showInventory} setOpen={setShowInventory} />
           {showRoster && <ul className="roster" aria-label="Room players">
@@ -203,13 +198,14 @@ function App() {
           {showControls && <aside className="controls" aria-label="Controls">
             <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
             <p>Click the 3D view once to look with the mouse, or use arrow keys</p>
-            <p><kbd>E</kbd> / <kbd>Left click</kbd> Use the prompt (doors, lockers, CCTV, elevators, rescue…) <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
+            <p>Point the center dot at something, then <kbd>E</kbd> / <kbd>Left click</kbd> to use it (doors, lockers, CCTV, elevator buttons, rescue…) <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
             <p><kbd>V</kbd> Switch first and third person</p>
             <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
           </aside>}
           {showDetails && <aside className="diagnostics" aria-label="Developer diagnostics">
             <dl>
               <dt>Server position</dt><dd data-testid="server-position">{readout?.self ? positionText(readout.self.position) : 'Waiting…'}</dd>
+              <dt>View</dt><dd data-testid="view-angles">{readout?.view ? `${readout.view.yaw.toFixed(4)}, ${readout.view.pitch.toFixed(4)}` : '—'}</dd>
               <dt>Input ACK</dt><dd>{readout?.ack ?? 0}</dd>
               <dt>Network RTT</dt><dd>{readout?.ping === undefined ? '—' : `${readout.ping} ms`}</dd>
               <dt>Client FPS</dt><dd>{readout?.fps ?? '—'}</dd>

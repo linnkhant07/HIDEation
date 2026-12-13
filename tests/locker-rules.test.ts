@@ -114,12 +114,13 @@ describe('locker rules', () => {
     expect(lockerAction(true, true, 'door')).toBe('close');
     expect(lockerAction(true, false, 'opening')).toBe('close');
     // The agreed wording, letter for letter.
-    expect(lockerPrompt(locker, false, undefined, 'door').title).toBe('Locker 01 - Press E / Left Click to Open');
-    expect(lockerPrompt(locker, true, 'Small Package', 'item').title).toBe('Small Package - Press E / Left Click to Pick Up');
-    expect(lockerPrompt(locker, true, 'Small Package', 'door').title).toBe('Locker 01 - Press E / Left Click to Close');
-    expect(lockerPrompt(locker, true, undefined, 'opening')).toEqual({ action: 'close', title: 'Locker 01 - Press E / Left Click to Close', hint: 'Empty' });
-    expect(doorPrompt(false)).toBe('Press E / Left Click to Open Door');
-    expect(doorPrompt(true)).toBe('Press E / Left Click to Close Door');
+    // Labels name the action only; the locker's name and what is inside go in the smaller line under it.
+    expect(lockerPrompt(locker, false, undefined, 'door')).toEqual({ action: 'open', title: 'Open Locker', hint: 'Locker 01' });
+    expect(lockerPrompt(locker, true, 'Small Package', 'item')).toEqual({ action: 'pickup', title: 'Pick Up', hint: 'Small Package' });
+    expect(lockerPrompt(locker, true, 'Small Package', 'door')).toEqual({ action: 'close', title: 'Close Locker', hint: 'Locker 01' });
+    expect(lockerPrompt(locker, true, undefined, 'opening')).toEqual({ action: 'close', title: 'Close Locker', hint: 'Locker 01 · Empty' });
+    expect(doorPrompt(false)).toBe('Open Door');
+    expect(doorPrompt(true)).toBe('Close Door');
   });
 
   it('weights item types and always picks one', () => {

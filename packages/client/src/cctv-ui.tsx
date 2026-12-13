@@ -4,11 +4,11 @@ import { CCTV_PROMPT, NO_TURN, cameraNumber, stepCamera } from '@hop/shared';
 import type { CctvCloseReason, CctvRequest, CctvStatus, MapDefinition, TurnInput } from '@hop/shared';
 import type { PracticeConnection } from './network';
 import type { Readout } from './play';
-import type { NearbyAction } from './interaction';
+import type { UseAction } from './interaction';
 
 // What the CCTV screen adds to the game loop: the camera to draw from, the turn keys held, a pause while open,
 // and the monitor prompt.
-export type CctvOverlay = { paused?: boolean; cameraId?: string; turn?: TurnInput; actions?: () => readonly NearbyAction[] };
+export type CctvOverlay = { paused?: boolean; cameraId?: string; turn?: TurnInput; actions?: () => readonly UseAction[] };
 
 // The keys that turn the watched camera. Walking is frozen while watching, so these never move the player.
 const TURN_KEYS: Record<string, [x: number, y: number]> = { KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, 1], KeyS: [0, -1] };
@@ -129,6 +129,8 @@ export function CctvUi({ room, map, readout, overlay }: {
     turn: session ? turn.current : undefined,
     actions: () => session || !allowed || !cameras.length ? [] : monitors.map(monitor => ({
       key: `cctv:${monitor.id}`, position: monitor.position, action: 'cctv', title: CCTV_PROMPT,
+      // The screen: 0.95 m wide and 0.62 m high, thin along the way it faces.
+      aim: { size: Math.abs(monitor.facing.x) > Math.abs(monitor.facing.z) ? { x: 0.2, y: 0.62, z: 0.95 } : { x: 0.95, y: 0.62, z: 0.2 } },
       run: () => {
         if (document.pointerLockElement) document.exitPointerLock();
         send({ kind: 'open', monitorId: monitor.id });

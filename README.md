@@ -38,6 +38,6 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 
 [CCTV](docs/CCTV.md): walk up to the monitor in the first-floor jail and press E or left click to watch four live security cameras and turn them with W A S D. Jailed hiders can walk inside the jail but cannot leave it.
 
-[Elevators](docs/ELEVATORS.md): two elevators in the north-east corner of Office Tower serve all three floors. Call one from any landing, step in, and choose a floor on the panel. A blackout stops them where they are.
+[Elevators](docs/ELEVATORS.md): two elevators in the north-east corner of Office Tower serve all three floors. Look at a call button on any landing and press E, step in, and press a floor button beside the doors. A blackout stops them where they are.
 
 [First- and third-person camera](docs/CAMERA.md): switch with V or the 1P / 3P button. Set the starting view in `packages/client/src/camera.ts`.

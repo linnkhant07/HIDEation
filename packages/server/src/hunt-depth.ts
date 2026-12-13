@@ -20,7 +20,9 @@ export class HuntDepth {
 
   constructor(private state: HuntState, private map: HuntMap, private send: Send,
     private canReach: (id: string, target: Vec3, range: number) => boolean,
-    private cancelPuzzle: (id: string) => void) {}
+    private cancelPuzzle: (id: string) => void,
+    // Reach for using a station: as canReach, and the player must face it.
+    private canUseAt: (id: string, target: Vec3, range: number) => boolean = canReach) {}
 
   get round(): HuntRoundState { return this.state.round; }
 
@@ -73,7 +75,7 @@ export class HuntDepth {
     return this.round.phase === 'hunting' && !!profile && player?.status === 'active' &&
       player.stunnedUntilTick <= this.round.tick && reward !== undefined &&
       TEAM_POWERS[player.team].includes(reward) && !profile.usedStations.has(station.id) &&
-      this.count(id, reward) < this.limit(reward) && this.canReach(id, station.position, INTERACT_DISTANCE);
+      this.count(id, reward) < this.limit(reward) && this.canUseAt(id, station.position, INTERACT_DISTANCE);
   }
 
   grant(id: string, stationId: string, reward: Power) {

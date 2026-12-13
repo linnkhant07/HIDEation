@@ -16,21 +16,23 @@ function rig() {
   const state = new PracticeState();
   const access = new Map<string, CctvAccess>();
   const near = new Set(['a', 'b', 'c', 'd']);
+  const facing = new Set(['a', 'b', 'c', 'd']);
   const inbox = new Map<string, CctvStatus[]>();
   const cctv = new CctvSystem(state, CAMERAS, [MONITOR], {
     access: id => access.get(id) ?? 'ok',
     atMonitor: id => near.has(id),
+    facing: id => facing.has(id),
     send: (id, status) => inbox.set(id, [...(inbox.get(id) ?? []), status]),
   });
   const lights = () => CAMERAS.map(camera => state.cctv.get(camera.id)!.watchers);
   const last = (id: string) => inbox.get(id)?.at(-1);
   const open = (id: string) => cctv.request(id, { kind: 'open', monitorId: MONITOR.id });
   const select = (id: string, n: number) => cctv.request(id, { kind: 'select', cameraId: `cam-${n}` });
-  return { state, cctv, access, near, lights, last, open, select };
+  return { state, cctv, access, near, facing, lights, last, open, select };
 }
 
 it('uses the agreed prompt, numbers cameras and wraps switching at both ends', () => {
-  expect(CCTV_PROMPT).toBe('Press E / Left Click to Access CCTV');
+  expect(CCTV_PROMPT).toBe('Access CCTV');
   expect(cameraNumber(0)).toBe('Camera 01');
   expect(stepCamera(CAMERAS, 'cam-1', 1)?.id).toBe('cam-2');
   expect(stepCamera(CAMERAS, 'cam-4', 1)?.id).toBe('cam-1');
@@ -110,12 +112,17 @@ it('clears a session whenever the player loses access, is moved, walks off or a 
   expect(t.cctv.watching('a')).toBe(false);
 });
 
-it('opens only at the monitor and with access, never twice, and ignores switching while closed', () => {
+it('opens only at the monitor, facing it, and with access, never twice, and ignores switching while closed', () => {
   const t = rig();
   t.near.delete('a');
   expect(t.open('a')).toBe(false);
   expect(t.last('a')).toEqual({ open: false, reason: 'denied' });
   t.near.add('a');
+  // At the monitor but turned away from it: refused too.
+  t.facing.delete('a');
+  expect(t.open('a')).toBe(false);
+  expect(t.last('a')).toEqual({ open: false, reason: 'denied' });
+  t.facing.add('a');
   t.access.set('a', 'blackout');
   expect(t.open('a')).toBe(false);
   expect(t.last('a')).toEqual({ open: false, reason: 'blackout' });

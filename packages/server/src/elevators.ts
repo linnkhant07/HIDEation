@@ -1,4 +1,6 @@
-import { INTERACT_DISTANCE, callButtonAt, initialElevator, insideCar, pressElevator, readElevatorRequest } from '@hop/shared';
+import {
+  INTERACT_DISTANCE, callButtonAt, carButtons, initialElevator, insideCar, pressElevator, readElevatorRequest,
+} from '@hop/shared';
 import type { ElevatorSpec, ElevatorState, Vec3 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import { ElevatorSlot } from '@hop/shared/state';
@@ -7,7 +9,7 @@ import type { PracticeState } from '@hop/shared/state';
 export type ElevatorHooks = {
   // Whether the player may use buttons right now (free to act, not watching CCTV, not in a puzzle).
   canUse: (playerId: string) => boolean;
-  // Reach check (distance and line of sight) to a call button.
+  // Reach check (distance, line of sight and facing) to a button.
   canReach: (playerId: string, point: Vec3, range: number) => boolean;
   // Every player's body: where they stand, and the bodies the cars carry.
   characters: () => Iterable<[string, Character]>;
@@ -35,7 +37,8 @@ export class ElevatorSystem {
     this.publish();
   }
 
-  // A button press. Landing call buttons need reach; buttons inside a car need the player to be in that car.
+  // A button press. Every button needs reach (close, in sight and faced); buttons inside a car also need the player to
+  // be in that car.
   request(playerId: string, payload: unknown): boolean {
     const request = readElevatorRequest(payload);
     const spec = request && this.specs.get(request.elevatorId);
@@ -44,7 +47,12 @@ export class ElevatorSystem {
     if (request.kind === 'call') {
       if (request.floor >= spec.floors.length ||
           !this.hooks.canReach(playerId, callButtonAt(spec, request.floor), INTERACT_DISTANCE)) return false;
-    } else if (!this.riding(playerId, spec, car)) return false;
+    } else {
+      const button = carButtons(spec, car.y).find(entry => entry.request.kind === request.kind &&
+        (request.kind !== 'select' || (entry.request.kind === 'select' && entry.request.floor === request.floor)));
+      if (!button || !this.riding(playerId, spec, car) ||
+          !this.hooks.canReach(playerId, button.position, INTERACT_DISTANCE)) return false;
+    }
     const done = pressElevator(spec, car, request, this.hooks.powered());
     if (done) this.publish();
     return done;

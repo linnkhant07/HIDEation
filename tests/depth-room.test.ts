@@ -3,10 +3,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { expect, it } from 'vitest';
-import { HUNT_PROTOCOL, HUNT_ROOM, IDLE } from '@hop/shared';
+import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE } from '@hop/shared';
 import type { CaptureEvent, DepthNotice, DepthProfile, PuzzleView } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { createServer } from '../packages/server/src/server.js';
+import { face } from './facing.js';
 
 it('validates a five-player match, privately awards a puzzle once, and triggers a blackout', async () => {
   const { server, transport } = await createServer({
@@ -52,6 +53,8 @@ it('validates a five-player match, privately awards a puzzle once, and triggers 
     host.send('depth', { kind: 'blackout' });
     await expect.poll(() => host.state.round.blackoutUntilTick).toBeGreaterThan(0);
 
+    // Stations are used by looking at them: the host turns to the word desk first.
+    await face(host, HUNT_FIXTURE.depth!.stations.find(station => station.id === 'word-desk')!.position);
     host.send('puzzle', { kind: 'start', stationId: 'mine-desk', power: 'proximity' });
     host.send('puzzle', { kind: 'start', stationId: 'word-desk', power: 'snapshot' });
     await expect.poll(() => awards.filter(value => /unavailable/.test(value.text)).length).toBe(2);

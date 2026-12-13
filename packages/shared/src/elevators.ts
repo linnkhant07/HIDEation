@@ -1,5 +1,4 @@
 import type { Box, Vec3 } from './contracts.js';
-import { useText } from './doors.js';
 
 // ---------- Settings ----------
 
@@ -40,6 +39,10 @@ export type ElevatorSpec = Readonly<{
   floors: readonly ElevatorFloor[];
   timing?: Partial<ElevatorTiming>;
 }>;
+
+// How long a call button lights when pressed while the doors on its floor are already fully open, so the press still
+// shows it was taken. Otherwise a call button stays lit until the doors on its floor are fully open.
+export const CALL_FLASH = 0.4;
 
 export const elevatorTiming = (spec: ElevatorSpec): ElevatorTiming => ({ ...ELEVATOR_TIMING, ...spec.timing });
 
@@ -123,6 +126,9 @@ export function pressElevator(spec: ElevatorSpec, state: ElevatorState, request:
   if (request.floor === here && state.phase !== 'moving') {
     if (state.phase === 'open') state.timer = Math.max(state.timer, timing.dwellSeconds);
     else if (state.phase !== 'opening') state.phase = 'opening';
+    // The call button lights to show the press was taken: until the doors are fully open, or for CALL_FLASH if they
+    // already are.
+    if (request.kind === 'call') state.hallCalls |= bit(here);
     return true;
   }
   if (request.kind === 'call') state.hallCalls |= bit(request.floor);
@@ -171,10 +177,17 @@ export function stepElevator(spec: ElevatorSpec, state: ElevatorState, dt: numbe
   switch (state.phase) {
     case 'opening':
       state.door = Math.min(1, state.door + doorStep);
-      if (state.door === 1) Object.assign(state, { phase: 'open', timer: timing.dwellSeconds });
+      if (state.door === 1) {
+        Object.assign(state, { phase: 'open', timer: timing.dwellSeconds });
+        // A call button stays lit until the doors on its floor are fully open, then goes out.
+        if (here >= 0) state.hallCalls &= ~bit(here);
+      }
       break;
     case 'open':
       state.timer = Math.max(0, state.timer - dt);
+      // A call pressed while the doors here are already fully open lights for a moment (CALL_FLASH), then goes out,
+      // long before they close.
+      if (here >= 0 && state.timer <= timing.dwellSeconds - CALL_FLASH) state.hallCalls &= ~bit(here);
       if (state.timer === 0 && !blocked) state.phase = 'closing';
       break;
     case 'closing':
@@ -186,9 +199,8 @@ export function stepElevator(spec: ElevatorSpec, state: ElevatorState, dt: numbe
       state.timer = Math.max(0, state.timer - dt);
       const calls = state.carCalls | state.hallCalls;
       if (here >= 0 && has(calls, here)) {
-        // Someone is waiting right here: open up instead of leaving.
+        // Someone is waiting right here: open up instead of leaving. The call button stays lit until the doors are open.
         state.carCalls &= ~bit(here);
-        state.hallCalls &= ~bit(here);
         state.phase = 'opening';
         break;
       }
@@ -216,12 +228,12 @@ export function stepElevator(spec: ElevatorSpec, state: ElevatorState, dt: numbe
         Math.sqrt(2 * timing.acceleration * left));
       const travel = Math.max(pace * dt, Math.min(left, 0.004));
       if (travel >= left) {
-        // Arrived: level with the floor, stopped, doors opening, and the calls for this floor answered.
+        // Arrived: level with the floor, stopped, doors opening, and the calls for this floor answered. The call button
+        // on this floor stays lit until the doors are fully open (see 'opening').
         const arrived = state.target;
         Object.assign(state, { y: goal, speed: 0, phase: 'opening', target: -1 });
         state.carCalls &= ~bit(arrived);
-        state.hallCalls &= ~bit(arrived);
-        if (!(state.carCalls | state.hallCalls)) state.direction = 0;
+        if (!(state.carCalls | (state.hallCalls & ~bit(arrived)))) state.direction = 0;
         break;
       }
       state.y += way * travel;
@@ -240,7 +252,9 @@ export function carParts(spec: ElevatorSpec, door: number): Box[] {
   const t = CAR_WALL;
   const side = (w - CAR_DOOR_WIDTH) / 2;
   const front = d / 2 - t / 2;
-  const panelZ = d / 2 - t - 0.03;
+  // The doors run just outside the front wall, in the gap before the landing, so when open they slide behind the
+  // front wall instead of across its inside (where the buttons are).
+  const panelZ = d / 2 + 0.03;
   const panel = CAR_DOOR_WIDTH / 2 + 0.02;
   const slide = door * (CAR_DOOR_WIDTH / 2);
   const part = (id: string, x: number, y: number, z: number, sx: number, sy: number, sz: number): Box =>
@@ -353,13 +367,54 @@ export function callButtonAt(spec: ElevatorSpec, floor: number): Vec3 {
   };
 }
 
-// Where the floor panel inside the car sits: on the front wall beside the doorway, facing the back.
-export function carPanelAt(spec: ElevatorSpec, carY: number): Vec3 {
-  return {
-    x: spec.x + (CAR_DOOR_WIDTH / 2 + (spec.width - CAR_DOOR_WIDTH) / 4),
-    y: carY + 1.2,
-    z: spec.z + spec.facing * (spec.depth / 2 - CAR_WALL - 0.02),
-  };
+// The buttons inside a car: one per floor, plus Open Doors and Close Doors. They sit on the inside of the front
+// wall beside the doorway, facing the back of the car, and are pressed by looking at one and using it.
+export type CarButton = Readonly<{
+  id: string;
+  request: { kind: 'select'; floor: number } | { kind: 'open' } | { kind: 'close' };
+  position: Vec3;
+}>;
+// How big each button's aim area is (a square, in metres).
+export const CAR_BUTTON_SIZE = 0.1;
+const BUTTONS_PER_COLUMN = 8;
+
+export function carButtons(spec: ElevatorSpec, carY: number): CarButton[] {
+  const x = spec.x + CAR_DOOR_WIDTH / 2 + (spec.width - CAR_DOOR_WIDTH) / 4;
+  const z = spec.z + spec.facing * (spec.depth / 2 - CAR_WALL - 0.015);
+  const columns = Math.ceil(spec.floors.length / BUTTONS_PER_COLUMN);
+  const floors = spec.floors.map((_, floor): CarButton => {
+    const column = Math.floor(floor / BUTTONS_PER_COLUMN);
+    return {
+      id: `${spec.id}:floor-${floor}`, request: { kind: 'select', floor },
+      position: { x: x + (column - (columns - 1) / 2) * 0.13, y: carY + 1.02 + (floor % BUTTONS_PER_COLUMN) * 0.14, z },
+    };
+  });
+  return [
+    ...floors,
+    { id: `${spec.id}:open`, request: { kind: 'open' }, position: { x: x - 0.075, y: carY + 0.84, z } },
+    { id: `${spec.id}:close`, request: { kind: 'close' }, position: { x: x + 0.075, y: carY + 0.84, z } },
+  ];
+}
+
+// What a prompt says for an elevator button, and whether pressing it does anything. Nothing at all without power.
+export type ElevatorLabel = Readonly<{ title: string; usable: boolean }>;
+
+export function callButtonLabel(state: ElevatorState, floor: number, powered: boolean): ElevatorLabel | undefined {
+  if (!powered) return;
+  return state.hallCalls & bit(floor) ? { title: 'Elevator Called', usable: false } : { title: 'Call Elevator', usable: true };
+}
+
+export function carButtonLabel(spec: ElevatorSpec, state: ElevatorState, button: CarButton, powered: boolean): ElevatorLabel | undefined {
+  if (!powered) return;
+  const { request } = button;
+  if (request.kind === 'open') {
+    return state.phase === 'moving' || floorAt(spec, state) < 0 ? undefined : { title: 'Open Doors', usable: true };
+  }
+  if (request.kind === 'close') return state.phase === 'open' ? { title: 'Close Doors', usable: true } : undefined;
+  const label = spec.floors[request.floor].label;
+  return state.carCalls & bit(request.floor)
+    ? { title: `Floor ${label} Selected`, usable: false }
+    : { title: `Select Floor ${label}`, usable: true };
 }
 
 // What a floor display shows: the floor and the way the car is heading, or OUT OF SERVICE without power.
@@ -369,7 +424,3 @@ export function elevatorDisplay(spec: ElevatorSpec, state: ElevatorState, powere
   const arrow = state.phase === 'moving' ? (state.direction > 0 ? ' ▲' : ' ▼') : '';
   return `${label}${arrow}`;
 }
-
-// Prompts for the landing call button and the panel inside the car.
-export const callPrompt = (spec: ElevatorSpec) => `${spec.label} - ${useText('Call')}`;
-export const PANEL_PROMPT = useText('Use Elevator Panel');
