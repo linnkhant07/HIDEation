@@ -45,11 +45,37 @@ export class Interaction extends Schema {
 }
 defineTypes(Interaction, { active: 'boolean', uses: 'uint32', by: 'string' });
 
+// One locker's shared state. item is an item type ID, or '' when the locker is empty.
+export class LockerSlot extends Schema {
+  declare open: boolean;
+  declare item: string;
+  declare by: string;
+
+  constructor() {
+    super();
+    Object.assign(this, { open: false, item: '', by: '' });
+  }
+}
+defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string' });
+
+// A player's collected items: item type ID -> quantity.
+export class Bag extends Schema {
+  declare items: MapSchema<number>;
+
+  constructor() {
+    super();
+    this.items = new MapSchema<number>();
+  }
+}
+defineTypes(Bag, { items: { map: 'uint16' } });
+
 export class PracticeState extends Schema {
   declare phase: 'practice' | 'hunt';
   declare mapId: string;
   declare players: MapSchema<Player>;
   declare interactions: MapSchema<Interaction>;
+  declare lockers: MapSchema<LockerSlot>;
+  declare bags: MapSchema<Bag>;
 
   constructor() {
     super();
@@ -57,8 +83,11 @@ export class PracticeState extends Schema {
     this.mapId = '';
     this.players = new MapSchema<Player>();
     this.interactions = new MapSchema<Interaction>();
+    this.lockers = new MapSchema<LockerSlot>();
+    this.bags = new MapSchema<Bag>();
   }
 }
 defineTypes(PracticeState, {
   phase: 'string', mapId: 'string', players: { map: Player }, interactions: { map: Interaction },
+  lockers: { map: LockerSlot }, bags: { map: Bag },
 });

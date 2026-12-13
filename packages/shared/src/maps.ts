@@ -9,7 +9,8 @@ export function validateMap(map: MapDefinition): string[] {
   const finite = (v: Vec3) => [v.x, v.y, v.z].every(Number.isFinite);
   const stations = map.depth?.stations ?? [];
   const cameras = map.depth?.cameras ?? [];
-  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras].map(({ id }) => id);
+  const lockers = map.lockers ?? [];
+  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...lockers].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -35,6 +36,10 @@ export function validateMap(map: MapDefinition): string[] {
   }
   if (cameras.some(camera => !finite(camera.position) || !finite(camera.lookAt) || !camera.label)) {
     errors.push('CCTV cameras need finite endpoints and a label.');
+  }
+  if (lockers.some(locker => !locker.label || ![locker.front, locker.rest, locker.door.center].every(finite) ||
+      [locker.opening.width, locker.opening.height, locker.opening.depth].some(size => !(size > 0)))) {
+    errors.push('Lockers need a label, finite anchors and a positive opening.');
   }
   return errors;
 }

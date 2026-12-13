@@ -1,4 +1,5 @@
 import type { MapDepth } from './depth.js';
+import type { LockerSpec } from './lockers.js';
 
 export const ROOM_TYPE = 'practice';
 export const MAX_PLAYERS = 6;
@@ -17,6 +18,7 @@ export type MapDefinition = Readonly<{
   spawns: readonly Vec3[];
   interactions: readonly InteractionPoint[];
   depth?: MapDepth;
+  lockers?: readonly LockerSpec[];
 }>;
 
 export type MovementMode = 'idle' | 'walk' | 'run' | 'sneak';

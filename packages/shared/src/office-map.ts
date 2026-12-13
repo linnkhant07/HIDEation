@@ -1,5 +1,7 @@
 import type { HuntMap } from './hunt.js';
 import type { Box, MapDefinition, Vec3 } from './contracts.js';
+import { lockerCabinet, lockerGrid } from './lockers.js';
+import type { LockerSpec } from './lockers.js';
 
 const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
@@ -84,15 +86,27 @@ export const ROOMS: RoomInfo[] = [
   ...DESK_SPECS.map(s => roomInfo(s.number, s.cx, s.cz, DESK_D, s.signSouth)),
 ];
 
+// Each office has one tall locker against its back wall, facing the door.
+function officeLocker({ number, cx, w, locker }: OfficeSpec) {
+  const y0 = FLOOR_Y[Math.floor(number / 100)];
+  return lockerCabinet({
+    id: `r${number}-locker`, label: `Room ${number} Locker`, tag: String(number),
+    x: cx - (w / 2 - 1), bottom: y0, frontZ: OFFICE_CZ - 2.8, facing: 1,
+    width: 0.8, height: 2, depth: 0.8, frame: locker, doorColor: locker, shelf: 1.2,
+  });
+}
+const OFFICE_LOCKERS = OFFICE_SPECS.map(officeLocker);
+
 // A small office room: walls, south door, desk, locker, cabinet.
-function officeRoom({ number, cx, w, locker }: OfficeSpec): Box[] {
+function officeRoom(spec: OfficeSpec): Box[] {
+  const { number, cx, w } = spec;
   const id = `r${number}`;
   const y0 = FLOOR_Y[Math.floor(number / 100)];
   const inset = w / 2 - 1;
   return [
     ...room(id, cx, OFFICE_CZ, w, OFFICE_D, y0, '#b9a98a', { s: DOOR }),
     box(`${id}-desk`, cx, y0 + 0.4, OFFICE_CZ - 1.5, 2, 0.8, 1, '#8b5a2b'),
-    box(`${id}-locker`, cx - inset, y0 + 1, OFFICE_CZ - 3.2, 0.8, 2, 0.8, locker),
+    ...OFFICE_LOCKERS[OFFICE_SPECS.indexOf(spec)].solids,
     box(`${id}-cabinet`, cx + inset, y0 + 0.9, OFFICE_CZ - 3.3, 1, 1.8, 0.6, '#6d7b8a'),
   ];
 }
@@ -191,34 +205,16 @@ function railsFloorThree(): Box[] {
 // ---------- Lockers ----------
 
 const LOCKER_PALETTE = ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#e67e22', '#8e44ad', '#16a085', '#d35400'];
-const LOCKER_COLS = 18;
-const LOCKER_TIERS = 5;
-const DOOR_W = 0.8;
-const DOOR_H = 0.4;
 
-export type LockerInfo = { id: string; number: number; color: string; position: Vec3 };
-
-// Every locker in the locker room: number, color and position (1 = top-left, numbers go top to bottom, then left to right).
-export const LOCKERS: LockerInfo[] = Array.from({ length: LOCKER_COLS * LOCKER_TIERS }, (_, n) => {
-  const col = Math.floor(n / LOCKER_TIERS);
-  const tier = n % LOCKER_TIERS;
-  return {
-    id: `locker-${n + 1}`,
-    number: n + 1,
-    color: LOCKER_PALETTE[(col * 2 + tier * 3) % LOCKER_PALETTE.length],
-    position: position(
-      (LOCKER_COLS * DOOR_W) / 2 - DOOR_W / 2 - col * DOOR_W,
-      4 + DOOR_H / 2 + (LOCKER_TIERS - 1 - tier) * DOOR_H,
-      12.475),
-  };
+// The locker room wall: 18 columns x 5 rows of small lockers (1 = top-left, numbers go top to bottom, then left to right).
+const LOCKER_WALL = lockerGrid({
+  id: 'locker', x: 0, bottom: 4, frontZ: 12.5, facing: -1,
+  cols: 18, rows: 5, cellWidth: 0.8, cellHeight: 0.4, depth: 0.8, frame: '#d8d0bd',
+  doorColor: (col, row) => LOCKER_PALETTE[(col * 2 + row * 3) % LOCKER_PALETTE.length],
 });
 
-// One beige cabinet body with a small colored door for each locker.
-const lockerWall = (): Box[] => [
-  box('locker-body', 0, 5, 12.9, LOCKER_COLS * DOOR_W, 2, 0.8, '#d8d0bd'),
-  ...LOCKERS.map(l =>
-    box(l.id, l.position.x, l.position.y, l.position.z, DOOR_W - 0.06, DOOR_H - 0.06, 0.05, l.color)),
-];
+// Every interactive locker in the tower.
+export const LOCKERS: readonly LockerSpec[] = [...LOCKER_WALL.lockers, ...OFFICE_LOCKERS.map(entry => entry.locker)];
 
 // ---------- The map ----------
 
@@ -264,7 +260,7 @@ export const OFFICE_MAP: MapDefinition = {
     // Floor 2: open-plan desks and the colored locker room
     ...deskGrid('f2-desk', 4, [-6, -2, 2, 6], [-1.5, 2]),
     ...room('locker-room', 0, 10, 16, 7, 4, '#9aa5b1', { n: DOOR, e: DOOR }),
-    ...lockerWall(),
+    ...LOCKER_WALL.solids,
 
     // Floor 3: four big rooms (301-304), 20 desks each
     ...DESK_SPECS.flatMap(deskRoom),
@@ -283,6 +279,7 @@ export const OFFICE_MAP: MapDefinition = {
       { id: 'office-desks', label: 'Desks', position: position(14, 3.4, 4), lookAt: position(7, 0, 0) },
     ],
   },
+  lockers: LOCKERS,
   interactions: [
     { id: 'lobby-beacon', label: 'Training beacon', position: position(-2.7, 0.85, 3.6), kind: 'toggle' },
   ],

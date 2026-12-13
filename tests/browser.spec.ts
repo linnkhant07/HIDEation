@@ -137,3 +137,108 @@ test('shows host match settings and lets two players start a duel', async ({ bro
     await context.close();
   }
 });
+
+test('uses office lockers in third and first person, switching views without moving the player', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await page.getByRole('button', { name: 'Diagnostics' }).click();
+  const position = page.getByTestId('server-position');
+  await expect(position).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
+  const read = async () => (await position.textContent())!.split(',').map(Number);
+  const camera = page.getByRole('button', { name: /^Camera:/ });
+  const prompt = page.getByTestId('locker-prompt');
+  const inventory = page.getByRole('complementary', { name: 'Inventory' });
+
+  // Walk along one axis in timed steps, checking the server position after each, until within 10 cm of the goal.
+  // Short steps sneak for precision. Timing is open-loop because the on-screen position lags behind.
+  async function walk(axis: 'x' | 'z', goal: number) {
+    const index = axis === 'x' ? 0 : 2;
+    for (let step = 0; step < 8; step++) {
+      const gap = goal - (await read())[index];
+      if (Math.abs(gap) < 0.1) return;
+      const key = axis === 'x' ? (gap > 0 ? 'KeyD' : 'KeyA') : (gap > 0 ? 'KeyS' : 'KeyW');
+      const sneak = Math.abs(gap) < 1.5;
+      const seconds = sneak ? Math.abs(gap) / 1.75 : (Math.abs(gap) - 0.6) / 4.2;
+      if (sneak) await page.keyboard.down('KeyC');
+      await page.keyboard.down(key);
+      await page.waitForTimeout(seconds * 1000);
+      await page.keyboard.up(key);
+      await page.keyboard.up('KeyC');
+      await page.waitForTimeout(450);
+    }
+    throw new Error(`Could not reach ${axis} = ${goal}; stopped at ${(await read()).join(', ')}`);
+  }
+  // Take whatever the aimed locker holds and return its name.
+  async function takeItem(label: string) {
+    await expect(prompt).toHaveText(`${label} - Press E to Open`);
+    await page.keyboard.press('KeyE');
+    await expect(prompt).toHaveText(/^(Cardboard Box|Small Package|Generic Object) - Press E to Pick Up$/);
+    const name = (await prompt.textContent())!.split(' - ')[0];
+    await page.keyboard.press('KeyE');
+    await expect(page.getByText(`Picked up ${name}`)).toBeVisible();
+    await expect(prompt).toHaveText(`${label} - EmptyPress E to Close`);
+    return name;
+  }
+
+  await expect(camera).toHaveAttribute('data-camera', 'third');
+  // From the lobby, through the jail, into Room 102, in front of its locker.
+  await walk('x', -8);
+  await walk('z', -4.5);
+  await walk('x', -6);
+  await walk('z', -10.3);
+  // In third person the center dot sits over the right shoulder, so stand half a step left of the locker.
+  await walk('x', -9.55);
+  await walk('z', -11.3);
+
+  const first = await takeItem('Room 102 Locker');
+  await page.screenshot({ path: info.outputPath('third-person-locker.png') });
+  await page.keyboard.press('Tab');
+  await expect(inventory.getByRole('listitem')).toContainText(first);
+  await page.keyboard.press('Tab');
+
+  // Switch to first person: the player stays put and keeps facing the same locker.
+  const before = await position.textContent();
+  await page.keyboard.press('KeyV');
+  await expect(camera).toHaveAttribute('data-camera', 'first');
+  await page.waitForTimeout(120);
+  await page.screenshot({ path: info.outputPath('switching-view.png') });
+  await page.waitForTimeout(500);
+  await expect(position).toHaveText(before!);
+  // First person aims straight ahead from the eyes, so step right to face the locker.
+  await walk('x', -9);
+  await expect(prompt).toHaveText('Room 102 Locker - EmptyPress E to Close');
+  await page.screenshot({ path: info.outputPath('first-person-locker.png') });
+  await page.keyboard.press('KeyE');
+  await expect(prompt).toHaveText('Room 102 Locker - Press E to Open');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('KeyE');
+  await expect(prompt).toHaveText('Room 102 Locker - EmptyPress E to Close');
+
+  // Walk to Room 101 in first person and take its item.
+  await walk('z', -10.3);
+  await walk('x', -6);
+  await walk('z', -4.5);
+  await walk('x', -15);
+  await walk('z', -10.3);
+  await walk('x', -18);
+  await walk('z', -11.3);
+  await takeItem('Room 101 Locker');
+  await page.screenshot({ path: info.outputPath('first-person-pickup.png') });
+
+  // Back to third person with the button: same spot, same target, and both items still in the inventory.
+  const there = await position.textContent();
+  await camera.click();
+  await expect(camera).toHaveAttribute('data-camera', 'third');
+  await page.waitForTimeout(600);
+  await expect(position).toHaveText(there!);
+  await walk('x', -18.55);
+  await expect(prompt).toHaveText('Room 101 Locker - EmptyPress E to Close');
+  await expect(page.getByRole('button', { name: /^Inventory \(2\)/ })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(inventory.getByRole('listitem').first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('third-person-inventory.png') });
+  expect(errors).toEqual([]);
+});

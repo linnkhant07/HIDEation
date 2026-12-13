@@ -1,12 +1,13 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
-import { FIXED_DT, IDLE, INTERACT_DISTANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
+import { FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
 import type { CameraView, InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
 import type { Character } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
 import { Puzzle } from './puzzles.js';
+import { LockerSystem } from './lockers.js';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
 
@@ -21,6 +22,9 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected puzzleRandom: (max: number) => number = randomInt;
   private puzzles = new Map<string, Puzzle>();
   private lastInteraction = new Map<string, number>();
+  protected lockerChance = LOCKER_ITEM_CHANCE;
+  protected lockerRandom: () => number = () => randomInt(0, 2 ** 32) / 2 ** 32;
+  protected lockers!: LockerSystem;
 
   async onCreate() {
     this.roomId = randomBytes(5).toString('hex').toUpperCase();
@@ -28,6 +32,15 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.physics = new LobbyPhysics(this.map);
     this.state.mapId = this.map.id;
     for (const point of this.map.interactions) this.state.interactions.set(point.id, new Interaction());
+    this.lockers = new LockerSystem(this.state, this.map.lockers ?? [], {
+      chance: this.lockerChance,
+      random: this.lockerRandom,
+      now: () => this.clock.elapsedTime,
+      canReach: (id, point, range) => this.canReach(id, point, range),
+      canUse: id => this.state.players.has(id) && !this.playingPuzzle(id) && this.canUseLockers(id),
+      picked: (id, pickup) => this.clients.getById(id)?.send('pickup', pickup),
+    });
+    this.lockers.fill();
     this.onMessage<unknown>('input', (client, payload) => {
       const input = readInput(payload);
       const session = this.sessions.get(client.sessionId);
@@ -39,6 +52,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('puzzle', (client, payload) => this.puzzleRequest(client, payload));
     this.onMessage<unknown>('depth', (client, payload) => this.depthRequest(client, payload));
     this.onMessage<unknown>('interact', (client, payload) => this.interact(client.sessionId, payload));
+    this.onMessage<unknown>('locker', (client, payload) => this.lockers.request(client.sessionId, payload));
     this.setSimulationInterval(() => this.tick(), FIXED_DT * 1000);
   }
 
@@ -56,6 +70,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     });
     this.sessions.set(client.sessionId, { character, queue: [], lastSeq: 0 });
     this.state.players.set(client.sessionId, player);
+    this.lockers.join(client.sessionId);
   }
 
   onLeave(client: Client) {
@@ -64,6 +79,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.sessions.delete(client.sessionId);
     this.puzzles.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
+    this.lockers.leave(client.sessionId);
   }
 
   onDispose() {
@@ -71,6 +87,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   }
 
   protected canMove(_id: string): boolean { return true; }
+
+  protected canUseLockers(_id: string): boolean { return true; }
 
   protected speeds(_id: string): MovementSpeeds | undefined { return undefined; }
 

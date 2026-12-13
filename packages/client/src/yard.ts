@@ -1,8 +1,12 @@
 import * as THREE from 'three';
-import { DEFAULT_MAP, OFFICE_MAP, LOCKERS, ROOMS } from '@hop/shared';
+import { DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
 import type { CameraAnchor, HuntMap, MapDefinition, PlayerState, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
+import { createLockerViews } from './locker-view';
+import { createLockerAim } from './locker-aim';
+import { blendPose, firstPersonPose, thirdPersonPose } from './camera';
+import type { LockerHit, LockerSnapshot } from './locker-view';
 
 const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
 
@@ -98,7 +102,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     return mesh;
   });
 
-  for (const locker of map.id === OFFICE_MAP.id ? LOCKERS : []) {
+  const lockers = createLockerViews(scene, map.lockers ?? [], (text, width) => {
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 64;
@@ -109,16 +113,15 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     pen.lineWidth = 6;
     pen.strokeStyle = '#000000';
     pen.fillStyle = '#ffffff';
-    pen.strokeText(String(locker.number), 64, 34);
-    pen.fillText(String(locker.number), 64, 34);
+    pen.strokeText(text, 64, 34, 120);
+    pen.fillText(text, 64, 34, 120);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3),
+    return new THREE.Mesh(new THREE.PlaneGeometry(width, width / 2),
       new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
-    label.position.set(locker.position.x, locker.position.y, locker.position.z - 0.03);
-    label.rotation.y = Math.PI;
-    scene.add(label);
-  }
+  });
+  const lockerAim = createLockerAim(lockers, solids);
+  let aimReady = false;
 
   for (const room of map.id === OFFICE_MAP.id ? ROOMS : []) {
     const canvas = document.createElement('canvas');
@@ -209,10 +212,11 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
 
   function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
     active: ReadonlySet<string>, dt: number, fixed?: CameraAnchor,
-    blackout = false, marker?: Vec3) {
+    blackout = false, marker?: Vec3, cameraBlend = 1) {
     sun.intensity = blackout ? 0.18 : 2.15;
     fill.intensity = blackout ? 0.38 : 2.2;
     renderer.toneMappingExposure = blackout ? 0.43 : 1;
+    lockers.update(performance.now());
     for (const point of [...(hunt?.exits ?? []), ...(hunt?.itemSpawns ?? [])]) {
       const mesh = depthMarkers.get(point.id)!;
       mesh.visible = active.has(point.id);
@@ -230,6 +234,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       release(actor.root);
     }
     let local: THREE.Vector3 | undefined;
+    let localRoot: THREE.Object3D | undefined;
     let snapCamera = false;
     for (const player of players) {
       const isLocal = player.id === localId;
@@ -240,6 +245,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
         scene.add(actor.root);
       }
       const root = actor.root;
+      root.visible = true;
       const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
       const x = root.position.x;
       const z = root.position.z;
@@ -264,6 +270,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       actor.upper.position.y = Math.abs(step) * 0.075;
       if (isLocal) {
         local = root.position;
+        localRoot = root;
         snapCamera = jumped;
       }
     }
@@ -276,29 +283,51 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.lookAt(fixed.lookAt.x, fixed.lookAt.y, fixed.lookAt.z);
       cameraReady = false;
     } else if (local) {
-      const { x, y, z } = local;
-      const sin = Math.sin(yaw);
-      const cos = Math.cos(yaw);
-      follow.set(x, y + 1.13, z);
-      eye.set(x + sin * 4.7 + cos * 0.72, y + 1.13 + Math.tan(pitch) * 4.7, z + cos * 4.7 - sin * 0.72);
-      direction.copy(eye).sub(follow);
-      ray.set(follow, direction.normalize());
-      ray.far = eye.distanceTo(follow);
-      const hit = ray.intersectObjects(solids, false)[0];
-      if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
-      if (!cameraReady || hit || snapCamera) camera.position.copy(eye);
+      // One camera for both perspectives: blend 0 is first person, 1 is third person.
+      const crouch = localRoot?.scale.y ?? 1;
+      const third = thirdPersonPose(local, yaw, pitch);
+      const pose = blendPose(firstPersonPose(local, yaw, pitch, crouch), third, cameraBlend);
+      eye.set(pose.eye.x, pose.eye.y, pose.eye.z);
+      let hit: THREE.Intersection | undefined;
+      if (cameraBlend > 0) {
+        // Keep the camera in front of walls, shelves and locker doors between the player and the camera.
+        follow.set(third.pivot.x, third.pivot.y, third.pivot.z);
+        direction.copy(eye).sub(follow);
+        const length = direction.length();
+        if (length > 0.001) {
+          ray.set(follow, direction.normalize());
+          ray.far = length;
+          hit = ray.intersectObjects([...solids, ...lockers.doors], false)[0];
+          if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
+        }
+      }
+      // Third person trails the player slightly. First person and the switch itself stay exact.
+      if (!cameraReady || hit || snapCamera || cameraBlend < 1) camera.position.copy(eye);
       else camera.position.lerp(eye, 1 - Math.exp(-28 * dt));
-      camera.lookAt(follow.x + cos * 0.58, follow.y, follow.z - sin * 0.58);
+      camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+      // Hide your own body once the camera is close enough to see inside it.
+      if (localRoot) localRoot.visible = cameraBlend > 0.35;
       cameraReady = true;
     } else {
       camera.position.set(24, 20, 25);
       camera.lookAt(0, 0, -1);
     }
+    aimReady = !fixed && !!local;
     renderer.render(scene, camera);
+  }
+
+  // The locker part under the center of the screen, if the first thing the camera sees there is a locker.
+  function aim(): LockerHit | undefined {
+    if (!aimReady || !lockers.targets.length) return;
+    return lockerAim.fromCamera(camera);
   }
 
   return {
     render,
+    aim,
+    syncLockers: (states: ReadonlyMap<string, LockerSnapshot>) => lockers.sync(states, performance.now()),
+    lockerMoving: (id: string) => lockers.moving(id, performance.now()),
+    highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),
     dispose() {
       observer.disconnect();
       release(scene);

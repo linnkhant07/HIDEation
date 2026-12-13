@@ -13,6 +13,7 @@ Clients send an input sequence, movement axes, camera yaw, and sprint or sneak i
 - Distances are in metres with Y up. A box uses a center position and full dimensions. Spawn positions are the player’s feet. At yaw zero, forward is negative Z.
 - Give each box and interaction a unique ID. Provide at least six spawns clear of solid geometry. Keep stairs shallow enough for the current controller’s 0.25 m step height and give each step at least 0.34 m of tread.
 - The same solid boxes build the Three.js meshes and the server and client Rapier colliders. Decorative scene primitives do not add collision. An interaction has an ID, label, position, and supported kind. The shipped beacon uses the toggle kind.
+- Interactive lockers are listed in the map's optional `lockers` field and built with `lockerGrid` or `lockerCabinet`, which also return their shelf and wall boxes. Their doors are drawn by the client and have no collider. See [Lockers, items and inventory](LOCKERS.md).
 - `validateMap` checks basic geometry, IDs, and spawn overlaps, and the server rejects an invalid startup map. Use the fixture preview and walk the routes in a room to check traversability, visibility, and interaction placement. Automated physics and multiplayer checks use minimal test-only geometry. The browser smoke test opens the current default and checks room flow independently of the layout.
 
 ## Local and staging
