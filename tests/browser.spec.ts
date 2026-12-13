@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 test('creates a room on the default map and joins and leaves in an independent browser context', async ({ browser, page }, info) => {
   const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
@@ -85,10 +86,8 @@ test('plays a practice puzzle and can create an Office Tower match room', async 
   await mines.getByRole('button', { name: 'Cancel' }).click();
   await expect(mines).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'CCTV', exact: true }).click();
-  await page.getByRole('button', { name: 'Lobby CCTV' }).click();
-  await expect(page.getByText('Lobby · Live')).toBeVisible();
-  await page.getByRole('button', { name: 'Close CCTV' }).click();
+  // CCTV has no remote button: it is only reachable at a monitor.
+  await expect(page.getByRole('button', { name: /CCTV/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Leave room' }).click();
 
   await page.getByLabel('Room mode').selectOption('office-hunt');
@@ -150,32 +149,11 @@ test('uses office lockers in third and first person, switching views without mov
   await page.goto('/');
   await page.getByRole('button', { name: 'Create private room' }).click();
   await page.getByRole('button', { name: 'Diagnostics' }).click();
-  const position = page.getByTestId('server-position');
-  await expect(position).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
-  const read = async () => (await position.textContent())!.split(',').map(Number);
   const camera = page.getByRole('button', { name: /^Camera:/ });
   const prompt = page.getByTestId('interaction-prompt');
   const inventory = page.getByRole('complementary', { name: 'Inventory' });
 
-  // Walk along one axis in timed steps, checking the server position after each, until within 10 cm of the goal.
-  // Short steps sneak for precision. Timing is open-loop because the on-screen position lags behind.
-  async function walk(axis: 'x' | 'z', goal: number) {
-    const index = axis === 'x' ? 0 : 2;
-    for (let step = 0; step < 8; step++) {
-      const gap = goal - (await read())[index];
-      if (Math.abs(gap) < 0.1) return;
-      const key = axis === 'x' ? (gap > 0 ? 'KeyD' : 'KeyA') : (gap > 0 ? 'KeyS' : 'KeyW');
-      const sneak = Math.abs(gap) < 1.5;
-      const seconds = sneak ? Math.abs(gap) / 1.75 : (Math.abs(gap) - 0.6) / 4.2;
-      if (sneak) await page.keyboard.down('KeyC');
-      await page.keyboard.down(key);
-      await page.waitForTimeout(seconds * 1000);
-      await page.keyboard.up(key);
-      await page.keyboard.up('KeyC');
-      await page.waitForTimeout(450);
-    }
-    throw new Error(`Could not reach ${axis} = ${goal}; stopped at ${(await read()).join(', ')}`);
-  }
+  const { read, walk, rightClick, openDoor } = controls(page);
   // Take whatever the aimed locker holds and return its name.
   async function takeItem(label: string) {
     await expect(prompt).toHaveText(`${label} - Press E / Right Click to Open`);
@@ -194,19 +172,6 @@ test('uses office lockers in third and first person, switching views without mov
     expect([nx, nz]).toEqual([x, z]);
     expect(Math.abs(ny - y)).toBeLessThanOrEqual(0.02);
   }
-  async function rightClick() {
-    const box = (await page.locator('canvas').boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
-  }
-  // Facing a closed door: open it with E or right click and wait for the swing to finish.
-  async function openDoor(input: 'e' | 'right') {
-    await expect(prompt).toHaveText('Press E / Right Click to Open Door');
-    if (input === 'e') await page.keyboard.press('KeyE');
-    else await rightClick();
-    await expect(prompt).toHaveText('Press E / Right Click to Close Door');
-    await page.waitForTimeout(1100);
-  }
-
   await expect(camera).toHaveAttribute('data-camera', 'third');
   // From the lobby, through the jail's two doors and Room 102's door, to the front of its locker.
   // The player faces north the whole way, so each door ahead is the target.
@@ -277,3 +242,121 @@ test('uses office lockers in third and first person, switching views without mov
   await page.screenshot({ path: info.outputPath('third-person-inventory.png') });
   expect(errors).toEqual([]);
 });
+
+test('opens the jail CCTV only at its monitor, switches cameras and exits with Escape', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await page.getByRole('button', { name: 'Diagnostics' }).click();
+  const { read, walk, rightClick, openDoor, prompt } = controls(page);
+  const cctv = page.getByRole('dialog', { name: 'CCTV' });
+  const name = page.getByTestId('cctv-camera');
+  const count = page.getByTestId('cctv-count');
+
+  // Nowhere near a monitor: no CCTV prompt, no button, E does nothing.
+  await read();
+  await expect(page.getByText(/Access CCTV/)).toHaveCount(0);
+  await page.keyboard.press('KeyE');
+  await expect(cctv).toHaveCount(0);
+
+  // Into the jail through its south door, past the bench, to the monitor on the west wall.
+  await walk('x', -8);
+  await walk('z', 5.4);
+  await openDoor('e');
+  await walk('z', -1.6);
+  await walk('x', -11.3);
+  await expect(prompt).toHaveText('Press E / Right Click to Access CCTV');
+  await page.screenshot({ path: info.outputPath('cctv-monitor.png') });
+
+  // E opens it on the first camera.
+  await page.keyboard.press('KeyE');
+  await expect(cctv).toBeVisible();
+  await expect(name).toHaveText('Camera 01 · Ground Floor Lobby');
+  await expect(count).toHaveText('1 / 4');
+  await expect(cctv.getByText('REC')).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('cctv-camera-1.png') });
+  // While watching, movement keys do not move the player.
+  const watching = await read();
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(300);
+  expect((await read())[2]).toBeCloseTo(watching[2], 2);
+
+  // Buttons and arrow keys switch cameras, wrapping at both ends.
+  const labels = ['Ground Floor Lobby', 'Ground Floor Corridor', 'Second Floor Hall', 'Third Floor Aisle'];
+  for (let n = 2; n <= 4; n++) {
+    await cctv.getByRole('button', { name: /Next camera/ }).click();
+    await expect(name).toHaveText(`Camera 0${n} · ${labels[n - 1]}`);
+    await expect(count).toHaveText(`${n} / 4`);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: info.outputPath(`cctv-camera-${n}.png`) });
+  }
+  await page.keyboard.press('ArrowRight');
+  await expect(count).toHaveText('1 / 4');
+  await page.keyboard.press('ArrowLeft');
+  await expect(count).toHaveText('4 / 4');
+  await cctv.getByRole('button', { name: /Previous camera/ }).click();
+  await expect(count).toHaveText('3 / 4');
+
+  // Escape exits back to the game; right click opens it again, starting from camera 1; the Exit button closes it.
+  await page.keyboard.press('Escape');
+  await expect(cctv).toHaveCount(0);
+  await expect(prompt).toHaveText('Press E / Right Click to Access CCTV');
+  await rightClick();
+  await expect(cctv).toBeVisible();
+  await expect(count).toHaveText('1 / 4');
+  await cctv.getByRole('button', { name: /Exit CCTV/ }).click();
+  await expect(cctv).toHaveCount(0);
+
+  // Walking away removes the prompt.
+  await walk('x', -8);
+  await expect(page.getByText(/Access CCTV/)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// Walking and clicking in a practice room. Needs the Diagnostics panel open for the server position.
+function controls(page: Page) {
+  const position = page.getByTestId('server-position');
+  const prompt = page.getByTestId('interaction-prompt');
+  const read = async () => {
+    await expect(position).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
+    return (await position.textContent())!.split(',').map(Number);
+  };
+  // Walk along one axis in timed steps, checking the server position after each, until within 10 cm of the goal.
+  // Short steps sneak for precision. Timing is open-loop because the on-screen position lags behind.
+  async function walk(axis: 'x' | 'z', goal: number) {
+    const index = axis === 'x' ? 0 : 2;
+    for (let step = 0; step < 8; step++) {
+      const gap = goal - (await read())[index];
+      if (Math.abs(gap) < 0.1) return;
+      const key = axis === 'x' ? (gap > 0 ? 'KeyD' : 'KeyA') : (gap > 0 ? 'KeyS' : 'KeyW');
+      const sneak = Math.abs(gap) < 1.5;
+      const seconds = sneak ? Math.abs(gap) / 1.75 : (Math.abs(gap) - 0.6) / 4.2;
+      if (sneak) await page.keyboard.down('KeyC');
+      await page.keyboard.down(key);
+      await page.waitForTimeout(seconds * 1000);
+      await page.keyboard.up(key);
+      await page.keyboard.up('KeyC');
+      await page.waitForTimeout(450);
+    }
+    throw new Error(`Could not reach ${axis} = ${goal}; stopped at ${(await read()).join(', ')}`);
+  }
+  async function rightClick() {
+    const box = (await page.locator('canvas').boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  }
+  // Facing a closed door: open it with E or right click and wait for the swing to finish.
+  async function openDoor(input: 'e' | 'right') {
+    await expect(prompt).toHaveText('Press E / Right Click to Open Door');
+    if (input === 'e') await page.keyboard.press('KeyE');
+    else await rightClick();
+    await expect(prompt).toHaveText('Press E / Right Click to Close Door');
+    await page.waitForTimeout(1100);
+  }
+
+  return { read, walk, rightClick, openDoor, prompt };
+}

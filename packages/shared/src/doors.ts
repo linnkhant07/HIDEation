@@ -1,4 +1,4 @@
-import type { Vec3 } from './contracts.js';
+import type { Box, Vec3 } from './contracts.js';
 
 // The inputs every world interaction uses, and the prompt wording built from them.
 export const USE_KEYS = 'E / Right Click';
@@ -27,6 +27,8 @@ export type DoorLeaf = Readonly<{
 
 export type DoorSpec = Readonly<{
   id: string;
+  // Width of the doorway the door fills.
+  width: number;
   // Name shown in prompts, such as "Room 102".
   label: string;
   // Middle of the doorway, 1 m above the floor. Used for reach checks.
@@ -102,5 +104,18 @@ export function doorway(o: DoorwayOptions): DoorSpec {
     : [leaf(o.hinge ?? -1, o.width - 0.02)];
   const middle = o.axis === 'x'
     ? { x: o.center, y: o.floor + 1, z: o.wallAt } : { x: o.wallAt, y: o.floor + 1, z: o.center };
-  return { id: o.id, label: o.label, center: middle, leaves, color: o.color ?? '#7b5b3a' };
+  return { id: o.id, label: o.label, width: o.width, center: middle, leaves, color: o.color ?? '#7b5b3a' };
+}
+
+// An invisible wall filling a door's doorway, for the map's `barriers`: confined players cannot pass it
+// whether the door is open or shut.
+export function doorwayBarrier(door: DoorSpec, wallThickness: number): Box {
+  const floor = door.leaves[0].hinge.y - 0.01;
+  const alongX = Math.abs(door.leaves[0].along.x) > 0.5;
+  return {
+    id: `${door.id}-barrier`,
+    center: { x: door.center.x, y: floor + DOOR_HEIGHT / 2, z: door.center.z },
+    size: alongX ? { x: door.width, y: DOOR_HEIGHT, z: wallThickness } : { x: wallThickness, y: DOOR_HEIGHT, z: door.width },
+    color: '#000000',
+  };
 }

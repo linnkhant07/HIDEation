@@ -9,6 +9,8 @@ import type { Readout } from './play';
 import { positionText } from './yard';
 import { DepthUi } from './depth-ui';
 import { LockerHud } from './inventory-ui';
+import { CctvUi } from './cctv-ui';
+import type { CctvOverlay } from './cctv-ui';
 import { CAMERA_MODES, cameraMode } from './camera';
 import type { SceneOverlay } from './depth-ui';
 import './style.css';
@@ -32,11 +34,20 @@ function App() {
   const host = useRef<HTMLDivElement>(null);
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get);
   const overlay = useRef<SceneOverlay>({});
+  const cctv = useRef<CctvOverlay>({});
   const map = roomMap(room?.name);
 
   useEffect(() => {
     try {
-      return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => overlay.current);
+      // The match HUD and the CCTV screen each add to what the game loop sees: pauses, prompts and the CCTV camera.
+      return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => {
+        const match = overlay.current;
+        const screen = cctv.current;
+        return {
+          ...match, paused: match.paused || screen.paused, cctv: screen.cameraId,
+          actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
+        };
+      });
     } catch {
       setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
     }
@@ -159,6 +170,7 @@ function App() {
             </div>
           </header>
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
+          <CctvUi key={`cctv-${room.roomId}`} room={room} map={map} readout={readout} overlay={cctv} />
           <LockerHud key={`lockers-${room.roomId}`} room={room} readout={readout}
             open={showInventory} setOpen={setShowInventory} />
           {showRoster && <ul className="roster" aria-label="Room players">
@@ -185,7 +197,7 @@ function App() {
           {showControls && <aside className="controls" aria-label="Controls">
             <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
             <p>Click the 3D view or use arrow keys to look</p>
-            <p><kbd>E</kbd> / <kbd>Right click</kbd> Use the prompt (doors, lockers, rescue…) <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
+            <p><kbd>E</kbd> / <kbd>Right click</kbd> Use the prompt (doors, lockers, CCTV, rescue…) <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
             <p><kbd>V</kbd> Switch first and third person</p>
             <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
           </aside>}

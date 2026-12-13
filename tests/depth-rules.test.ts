@@ -99,7 +99,7 @@ it('validates team and range, grants once per station, keeps tools private and e
   expect(messages.get('seeker')?.some(message => /second life/.test(message.text))).toBe(false);
 });
 
-it('keeps scan coordinates and radio peers private and gates CCTV and capture attempts', () => {
+it('keeps scan coordinates and radio peers private and gates capture attempts', () => {
   const { state, depth, profiles, messages, wall } = rig();
   depth.grant('seeker', 'scan', 'snapshot');
   depth.use('seeker', 'snapshot', 'hider');
@@ -118,10 +118,8 @@ it('keeps scan coordinates and radio peers private and gates CCTV and capture at
   depth.publishAll();
   expect(profiles.get('hider')?.radioPeers).toEqual([]);
 
-  expect(depth.cameras('hider')).toEqual([]);
-  expect(depth.cameras('seeker')).toHaveLength(2);
-  state.round.blackoutUntilTick = SIM_HZ;
-  expect(depth.cameras('seeker')).toEqual([]);
+  // CCTV is no longer a remote tool: it is only reachable at a monitor (tests/cctv.test.ts).
+  expect(profiles.get('seeker')).not.toHaveProperty('cameras');
   state.round.captureMode = 'name-tag';
   depth.publishAll();
   const code = profiles.get('seeker')?.codes.find(value => value.id === 'hider')?.code;

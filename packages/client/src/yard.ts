@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
+import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
 import type { CameraAnchor, HuntMap, MapDefinition, PlayerState, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
@@ -7,6 +7,7 @@ import { createLockerViews } from './locker-view';
 import { createLockerAim } from './locker-aim';
 import type { AimHit } from './locker-aim';
 import { createDoorViews } from './door-view';
+import { createCctvViews } from './cctv-models';
 import { blendPose, firstPersonPose, thirdPersonPose } from './camera';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
@@ -77,11 +78,13 @@ function avatar(player: PlayerState, local: boolean) {
   return { root: actor, upper, legs, phase: 0, stride: 0 };
 }
 
+const PLAYER_FOV = 58;
+
 export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8f9a82);
   scene.fog = new THREE.FogExp2(0x8f9a82, 0.021);
-  const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 100);
+  const camera = new THREE.PerspectiveCamera(PLAYER_FOV, 1, 0.05, 100);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   renderer.domElement.setAttribute('aria-label', `${map.name} 3D view`);
@@ -123,6 +126,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
   });
   const doors = createDoorViews(scene, map.doors ?? []);
+  const cctv = createCctvViews(scene, map.depth?.cameras ?? [], map.depth?.monitors ?? []);
   const lockerAim = createLockerAim(lockers, solids, doors);
   let aimReady = false;
 
@@ -282,6 +286,13 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
       light.emissive.setHex(active.has(id) ? 0x70e83a : 0xbd6925);
     }
+    cctv.viewFrom(fixed?.id);
+    // A CCTV feed uses its camera's own field of view; the player's view uses the default.
+    const fov = fixed ? fixed.fov ?? CCTV_FOV : PLAYER_FOV;
+    if (camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     if (fixed) {
       camera.position.set(fixed.position.x, fixed.position.y, fixed.position.z);
       camera.lookAt(fixed.lookAt.x, fixed.lookAt.y, fixed.lookAt.z);
@@ -333,6 +344,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
     highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),
     syncDoors: (angles: ReadonlyMap<string, number>) => doors.sync(angles),
+    syncCctv: (watchers: ReadonlyMap<string, number>) => cctv.sync(watchers),
     highlightDoor: (id?: string) => doors.highlight(id),
     dispose() {
       observer.disconnect();

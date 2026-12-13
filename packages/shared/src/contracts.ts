@@ -21,6 +21,8 @@ export type MapDefinition = Readonly<{
   depth?: MapDepth;
   lockers?: readonly LockerSpec[];
   doors?: readonly DoorSpec[];
+  // Walls only confined (jailed) players collide with, such as the jail's doorways. Invisible, never block sight.
+  barriers?: readonly Box[];
 }>;
 
 export type MovementMode = 'idle' | 'walk' | 'run' | 'sneak';

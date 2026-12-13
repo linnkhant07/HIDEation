@@ -5,7 +5,7 @@ import {
   MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, distance, huntTeamSplit, useText, validHuntSeekerCount, waterAim,
 } from '@hop/shared';
 import type {
-  CameraView, CaptureEvent, DepthNotice, DepthProfile, DepthRequest, HuntAction, HuntMap, MapDefinition,
+  CaptureEvent, DepthNotice, DepthProfile, DepthRequest, HuntAction, HuntMap, MapDefinition,
   Power, PuzzleRequest, PuzzleView, Station, Vec3,
 } from '@hop/shared';
 import { isHunt } from './network';
@@ -15,14 +15,13 @@ import type { NearbyAction } from './interaction';
 
 export type SceneOverlay = {
   paused?: boolean;
-  view?: CameraView;
   marker?: Vec3;
   // Things used by standing near them. E and right click run the one the game picks.
   actions?: () => readonly NearbyAction[];
   capture?: () => void;
 };
 
-const EMPTY_PROFILE: DepthProfile = { tools: [], cameras: [], codes: [], radioPeers: [] };
+const EMPTY_PROFILE: DepthProfile = { tools: [], codes: [], radioPeers: [] };
 const CAPTURE_NAMES = { tag: 'Tag', 'name-tag': 'Name-tag code', water: 'Water blaster' };
 const SPEED_CHOICES = Array.from({ length: (HUNT_SPEED_MAX - HUNT_SPEED_MIN) / 5 + 1 }, (_, index) => HUNT_SPEED_MIN + index * 5);
 const SEEKER_CHOICES = Array.from({ length: MAX_HUNT_SEEKERS }, (_, index) => index + 1);
@@ -99,8 +98,6 @@ export function DepthUi({ room, map, readout, overlay }: {
   const [power, setPower] = useState<Power>();
   const [notice, setNotice] = useState<DepthNotice>();
   const [pin, setPin] = useState<DepthNotice['pin']>();
-  const [camera, setCamera] = useState('');
-  const [view, setView] = useState<CameraView>();
   const [code, setCode] = useState('');
   const [target, setTarget] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -121,8 +118,6 @@ export function DepthUi({ room, map, readout, overlay }: {
   const practice = !hunt || round?.phase === 'waiting';
   const sight = player?.team === 'seeker' && active;
   const stunned = !!player && !!round && player.stunnedUntilTick > round.tick;
-  const cameraIds = hunt ? profile.cameras : (map.depth?.cameras ?? []).map(anchor => anchor.id);
-  const availableView = cameraIds.includes(camera) && view?.id === camera ? view : undefined;
   const nearby = (position: Vec3, range = INTERACT_DISTANCE) =>
     !!feet && distance({ ...feet, y: feet.y + 1 }, position) <= range;
   const canPlayStations = (practice || active) && !stunned;
@@ -132,7 +127,7 @@ export function DepthUi({ room, map, readout, overlay }: {
     return other?.status === 'active' && other.team !== player?.team;
   }) ?? [];
   const chosen = opponents.find(entry => entry.id === target) ?? opponents[0];
-  const armed = sight && !stunned && !puzzle && !camera;
+  const armed = sight && !stunned && !puzzle;
   const captureCandidates = armed ? opponents.filter(entry =>
     nearby({ ...entry.position, y: entry.position.y + 1 }, CAPTURE_RANGE[roundMode]) &&
     (roundMode !== 'name-tag' || profile.codes.some(record => record.id === entry.id))) : [];
@@ -170,7 +165,6 @@ export function DepthUi({ room, map, readout, overlay }: {
       if (value.id !== dismissedPuzzle.current) setPuzzle(value);
     });
     const depthOff = room.onMessage<DepthProfile>('depth', setProfile);
-    const cameraOff = room.onMessage<CameraView>('camera', setView);
     const noticeOff = room.onMessage<DepthNotice>('notice', value => {
       setNotice(value);
       window.clearTimeout(notices.current.notice);
@@ -189,7 +183,7 @@ export function DepthUi({ room, map, readout, overlay }: {
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
     return () => {
-      puzzleOff(); depthOff(); cameraOff(); noticeOff(); captureOff();
+      puzzleOff(); depthOff(); noticeOff(); captureOff();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
       window.clearTimeout(notices.current.notice);
@@ -200,20 +194,6 @@ export function DepthUi({ room, map, readout, overlay }: {
   }, [room, hunt, overlay]);
 
   useEffect(() => { if (blackout) tone(85, 0.6); }, [blackout]);
-  useEffect(() => {
-    if (!camera || (hunt && !profile.cameras.includes(camera))) return;
-    const request = () => room.send('depth', { kind: 'camera', cameraId: camera });
-    request();
-    const timer = window.setInterval(request, 250);
-    return () => window.clearInterval(timer);
-  }, [room, camera, hunt, profile.cameras]);
-
-  useEffect(() => {
-    if (hunt && camera && !profile.cameras.includes(camera)) {
-      setCamera('');
-      setView(undefined);
-    }
-  }, [camera, hunt, profile.cameras]);
   useEffect(() => { setPin(undefined); setStation(undefined); }, [round?.number]);
 
   function openStation(item: Station) {
@@ -267,10 +247,8 @@ export function DepthUi({ room, map, readout, overlay }: {
     return list;
   }
 
-  const closeCamera = () => { setCamera(''); setView(undefined); };
   overlay.current = {
-    paused: !!(puzzle || station || camera),
-    view: availableView,
+    paused: !!(puzzle || station),
     marker: pin?.position,
     actions,
     capture: fire,
@@ -281,10 +259,6 @@ export function DepthUi({ room, map, readout, overlay }: {
     {shot > 0 && <div key={shot} className="shot-flash" aria-hidden="true" />}
     {armed && roundMode === 'water' && <div className="aim-mark" aria-hidden="true">+</div>}
     {notice && <p className={`depth-notice ${notice.tone ?? ''}`} role="status">{notice.text}</p>}
-    {camera && <section className="camera-status" aria-label="CCTV feed">
-      <span>{map.depth?.cameras.find(anchor => anchor.id === camera)?.label} · {availableView ? 'Live' : 'Connecting'}</span>
-      <button type="button" onClick={closeCamera}>Close CCTV</button>
-    </section>}
     {round && <section className="round-hud" aria-label="Match status">
       <strong>{round.phase === 'waiting' ? (playerCount < MIN_HUNT_PLAYERS ? 'Waiting for players' : 'Ready to start') : round.phase === 'finished' ? `${round.winner === 'hider' ? 'Hiders' : 'Seekers'} win` :
         round.phase === 'head-start' ? 'Head start' : 'Hunt'}</strong>
@@ -325,17 +299,9 @@ export function DepthUi({ room, map, readout, overlay }: {
         </button>
       </>}
     </section>}
-    <aside className="depth-tools" aria-label="Game tools">
-      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {hunt ? 'Match tools' : 'CCTV'}
-      </button>
+    {hunt && <aside className="depth-tools" aria-label="Game tools">
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Match tools</button>
       {expanded && <>
-        {cameraIds.length > 0 && <div className="depth-row">{map.depth?.cameras.filter(anchor => cameraIds.includes(anchor.id)).map(anchor =>
-          <button key={anchor.id} type="button" onClick={() => {
-            if (document.pointerLockElement) document.exitPointerLock();
-            setView(undefined);
-            setCamera(anchor.id);
-          }}>{anchor.label} CCTV</button>)}</div>}
         {hunt && <>
           <span>{profile.radioPeers.length ? `Radio peers: ${profile.radioPeers.map(peer => {
             const name = readout?.roster.find(entry => entry.id === peer.id)?.name ?? 'Hider';
@@ -356,8 +322,8 @@ export function DepthUi({ room, map, readout, overlay }: {
             <button type="button" onClick={() => send({ kind: 'blackout' })}>Trigger blackout</button>}
         </>}
       </>}
-    </aside>
-    {!camera && !puzzle && !station && <div className="depth-nearby">
+    </aside>}
+    {!puzzle && !station && <div className="depth-nearby">
       {captureTarget && roundMode === 'name-tag' ? <form className="depth-row" onSubmit={event => {
         event.preventDefault();
         send({ kind: 'capture', targetId: captureTarget.id, code });

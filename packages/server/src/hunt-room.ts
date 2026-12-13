@@ -8,6 +8,7 @@ import {
 import type { CaptureEvent, CaptureMode, HuntMap, HuntRules, ItemStatus, Power, Station, Team } from '@hop/shared';
 import { HuntItem, HuntParticipant, HuntState } from '@hop/shared/hunt-state';
 import { PracticeRoom } from './practice-room.js';
+import type { CctvAccess } from './cctv.js';
 import { HuntDepth } from './hunt-depth.js';
 import type { Puzzle } from './puzzles.js';
 
@@ -64,6 +65,8 @@ export class HuntRoom extends PracticeRoom {
   protected override canMove(id: string) {
     if (this.round.phase === 'waiting') return true;
     const player = this.round.participants.get(id);
+    // Jailed hiders may walk inside the jail; barriers keep them in (see confined).
+    if (player?.status === 'jailed') return this.round.phase === 'hunting';
     return player?.status === 'active' && player.stunnedUntilTick <= this.round.tick && (this.round.phase === 'hunting' ||
       (this.round.phase === 'head-start' && player.team === 'hider'));
   }
@@ -99,10 +102,19 @@ export class HuntRoom extends PracticeRoom {
     if (this.round.tick % 5 === 0) this.depth.tick();
   }
 
-  protected override cameras(id: string) { return this.depth.cameras(id); }
+  // CCTV at a monitor: anyone free to act (seekers after the head start) and jailed hiders, never during a blackout.
+  protected override cctvAccess(id: string): CctvAccess {
+    if (!this.playing) return super.cctvAccess(id);
+    if (this.round.phase === 'hunting' && this.round.blackoutUntilTick > this.round.tick) return 'blackout';
+    const player = this.round.participants.get(id);
+    if (player?.status === 'jailed') return 'ok';
+    return player?.status === 'active' && player.stunnedUntilTick <= this.round.tick &&
+      !(this.round.phase === 'head-start' && player.team === 'seeker') ? 'ok' : 'denied';
+  }
 
-  protected override cameraCanSee(id: string) {
-    return this.round.participants.get(id)?.status !== 'escaped';
+  // Jailed hiders walk around the jail but collide with its doorways.
+  protected override confined(id: string) {
+    return this.playing && this.round.participants.get(id)?.status === 'jailed';
   }
 
   protected override canUseStation(id: string, station: Station, reward?: Power) {
@@ -116,7 +128,6 @@ export class HuntRoom extends PracticeRoom {
   protected override depthRequest(client: Client, value: unknown) {
     if (!value || typeof value !== 'object' || !('kind' in value)) return;
     const id = client.sessionId;
-    if (value.kind === 'camera') return super.depthRequest(client, value);
     if (value.kind === 'sync') return this.depth.sync(id);
     if (value.kind === 'blackout') {
       const player = this.round.participants.get(id);
@@ -221,6 +232,7 @@ export class HuntRoom extends PracticeRoom {
     this.depth.reset();
     this.lockers.reset();
     this.doors.reset();
+    this.cctv.reset();
     void this.lock();
   }
 

@@ -14,6 +14,7 @@ E and right click do exactly the same thing everywhere. The prompt at the bottom
 | Open locker | `Locker 01 - Press E / Right Click to Close` |
 | Item in an open locker | `Small Package - Press E / Right Click to Pick Up` |
 | Puzzle station | `Codeword - Press E / Right Click to Play` |
+| CCTV monitor | `Press E / Right Click to Access CCTV` ([CCTV](CCTV.md)) |
 | Exit pass (match) | `Pass - Press E / Right Click to Pick Up` |
 | Confiscated pass (match) | `Confiscated Pass - Press E / Right Click to Recover` |
 | Rescue post (match) | `Sam - Press E / Right Click to Rescue` |

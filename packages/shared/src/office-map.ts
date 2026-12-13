@@ -2,8 +2,10 @@ import type { HuntMap } from './hunt.js';
 import type { Box, MapDefinition, Vec3 } from './contracts.js';
 import { lockerCabinet, lockerGrid } from './lockers.js';
 import type { LockerSpec } from './lockers.js';
-import { DOOR_HEIGHT, doorway } from './doors.js';
+import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
 import type { DoorSpec } from './doors.js';
+import { monitorDesk } from './cctv.js';
+import type { CctvMonitor } from './cctv.js';
 
 const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
@@ -21,6 +23,12 @@ const DOOR: Door = { offset: 0, width: 1 };
 const SIDE_DOOR: Door = { offset: 1.1, width: 1.1 }; // lines up with an aisle between desk rows
 
 // Every door in the tower. Filled in as rooms are built below.
+// The first-floor jail, and the CCTV monitor on its west wall facing into the room.
+const JAIL = { cx: -8.75, cz: 1, w: 9.5, d: 8 };
+const JAIL_MONITOR: CctvMonitor = {
+  id: 'jail-monitor', label: 'Jail security monitor', position: position(-12.85, 1.15, -0.5), facing: { x: 1, z: 0 },
+};
+
 const DOORS: DoorSpec[] = [];
 
 // A straight wall with an optional doorway gap. A doorway with a door also gets a lintel above it.
@@ -263,11 +271,17 @@ export const OFFICE_MAP: MapDefinition = {
     // Floor 1: rooms 101-104
     ...OFFICE_SPECS.slice(0, 4).flatMap(officeRoom),
 
-    // Floor 1: jail with three approaches (north, south, east)
-    ...room('jail', -8, 0.5, 8, 7, 0, '#6b6f76', {
-      n: { ...DOOR, label: 'Jail (north)' }, s: { ...DOOR, label: 'Jail (south)' }, e: { ...DOOR, label: 'Jail (east)' },
+    // Floor 1: jail with three approaches (north, south, east). 9.5 x 8 m: the west wall sits 2.2 m from the stairs and
+    // the south wall 1 m further out than before, while the doors stay on the same lines (x = -8 and z = 0.5).
+    ...room('jail', JAIL.cx, JAIL.cz, JAIL.w, JAIL.d, 0, '#6b6f76', {
+      n: { ...DOOR, offset: -8 - JAIL.cx, label: 'Jail (north)' },
+      s: { ...DOOR, offset: -8 - JAIL.cx, label: 'Jail (south)' },
+      e: { ...DOOR, offset: 0.5 - JAIL.cz, label: 'Jail (east)' },
     }),
     box('jail-bench', -9.5, 0.25, 0.5, 0.6, 0.5, 3, '#7d6b57'),
+    // Security corner on the west wall: the CCTV monitor's desk and an equipment rack beside it.
+    monitorDesk(JAIL_MONITOR),
+    box('jail-rack', -12.95, 0.9, -2.2, 0.6, 1.8, 0.6, '#30343a'),
 
     // Floor 1: open-plan desks
     ...deskGrid('f1-desk', 0, [6, 9.5], [-1.5, 1.5]),
@@ -299,13 +313,19 @@ export const OFFICE_MAP: MapDefinition = {
       { id: 'office-word', game: 'word', position: position(-2.7, 1, 8.4) },
       { id: 'office-mines', game: 'mines', position: position(1.9, 1, 8.4) },
     ],
+    // In switching order: Camera 01 to Camera 04. Each hangs just below a ceiling or high on a wall.
     cameras: [
-      { id: 'office-lobby', label: 'Lobby', position: position(2, 3.4, 12), lookAt: position(1, 0, 4) },
-      { id: 'office-desks', label: 'Desks', position: position(14, 3.4, 4), lookAt: position(7, 0, 0) },
+      { id: 'cam-lobby', label: 'Ground Floor Lobby', position: position(9, 3.1, 14.1), lookAt: position(-3, 0.5, 6.5), fov: 75 },
+      { id: 'cam-corridor', label: 'Ground Floor Corridor', position: position(19.1, 3, -4.5), lookAt: position(-12, 0.8, -4.5), fov: 60 },
+      { id: 'cam-floor2', label: 'Second Floor Hall', position: position(15, 7, -5.3), lookAt: position(-4, 4.3, 6), fov: 70 },
+      { id: 'cam-floor3', label: 'Third Floor Aisle', position: position(0, 10.8, -14.1), lookAt: position(0, 8.3, 8), fov: 65 },
     ],
+    monitors: [JAIL_MONITOR],
   },
   lockers: LOCKERS,
   doors: DOORS,
+  // Jailed hiders cannot pass the jail's doorways, open or shut.
+  barriers: DOORS.filter(door => door.id.startsWith('jail-')).map(door => doorwayBarrier(door, T)),
   interactions: [
     { id: 'lobby-beacon', label: 'Training beacon', position: position(-2.7, 0.85, 3.6), kind: 'toggle' },
   ],
@@ -315,8 +335,8 @@ export const OFFICE_HUNT_MAP: HuntMap = {
   ...OFFICE_MAP,
   seekerSpawns: [-14, -11, -9, -6].map(x => position(x, 0.06, 9)),
   jailSpawn: position(-8, 0.06, 0.5),
-  rescue: position(-8, 1, 4.7),
-  release: position(-8, 0.06, 5.5),
+  rescue: position(-8, 1, 5.7),
+  release: position(-8, 0.06, 6.5),
   locker: position(0, 5, 11.5),
   itemSpawns: [
     { id: 'office-pass-1', position: position(-2, 1, 5) },

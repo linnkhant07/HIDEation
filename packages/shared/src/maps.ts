@@ -9,9 +9,11 @@ export function validateMap(map: MapDefinition): string[] {
   const finite = (v: Vec3) => [v.x, v.y, v.z].every(Number.isFinite);
   const stations = map.depth?.stations ?? [];
   const cameras = map.depth?.cameras ?? [];
+  const monitors = map.depth?.monitors ?? [];
+  const barriers = map.barriers ?? [];
   const lockers = map.lockers ?? [];
   const doors = map.doors ?? [];
-  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...lockers, ...doors].map(({ id }) => id);
+  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -37,6 +39,13 @@ export function validateMap(map: MapDefinition): string[] {
   }
   if (cameras.some(camera => !finite(camera.position) || !finite(camera.lookAt) || !camera.label)) {
     errors.push('CCTV cameras need finite endpoints and a label.');
+  }
+  if (cameras.some(camera => camera.fov !== undefined && !(camera.fov > 10 && camera.fov < 150))) {
+    errors.push('CCTV camera fields of view must be between 10 and 150 degrees.');
+  }
+  if (monitors.some(monitor => !monitor.label || !finite(monitor.position) || !Number.isFinite(monitor.facing.x) ||
+      !Number.isFinite(monitor.facing.z) || Math.abs(Math.hypot(monitor.facing.x, monitor.facing.z) - 1) > 1e-6)) {
+    errors.push('CCTV monitors need a label, a finite position and a unit facing direction.');
   }
   if (lockers.some(locker => !locker.label || ![locker.front, locker.rest, locker.door.center].every(finite) ||
       [locker.opening.width, locker.opening.height, locker.opening.depth].some(size => !(size > 0)))) {

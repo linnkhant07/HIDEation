@@ -85,14 +85,6 @@ export class HuntDepth {
     this.publishAll();
   }
 
-  cameras(id: string): string[] {
-    const player = this.round.participants.get(id);
-    const allowed = this.round.phase === 'waiting' || (this.round.phase === 'hunting' &&
-      this.round.blackoutUntilTick <= this.round.tick && player?.team === 'seeker' && player.status === 'active' &&
-      player.stunnedUntilTick <= this.round.tick);
-    return allowed ? (this.map.depth?.cameras ?? []).map(camera => camera.id) : [];
-  }
-
   captureAllowed(id: string, target: string, mode: CaptureMode, code: unknown): boolean {
     const from = this.state.players.get(id);
     const to = this.state.players.get(target);
@@ -193,7 +185,6 @@ export class HuntDepth {
     const snapshot: DepthProfile = {
       tools: Array.from(profile.tools).filter(([, remaining]) => remaining > 0)
         .map(([power, remaining]) => ({ power, remaining, readyTick: this.nextTool.get(id) ?? 0 })),
-      cameras: this.cameras(id),
       radioPeers: radio ? Array.from(this.round.participants)
         .filter(([otherId, other]) => otherId !== id && other.team === 'hider' &&
           other.status !== 'escaped' && this.count(otherId, 'radio') > 0)

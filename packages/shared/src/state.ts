@@ -71,6 +71,17 @@ export class DoorSlot extends Schema {
 }
 defineTypes(DoorSlot, { open: 'boolean', angle: 'float32', by: 'string' });
 
+// How many players are watching one CCTV camera. Above 0, its red light is on.
+export class CctvSlot extends Schema {
+  declare watchers: number;
+
+  constructor() {
+    super();
+    this.watchers = 0;
+  }
+}
+defineTypes(CctvSlot, { watchers: 'uint8' });
+
 // A player's collected items: item type ID -> quantity.
 export class Bag extends Schema {
   declare items: MapSchema<number>;
@@ -90,6 +101,7 @@ export class PracticeState extends Schema {
   declare lockers: MapSchema<LockerSlot>;
   declare bags: MapSchema<Bag>;
   declare doors: MapSchema<DoorSlot>;
+  declare cctv: MapSchema<CctvSlot>;
 
   constructor() {
     super();
@@ -100,9 +112,10 @@ export class PracticeState extends Schema {
     this.lockers = new MapSchema<LockerSlot>();
     this.bags = new MapSchema<Bag>();
     this.doors = new MapSchema<DoorSlot>();
+    this.cctv = new MapSchema<CctvSlot>();
   }
 }
 defineTypes(PracticeState, {
   phase: 'string', mapId: 'string', players: { map: Player }, interactions: { map: Interaction },
-  lockers: { map: LockerSlot }, bags: { map: Bag }, doors: { map: DoorSlot },
+  lockers: { map: LockerSlot }, bags: { map: Bag }, doors: { map: DoorSlot }, cctv: { map: CctvSlot },
 });

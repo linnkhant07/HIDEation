@@ -13,14 +13,23 @@ const HALF_SEGMENT = 0.55;
 const CENTER_HEIGHT = RADIUS + HALF_SEGMENT;
 const STATIC_GROUP = 0x00010001;
 const CHARACTER_GROUP = 0x00020000;
+// Barriers belong to their own group. Normal movement ignores them; confined movement also collides with them.
+const BARRIER_GROUP = 0x00040001;
+const CONFINED_GROUP = 0x00010005;
 const GRAVITY = 19;
+// Rapier's character controller occasionally lets one tick of gravity (about 2 cm) sink a body into the floor, and a
+// sunk body cannot slide sideways. Each move lifts the feet back onto a floor at most this far above them.
+const MAX_FLOOR_LIFT = 0.05;
+// Where the controller's skin normally rests the feet above the floor.
+const REST_HEIGHT = 0.0175;
 let initialization: Promise<void> | undefined;
 
 export const initializePhysics = () => initialization ??= RAPIER.init();
 
 
 export type BodyPose = { position: Vec3; verticalSpeed: number; grounded: boolean };
-export type Character = { collider: Collider; pose: BodyPose };
+// `confined` players (jailed hiders) also collide with the map's barriers, so they cannot leave the jail.
+export type Character = { collider: Collider; pose: BodyPose; confined?: boolean };
 
 export class LobbyPhysics {
   private world = new RAPIER.World({ x: 0, y: 0, z: 0 });
@@ -36,6 +45,11 @@ export class LobbyPhysics {
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
         .setTranslation(center.x, center.y, center.z)
         .setCollisionGroups(STATIC_GROUP));
+    }
+    for (const { center, size } of map.barriers ?? []) {
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
+        .setTranslation(center.x, center.y, center.z)
+        .setCollisionGroups(BARRIER_GROUP));
     }
     for (const door of map.doors ?? []) {
       const colliders = door.leaves.map(leaf => this.world.createCollider(
@@ -78,8 +92,8 @@ export class LobbyPhysics {
   // Moves a character sideways as far as walls allow, ignoring the given door so it can slide out of it.
   shove(character: Character, delta: Vec3, doorId: string) {
     const ignore = new Set((this.doors.get(doorId)?.colliders ?? []).map(collider => collider.handle));
-    this.controller.computeColliderMovement(character.collider, { x: delta.x, y: 0, z: delta.z }, undefined, STATIC_GROUP,
-      collider => !ignore.has(collider.handle));
+    this.controller.computeColliderMovement(character.collider, { x: delta.x, y: 0, z: delta.z }, undefined,
+      character.confined ? CONFINED_GROUP : STATIC_GROUP, collider => !ignore.has(collider.handle));
     const moved = this.controller.computedMovement();
     const { position } = character.pose;
     this.reset(character, { ...character.pose, position: { x: position.x + moved.x, y: position.y, z: position.z + moved.z } });
@@ -115,16 +129,27 @@ export class LobbyPhysics {
       x: (localX * cos + localZ * sin) * scale,
       y: falling * FIXED_DT,
       z: (localZ * cos - localX * sin) * scale,
-    }, undefined, STATIC_GROUP);
+    }, undefined, character.confined ? CONFINED_GROUP : STATIC_GROUP);
     const delta = this.controller.computedMovement();
     const onGround = this.controller.computedGrounded();
+    const next = { x: position.x + delta.x, y: position.y + delta.y, z: position.z + delta.z };
+    const floor = this.floorUnder(next, character.confined ? CONFINED_GROUP : STATIC_GROUP);
+    if (floor !== undefined && floor > next.y && floor - next.y <= MAX_FLOOR_LIFT) next.y = floor + REST_HEIGHT;
     const pose = {
-      position: { x: position.x + delta.x, y: position.y + delta.y, z: position.z + delta.z },
+      position: next,
       verticalSpeed: onGround ? 0 : falling,
       grounded: onGround,
     };
     this.reset(character, pose);
     return pose;
+  }
+
+  // The top of the floor straight below a body standing at `feet`, if one lies within reach of its centre.
+  private floorUnder(feet: Vec3, groups: number): number | undefined {
+    const top = feet.y + CENTER_HEIGHT;
+    const hit = this.world.castRay(new RAPIER.Ray({ x: feet.x, y: top, z: feet.z }, { x: 0, y: -1, z: 0 }),
+      CENTER_HEIGHT + MAX_FLOOR_LIFT, true, undefined, groups);
+    return hit ? top - hit.timeOfImpact : undefined;
   }
 
   // True when nothing solid lies between the points. `ignoreDoor` leaves that door's own panels out.

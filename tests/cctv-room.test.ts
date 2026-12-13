@@ -1,0 +1,194 @@
+import type { AddressInfo } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Client } from '@colyseus/sdk';
+import type { Room } from '@colyseus/sdk';
+import { afterEach, expect, it } from 'vitest';
+import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, ROOM_TYPE, monitorDesk } from '@hop/shared';
+import type { CameraAnchor, CctvMonitor, CctvRequest, CctvStatus, MapDefinition, Movement, Vec3 } from '@hop/shared';
+import { HuntState } from '@hop/shared/hunt-state';
+import { PracticeState } from '@hop/shared/state';
+import { createServer } from '../packages/server/src/server.js';
+
+// Practice map: a monitor at the origin facing +z, three spawns in reach of it and three far away.
+const MONITOR: CctvMonitor = { id: 'desk-monitor', label: 'Monitor', position: { x: 0, y: 1.15, z: 0 }, facing: { x: 0, z: 1 } };
+const CAMERAS: CameraAnchor[] = [-9, -3, 3, 9].map((x, i) => ({
+  id: `cam-${i + 1}`, label: `Area ${i + 1}`, position: { x, y: 3, z: -9 }, lookAt: { x, y: 0, z: 0 },
+}));
+const PRACTICE_MAP: MapDefinition = {
+  id: 'cctv-test', name: 'CCTV test',
+  solids: [{ id: 'ground', center: { x: 0.3, y: -0.5, z: 0.3 }, size: { x: 30, y: 1, z: 30 }, color: '#ffffff' }, monitorDesk(MONITOR)],
+  spawns: [[0, 1.5], [0.8, 1.5], [-0.8, 1.5], [8, 8], [9, 8], [10, 8]].map(([x, z]) => ({ x, y: 0.05, z })),
+  interactions: [],
+  depth: { stations: [], cameras: CAMERAS, monitors: [MONITOR] },
+};
+
+type Seat = Pick<Room<unknown, PracticeState>, 'sessionId' | 'send' | 'connection' | 'leave' | 'roomId' | 'onMessage'> &
+  { state: PracticeState };
+const running: Awaited<ReturnType<typeof createServer>>[] = [];
+const rooms: Seat[] = [];
+afterEach(async () => {
+  await Promise.allSettled(rooms.splice(0).filter(room => room.connection.isOpen).map(room => room.leave()));
+  await Promise.allSettled(running.splice(0).map(({ server }) => server.gracefullyShutdown(false)));
+});
+
+async function start(options: Parameters<typeof createServer>[0]) {
+  const instance = await createServer({ handleSignals: false, ...options });
+  running.push(instance);
+  await instance.server.listen(0, '127.0.0.1');
+  return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
+}
+
+const poll = <T>(read: () => T, timeout = 4000) => expect.poll(read, { interval: 20, timeout });
+const lights = (room: Seat, ids = CAMERAS.map(camera => camera.id)) => ids.map(id => room.state.cctv.get(id)?.watchers ?? -1);
+function watch(room: Seat) {
+  const inbox: CctvStatus[] = [];
+  room.onMessage<CctvStatus>('cctv', status => inbox.push(status));
+  return {
+    inbox,
+    last: () => inbox.at(-1),
+    send: (request: CctvRequest) => room.send('cctv', request),
+  };
+}
+const feet = (room: Seat) => room.state.players.get(room.sessionId)!;
+
+it('lets several players watch different cameras at once and lights exactly the watched cameras for everyone', async () => {
+  const endpoint = await start({ map: PRACTICE_MAP });
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  rooms.push(a);
+  const others: Seat[] = [];
+  for (let i = 0; i < 3; i++) {
+    const seat = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+    rooms.push(seat);
+    others.push(seat);
+  }
+  const [b, c, far] = others;
+  await poll(() => far.state.players.size).toBe(4);
+  const [A, B, C, FAR] = [a, b, c, far].map(watch);
+  const open = { kind: 'open', monitorId: MONITOR.id } as const;
+  for (const room of [a, b, c, far]) expect(lights(room)).toEqual([0, 0, 0, 0]);
+
+  // Far from the monitor: refused, nothing lights up. There is no other way in.
+  FAR.send(open);
+  far.send('depth', { kind: 'camera', cameraId: 'cam-1' });
+  await poll(() => FAR.last()).toEqual({ open: false, reason: 'denied' });
+
+  // A watches camera 1, B camera 3, C camera 2. Every client sees the same three lights.
+  A.send(open);
+  await poll(() => A.last()).toEqual({ open: true, monitorId: MONITOR.id, cameraId: 'cam-1' });
+  B.send(open);
+  await poll(() => B.last()?.open).toBe(true);
+  B.send({ kind: 'select', cameraId: 'cam-3' });
+  C.send(open);
+  await poll(() => C.last()?.open).toBe(true);
+  C.send({ kind: 'select', cameraId: 'cam-2' });
+  for (const room of [a, b, c, far]) await poll(() => lights(room)).toEqual([1, 1, 1, 0]);
+  // Nobody else's view changed.
+  expect(A.last()).toMatchObject({ cameraId: 'cam-1' });
+  expect(B.last()).toMatchObject({ cameraId: 'cam-3' });
+  expect(C.last()).toMatchObject({ cameraId: 'cam-2' });
+
+  // A watcher stands still: movement input is ignored while watching.
+  const before = feet(a);
+  const stay = { x: before.x, z: before.z };
+  const near = (value: number, target: number) => Math.abs(value - target) < 0.001;
+  for (let seq = 1; seq <= 8; seq++) { a.send('input', { ...IDLE, x: 1, seq }); await delay(34); }
+  await poll(() => feet(a).ack).toBe(8);
+  expect(near(feet(a).x, stay.x) && near(feet(a).z, stay.z)).toBe(true);
+
+  // B moves to camera 1 as well: camera 1 has two viewers, camera 3 goes dark.
+  B.send({ kind: 'select', cameraId: 'cam-1' });
+  await poll(() => lights(far)).toEqual([2, 1, 0, 0]);
+  // A exits: camera 1 stays lit for B.
+  A.send({ kind: 'close' });
+  await poll(() => A.last()).toEqual({ open: false, reason: 'closed' });
+  await poll(() => lights(far)).toEqual([1, 1, 0, 0]);
+  // B disconnects while watching: camera 1 goes dark. C exits: everything is off.
+  await b.leave();
+  await poll(() => lights(far)).toEqual([0, 1, 0, 0]);
+  C.send({ kind: 'close' });
+  await poll(() => lights(far)).toEqual([0, 0, 0, 0]);
+  // After exiting, A can walk again.
+  for (let seq = 9; seq <= 20; seq++) { a.send('input', { ...IDLE, x: 1, seq }); await delay(34); }
+  await poll(() => feet(a).ack).toBe(20);
+  expect(feet(a).x).toBeGreaterThan(stay.x + 0.5);
+}, 20000);
+
+it('gives jailed hiders and seekers CCTV in a match, ends it on capture, and cuts every feed in a blackout', async () => {
+  const endpoint = await start({
+    huntMap: HUNT_FIXTURE, huntRules: { headStartSeconds: 0, huntSeconds: 60 }, huntRandomIndex: () => 0,
+  });
+  const options = { huntProtocol: HUNT_PROTOCOL };
+  const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
+  const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
+  // A third player keeps the round going after one hider is caught.
+  const bystander = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
+  rooms.push(host, other, bystander);
+  await poll(() => host.state.players.size).toBe(3);
+  host.send('hunt', { kind: 'start' });
+  await poll(() => host.state.round.phase).toBe('hunting');
+  const team = (room: Seat) => (room as unknown as Room<unknown, HuntState>).state.round.participants.get(room.sessionId);
+  const seeker = [host, other, bystander].find(room => team(room)?.team === 'seeker')!;
+  const hider = [host, other, bystander].find(room => room !== seeker && room !== bystander)!;
+  expect(team(bystander)?.team).toBe('hider');
+  const ids = HUNT_FIXTURE.depth!.cameras.map(camera => camera.id);
+  const [H, S] = [hider, seeker].map(watch);
+  const open = { kind: 'open', monitorId: 'cell-monitor' } as const;
+
+  // A free hider and the seeker walk up to the cell monitor and watch different cameras.
+  await walkTo(hider, { x: 5, y: 0, z: 1 });
+  await walkTo(hider, { x: 5, y: 0, z: 2.9 });
+  await walkTo(seeker, { x: 5, y: 0, z: 1 });
+  // The seeker stays outside the open cell front, within reach of the monitor.
+  await walkTo(seeker, { x: 5.4, y: 0, z: 1.8 });
+  H.send(open);
+  await poll(() => H.last()).toMatchObject({ open: true, cameraId: ids[0] });
+  S.send(open);
+  await poll(() => S.last()?.open).toBe(true);
+  S.send({ kind: 'select', cameraId: ids[1] });
+  await poll(() => lights(hider, ids)).toEqual([1, 1]);
+
+  // The seeker stops watching to tag the hider. Being moved to the jail ends the hider's session.
+  S.send({ kind: 'close' });
+  seeker.send('hunt', { kind: 'tag', targetId: hider.sessionId });
+  await poll(() => team(hider)?.status).toBe('jailed');
+  await poll(() => H.last()).toEqual({ open: false, reason: 'lost-access' });
+  await poll(() => lights(seeker, ids)).toEqual([0, 0]);
+
+  // Jailed, the hider can use the cell monitor again.
+  H.send(open);
+  await poll(() => H.last()?.open).toBe(true);
+  S.send(open);
+  await poll(() => S.last()?.open).toBe(true);
+  await poll(() => lights(seeker, ids)).toEqual([2, 0]);
+
+  // A blackout cuts every feed and turns every light off; nobody can reopen until it ends.
+  host.send('depth', { kind: 'blackout' });
+
+  expect(host.state.round.phase).toBe('hunting');
+  await poll(() => H.last()).toEqual({ open: false, reason: 'blackout' });
+  await poll(() => S.last()).toEqual({ open: false, reason: 'blackout' });
+  await poll(() => lights(hider, ids)).toEqual([0, 0]);
+  H.send(open);
+  await delay(200);
+  expect(H.last()).toEqual({ open: false, reason: 'blackout' });
+  expect(lights(hider, ids)).toEqual([0, 0]);
+}, 30000);
+
+async function walkTo(room: Seat, goal: Vec3) {
+  let seq = feet(room).ack;
+  const input = (value: Partial<Movement>) => room.send('input', { ...IDLE, ...value, seq: ++seq });
+  for (let i = 0; i < 150; i++) {
+    const from = feet(room);
+    const dx = goal.x - from.x;
+    const dz = goal.z - from.z;
+    const gap = Math.hypot(dx, dz);
+    if (gap < 0.25) break;
+    const scale = 1 / Math.max(gap, 0.85);
+    input({ x: dx * scale, z: dz * scale });
+    await delay(34);
+  }
+  input({});
+  await delay(150);
+  const at = feet(room);
+  if (Math.hypot(goal.x - at.x, goal.z - at.z) > 0.4) throw new Error(`Did not reach (${goal.x}, ${goal.z}); at ${at.x}, ${at.z}`);
+}

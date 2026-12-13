@@ -148,11 +148,11 @@ form select, .play-screen select, .play-screen input {
   font: inherit;
   min-width: 0;
 }
-.round-hud, .depth-tools, .camera-status, .depth-modal, .depth-notice, .depth-nearby {
+.round-hud, .depth-tools, .depth-modal, .depth-notice, .depth-nearby {
   position: absolute;
   z-index: 2;
 }
-.round-hud, .depth-tools, .camera-status, .depth-modal, .depth-notice {
+.round-hud, .depth-tools, .depth-modal, .depth-notice {
   background: #15241df5;
   border: 1px solid #ffffff42;
   border-radius: 0.65rem;
@@ -205,10 +205,9 @@ form select, .play-screen select, .play-screen input {
 .depth-nearby { bottom: 12%; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; max-width: 88vw; }
 .depth-nearby form { width: auto; background: var(--ink); padding: 0.35rem 0.5rem; border-radius: 0.45rem; }
 .depth-nearby input { width: 4rem; }
-.depth-notice, .camera-status { left: 50%; transform: translateX(-50%); top: 1rem; padding: 0.55rem 0.75rem; margin: 0; }
+.depth-notice { left: 50%; transform: translateX(-50%); top: 1rem; padding: 0.55rem 0.75rem; margin: 0; }
 .depth-notice.alert { border-color: #e99572; }
 .depth-notice.reward { border-color: var(--accent); }
-.camera-status { top: 4rem; display: flex; gap: 0.6rem; align-items: center; }
 .blackout-vignette, .shot-flash { position: absolute; inset: 0; pointer-events: none; }
 .blackout-vignette { background: radial-gradient(ellipse, transparent, #080e13b8); }
 .shot-flash { animation: splash-fade 0.22s ease-out forwards; background: radial-gradient(circle, #a7eaf875, transparent 37%); }
@@ -265,3 +264,71 @@ form select, .play-screen select, .play-screen input {
 
 /* Camera perspective toggle */
 .play-screen .camera-toggle { font-weight: 800; font-variant-numeric: tabular-nums; min-width: 4.2rem; }
+
+/* CCTV: the live feed is the 3D view itself; this frame darkens everything around a large central screen. */
+.cctv {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.7rem;
+  padding: 1.1rem 4vw;
+  pointer-events: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* The screen is a window onto the 3D view, which draws the camera feed: hide the game's own panels behind it. */
+.play-screen:has(> .cctv) > :not(.yard, .cctv, .render-error) { visibility: hidden; }
+.cctv-screen {
+  border: 3px solid #2f3a35;
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax rgba(9, 12, 11, 0.94), inset 0 0 60px rgba(0, 0, 0, 0.55);
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px);
+}
+.cctv-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2rem;
+  color: #d6f5e4;
+  pointer-events: auto;
+}
+.cctv-bar strong { font-size: 1.05rem; letter-spacing: 0.04em; }
+.cctv-bar time, .cctv-bar span { color: #9fc3b0; }
+.cctv-rec { color: #ff4d42 !important; font-weight: 700; }
+.cctv-rec::before {
+  content: '';
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: #ff3b30;
+  animation: cctv-blink 1.2s steps(2, start) infinite;
+}
+@keyframes cctv-blink { to { visibility: hidden; } }
+.cctv-bar button {
+  font: inherit;
+  color: #e6fff0;
+  background: #1b2420;
+  border: 1px solid #3c4d45;
+  border-radius: 6px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+.cctv-bar button:hover:not(:disabled) { background: #26332d; }
+.cctv-bar .cctv-exit { border-color: #8a3b35; background: #3a1916; }
+.cctv-message {
+  position: fixed;
+  left: 50%;
+  bottom: 6rem;
+  transform: translateX(-50%);
+  z-index: 30;
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  border-radius: 6px;
+  background: rgba(20, 24, 22, 0.88);
+  color: #ffd9d4;
+}

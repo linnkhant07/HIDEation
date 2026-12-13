@@ -8,3 +8,4 @@ export * from './depth.js';
 export * from './items.js';
 export * from './lockers.js';
 export * from './doors.js';
+export * from './cctv.js';

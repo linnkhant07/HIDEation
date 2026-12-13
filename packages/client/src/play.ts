@@ -2,7 +2,7 @@ import {
   FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, distance, doorPrompt, huntMovementSpeeds, itemType,
   lockerAction, lockerPrompt, lockerReach, useText,
 } from '@hop/shared';
-import type { CameraView, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, Vec3 } from '@hop/shared';
+import type { InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, Vec3 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
 import type { PracticeState } from '@hop/shared/state';
@@ -43,7 +43,8 @@ const GAME_KEYS = new Set([
 export function startPlay(host: HTMLElement, connection: PracticeConnection | null, report: (readout: Readout) => void,
   onFailure: (message: string) => void, fixture = false,
   overlay: () => {
-    paused?: boolean; view?: CameraView; marker?: Vec3; actions?: () => readonly NearbyAction[]; capture?: () => void;
+    // `cctv` is the camera this player is watching; the view is drawn from it.
+    paused?: boolean; cctv?: string; marker?: Vec3; actions?: () => readonly NearbyAction[]; capture?: () => void;
   } = () => ({})) {
   const hunt = !!connection && isHunt(connection.name);
   const map = roomMap(connection?.name);
@@ -112,9 +113,13 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (overlay().paused) return false;
     if (!round || round.phase === 'waiting') return true;
     const self = localHunt();
+    if (self?.status === 'jailed') return round.phase === 'hunting';
     return self?.status === 'active' && self.stunnedUntilTick <= round.tick &&
       (round.phase === 'hunting' || (round.phase === 'head-start' && self.team === 'hider'));
   }
+  // Jailed hiders move like everyone else but collide with the jail's doorways, and cannot use doors or lockers.
+  const jailed = () => !!round && (round.phase === 'head-start' || round.phase === 'hunting') &&
+    localHunt()?.status === 'jailed';
 
   void import('@hop/shared/physics').then(async ({ initializePhysics, LobbyPhysics }) => {
     await initializePhysics();
@@ -146,6 +151,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         doorApplied.set(id, door.angle);
       }
     }
+    if (state.cctv) yard.syncCctv(new Map(Array.from(state.cctv, ([id, slot]) => [id, slot.watchers])));
     bag = Array.from(state.bags?.get(room.sessionId)?.items ?? [], ([id, count]) => [id, count]);
     if (round) {
       for (const [id, item] of round.items) if (item.status === 'available') active.add(id);
@@ -161,6 +167,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     local ??= physics.addCharacter(snapshot.position);
     pending = pending.filter(frame => frame.seq > snapshot.ack);
     physics.reset(local, snapshot);
+    local.confined = jailed();
     if (canMove()) for (const frame of pending) physics.move(local, frame, speeds());
   }
   room.onStateChange(receive);
@@ -222,7 +229,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   }
   // Doors, switches and the overlay's stations, rescue posts, passes and exits, for when nothing is aimed at.
   function nearbyActions(): NearbyAction[] {
-    const doors = Array.from(doorStates.keys(), id => {
+    const doors = jailed() ? [] : Array.from(doorStates.keys(), id => {
       const spec = doorSpecs.get(id)!;
       const door = doorInteraction(id);
       return door && { ...door, position: spec.center, range: 1.6 };
@@ -287,6 +294,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     while (accumulated >= FIXED_DT) {
       accumulated -= FIXED_DT;
       if (!local || !physics || !room.connection.isOpen) continue;
+      local.confined = jailed();
       const movable = canMove();
       const input: InputFrame = {
         seq: ++seq,
@@ -317,13 +325,14 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (round) {
       players = players.filter(player => round!.participants.get(player.id)?.status !== 'escaped' || player.id === room.sessionId);
     }
-    const fixed = map.depth?.cameras.find(camera => camera.id === overlayState.view?.id);
+    // Watching CCTV: draw the live scene, everyone included, from the chosen camera's lens.
+    const fixed = overlayState.cctv ? map.depth?.cameras.find(camera => camera.id === overlayState.cctv) : undefined;
     const mode = cameraMode.get();
     cameraBlend = stepBlend(cameraBlend, mode, dt);
     // Ease the view into the new perspective's look-up and look-down limits instead of snapping.
     pitch += (clampPitch(mode, pitch) - pitch) * Math.min(1, dt * 10);
     const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
-    yard.render(fixed ? overlayState.view!.players : players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
+    yard.render(players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
       fixed, blackout, overlayState.marker, cameraBlend);
     // One target for E and right click: what the center dot is on first, otherwise the best nearby action.
     lockerTarget = undefined;
@@ -331,7 +340,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     interaction = undefined;
     if (local && !fixed && !overlayState.paused && canUseWorld()) {
       const chest = { ...local.pose.position, y: local.pose.position.y + 1 };
-      const hit = yard.aim();
+      // Jailed hiders cannot use doors or lockers; their aim still stops at them.
+      const hit = jailed() ? undefined : yard.aim();
       lockerTarget = aimLocker(chest, hit);
       if (hit?.kind === 'door' && doorReachable(chest, hit.doorId)) doorTarget = hit.doorId;
       const aimed = lockerTarget ? lockerInteraction(lockerTarget) : doorTarget ? doorInteraction(doorTarget) : undefined;
