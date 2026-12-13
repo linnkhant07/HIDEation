@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { itemType, lockerPrompt } from '@hop/shared';
-import type { LockerPickup, MapDefinition } from '@hop/shared';
+import { itemType } from '@hop/shared';
+import type { LockerPickup } from '@hop/shared';
 import type { PracticeConnection } from './network';
 import type { Readout } from './play';
 
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 
-// Crosshair, locker prompt, pickup message and the Tab inventory.
-export function LockerHud({ room, map, readout, open, setOpen }: {
+// Crosshair, the E / right click prompt, pickup message and the Tab inventory.
+export function LockerHud({ room, readout, open, setOpen }: {
   room: PracticeConnection;
-  map: MapDefinition;
   readout?: Readout;
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -42,15 +41,13 @@ export function LockerHud({ room, map, readout, open, setOpen }: {
     };
   }, [room, setOpen]);
 
-  const target = readout?.locker;
-  const spec = target && map.lockers?.find(locker => locker.id === target.lockerId);
-  const prompt = target && spec && lockerPrompt(spec, target.open, itemType(target.item)?.name, target.part);
+  const prompt = readout?.prompt;
   const bag = readout?.bag ?? [];
   const total = bag.reduce((sum, [, count]) => sum + count, 0);
 
   return <>
     {readout?.aiming && <div className={prompt ? 'crosshair targeting' : 'crosshair'} aria-hidden="true" />}
-    {prompt && <div className="locker-prompt" role="status" data-testid="locker-prompt" data-action={prompt.action}>
+    {prompt && <div className="interaction-prompt" role="status" data-testid="interaction-prompt" data-action={prompt.action}>
       <strong>{prompt.title}</strong>
       {prompt.hint && <span>{prompt.hint}</span>}
     </div>}

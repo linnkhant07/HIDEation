@@ -2,17 +2,28 @@ import * as THREE from 'three';
 import type { MapDefinition, Vec3 } from '@hop/shared';
 import { createLockerViews } from './locker-view';
 import type { LockerHit, LockerSnapshot } from './locker-view';
+import { createDoorViews } from './door-view';
+import type { DoorHit } from './door-view';
 
 type Views = ReturnType<typeof createLockerViews>;
+type Doors = ReturnType<typeof createDoorViews>;
+// What the center of the screen is on: a locker part or a door.
+export type AimHit = (LockerHit & { kind: 'locker' }) | (DoorHit & { kind: 'door' });
 const AIM_RANGE = 12;
 
-// Finds the locker part along a ray. Walls, shelves and any other solid in `blockers` stop the ray.
-export function createLockerAim(views: Views, blockers: readonly THREE.Object3D[]) {
+// Finds the locker part or door along a ray. Walls, shelves, doors and any other solid in `blockers` stop the ray.
+export function createLockerAim(views: Views, blockers: readonly THREE.Object3D[], doors?: Doors) {
   const ray = new THREE.Raycaster();
   const center = new THREE.Vector2(0, 0);
-  const cast = (): LockerHit | undefined => {
+  const cast = (): AimHit | undefined => {
     ray.far = AIM_RANGE;
-    return views.resolve(ray.intersectObjects([...blockers, ...views.targets], false));
+    const hits = ray.intersectObjects([...blockers, ...views.targets, ...(doors?.targets ?? [])], false);
+    const locker = views.resolve(hits);
+    if (locker) return { kind: 'locker', ...locker };
+    // Closed locker openings and hidden items do not stop the ray; the first other thing decides.
+    const first = hits.find(hit => !hit.object.userData.locker);
+    const doorId = first && doors?.doorOf(first.object);
+    return doorId ? { kind: 'door', doorId } : undefined;
   };
   return {
     // The locker under the center of the screen.
@@ -38,11 +49,14 @@ export function createAimWorld(map: MapDefinition) {
     return mesh;
   });
   const views = createLockerViews(scene, map.lockers ?? []);
-  const aim = createLockerAim(views, blockers);
+  const doors = createDoorViews(scene, map.doors ?? []);
+  const aim = createLockerAim(views, blockers, doors);
   return {
-    sync(states: ReadonlyMap<string, LockerSnapshot>) {
+    sync(states: ReadonlyMap<string, LockerSnapshot>, doorAngles: ReadonlyMap<string, number> = new Map()) {
       views.sync(states, 0);
       views.update(1e9);
+      doors.sync(doorAngles);
+      doors.update(1e9);
       scene.updateMatrixWorld(true);
     },
     aim: (eye: Vec3, target: Vec3) => aim.fromPoints(eye, target),

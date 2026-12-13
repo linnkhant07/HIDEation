@@ -8,6 +8,7 @@ import type { Character } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
 import { Puzzle } from './puzzles.js';
 import { LockerSystem } from './lockers.js';
+import { DoorSystem } from './doors.js';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
 
@@ -25,6 +26,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected lockerChance = LOCKER_ITEM_CHANCE;
   protected lockerRandom: () => number = () => randomInt(0, 2 ** 32) / 2 ** 32;
   protected lockers!: LockerSystem;
+  protected doors!: DoorSystem;
 
   async onCreate() {
     this.roomId = randomBytes(5).toString('hex').toUpperCase();
@@ -37,10 +39,15 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       random: this.lockerRandom,
       now: () => this.clock.elapsedTime,
       canReach: (id, point, range) => this.canReach(id, point, range),
-      canUse: id => this.state.players.has(id) && !this.playingPuzzle(id) && this.canUseLockers(id),
+      canUse: id => this.canUseObjects(id),
       picked: (id, pickup) => this.clients.getById(id)?.send('pickup', pickup),
     });
     this.lockers.fill();
+    this.doors = new DoorSystem(this.state, this.map.doors ?? [], this.physics, {
+      canUse: id => this.canUseObjects(id),
+      canReach: (id, point, range, doorId) => this.canReach(id, point, range, doorId),
+      characters: () => Array.from(this.sessions.values(), session => session.character),
+    });
     this.onMessage<unknown>('input', (client, payload) => {
       const input = readInput(payload);
       const session = this.sessions.get(client.sessionId);
@@ -53,6 +60,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('depth', (client, payload) => this.depthRequest(client, payload));
     this.onMessage<unknown>('interact', (client, payload) => this.interact(client.sessionId, payload));
     this.onMessage<unknown>('locker', (client, payload) => this.lockers.request(client.sessionId, payload));
+    this.onMessage<unknown>('door', (client, payload) => this.doors.request(client.sessionId, payload));
     this.setSimulationInterval(() => this.tick(), FIXED_DT * 1000);
   }
 
@@ -88,7 +96,12 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
 
   protected canMove(_id: string): boolean { return true; }
 
-  protected canUseLockers(_id: string): boolean { return true; }
+  // Whether a player may use lockers and doors right now. Matches add their own conditions.
+  private canUseObjects(id: string) {
+    return this.state.players.has(id) && !this.playingPuzzle(id) && this.canUseWorld(id);
+  }
+
+  protected canUseWorld(_id: string): boolean { return true; }
 
   protected speeds(_id: string): MovementSpeeds | undefined { return undefined; }
 
@@ -103,11 +116,11 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     });
   }
 
-  protected canReach(id: string, target: Vec3, range: number) {
+  protected canReach(id: string, target: Vec3, range: number, ignoreDoor?: string) {
     const feet = this.sessions.get(id)?.character.pose.position;
     if (!feet) return false;
     const origin = { x: feet.x, y: feet.y + 1, z: feet.z };
-    return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target);
+    return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target, ignoreDoor);
   }
 
   protected playingPuzzle(id: string) { return this.puzzles.get(id)?.status === 'playing'; }
@@ -174,6 +187,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   }
 
   protected tick() {
+    // Doors move first so they can push players before this tick's movement.
+    this.doors.step(FIXED_DT);
     const now = Date.now();
     for (const [id, puzzle] of this.puzzles) if (now >= puzzle.expiresAt) this.cancelPuzzle(id, 'expired');
     for (const [id, player] of this.state.players) {

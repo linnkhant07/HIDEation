@@ -58,6 +58,19 @@ export class LockerSlot extends Schema {
 }
 defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string' });
 
+// One door's shared state. open is where the door is heading; angle is where it is now (0 closed, 90 degrees open).
+export class DoorSlot extends Schema {
+  declare open: boolean;
+  declare angle: number;
+  declare by: string;
+
+  constructor() {
+    super();
+    Object.assign(this, { open: false, angle: 0, by: '' });
+  }
+}
+defineTypes(DoorSlot, { open: 'boolean', angle: 'float32', by: 'string' });
+
 // A player's collected items: item type ID -> quantity.
 export class Bag extends Schema {
   declare items: MapSchema<number>;
@@ -76,6 +89,7 @@ export class PracticeState extends Schema {
   declare interactions: MapSchema<Interaction>;
   declare lockers: MapSchema<LockerSlot>;
   declare bags: MapSchema<Bag>;
+  declare doors: MapSchema<DoorSlot>;
 
   constructor() {
     super();
@@ -85,9 +99,10 @@ export class PracticeState extends Schema {
     this.interactions = new MapSchema<Interaction>();
     this.lockers = new MapSchema<LockerSlot>();
     this.bags = new MapSchema<Bag>();
+    this.doors = new MapSchema<DoorSlot>();
   }
 }
 defineTypes(PracticeState, {
   phase: 'string', mapId: 'string', players: { map: Player }, interactions: { map: Interaction },
-  lockers: { map: LockerSlot }, bags: { map: Bag },
+  lockers: { map: LockerSlot }, bags: { map: Bag }, doors: { map: DoorSlot },
 });

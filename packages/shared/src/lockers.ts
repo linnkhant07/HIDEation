@@ -1,4 +1,5 @@
 import type { Box, Vec3 } from './contracts.js';
+import { useText } from './doors.js';
 import type { ItemModel } from './items.js';
 
 // Chance that a locker holds an item when contents are rolled. The server can override it (HOP_LOCKER_ITEM_CHANCE).
@@ -76,11 +77,9 @@ export function lockerAction(open: boolean, hasItem: boolean, part: LockerAimPar
 
 export function lockerPrompt(locker: LockerSpec, open: boolean, itemName: string | undefined, part: LockerAimPart) {
   const action = lockerAction(open, !!itemName, part);
-  if (action === 'open') return { action, title: `${locker.label} - Press E to Open` };
-  if (action === 'pickup') return { action, title: `${itemName} - Press E to Pick Up` };
-  return itemName
-    ? { action, title: `${locker.label} - Press E to Close` }
-    : { action, title: `${locker.label} - Empty`, hint: 'Press E to Close' };
+  if (action === 'open') return { action, title: `${locker.label} - ${useText('Open')}` };
+  if (action === 'pickup') return { action, title: `${itemName} - ${useText('Pick Up')}` };
+  return { action, title: `${locker.label} - ${useText('Close')}`, hint: itemName ? undefined : 'Empty' };
 }
 
 const at = (x: number, y: number, z: number): Vec3 => ({ x, y, z });

@@ -68,8 +68,8 @@ export class HuntRoom extends PracticeRoom {
       (this.round.phase === 'head-start' && player.team === 'hider'));
   }
 
-  // Both teams can use lockers. During a round a player must be active and free to act.
-  protected override canUseLockers(id: string) {
+  // Both teams can use lockers and doors. During a round a player must be active and free to act.
+  protected override canUseWorld(id: string) {
     if (!this.playing) return true;
     const player = this.round.participants.get(id);
     return player?.status === 'active' && player.stunnedUntilTick <= this.round.tick &&
@@ -220,6 +220,7 @@ export class HuntRoom extends PracticeRoom {
     round.remainingMs = Math.ceil(this.deadline * 1000 / SIM_HZ);
     this.depth.reset();
     this.lockers.reset();
+    this.doors.reset();
     void this.lock();
   }
 

@@ -22,7 +22,7 @@ it('targets exactly the locker under the aim, up to the edges of each closely st
     const edgeX = locker.door.width / 2 - 0.02;
     const edgeY = locker.door.height / 2 - 0.02;
     for (const [dx, dy] of [[0, 0], [edgeX, 0], [-edgeX, 0], [0, edgeY], [0, -edgeY]]) {
-      expect(aim(locker, dx, dy), `${locker.id} at ${dx},${dy}`).toEqual({ lockerId: locker.id, part: 'door' });
+      expect(aim(locker, dx, dy), `${locker.id} at ${dx},${dy}`).toEqual({ kind: 'locker', lockerId: locker.id, part: 'door' });
     }
   }
 });
@@ -38,14 +38,14 @@ it('picks the item inside an open locker, the empty opening, or the swung door, 
   sync(states);
 
   // Aim at the item itself: it sits low in the middle of the locker.
-  expect(aim(top, 0, -0.1)).toEqual({ lockerId: top.id, part: 'item' });
+  expect(aim(top, 0, -0.1)).toEqual({ kind: 'locker', lockerId: top.id, part: 'item' });
   // The office locker's item rests on its shelf 1.2 m up; the door center is 1 m up.
-  expect(aim(office, 0, 0.3)).toEqual({ lockerId: office.id, part: 'item' });
+  expect(aim(office, 0, 0.3)).toEqual({ kind: 'locker', lockerId: office.id, part: 'item' });
   // Inside an empty open locker the opening is the target, and the closed neighbour beside it stays its own target.
-  expect(aim(below, -0.2, 0)).toEqual({ lockerId: below.id, part: 'opening' });
-  expect(aim(LOCKERS[2])).toEqual({ lockerId: LOCKERS[2].id, part: 'door' });
+  expect(aim(below, -0.2, 0)).toEqual({ kind: 'locker', lockerId: below.id, part: 'opening' });
+  expect(aim(LOCKERS[2])).toEqual({ kind: 'locker', lockerId: LOCKERS[2].id, part: 'door' });
 
   // Close everything again: the item hides behind the door and only the door can be targeted.
   sync(closed().set(top.id, { open: false, item: 'small-package' }));
-  expect(aim(top, 0, -0.1)).toEqual({ lockerId: top.id, part: 'door' });
+  expect(aim(top, 0, -0.1)).toEqual({ kind: 'locker', lockerId: top.id, part: 'door' });
 });

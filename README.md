@@ -11,7 +11,7 @@ Use Node.js 22.12+ on the 22.x line, or Node.js 24+, and pnpm 10.34.9.
 pnpm dev
 ```
 
-Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view or use the arrow keys to look, Shift to sprint, C to sneak, E to use what the center dot is on, Tab for the inventory, and V to switch between first and third person. The development game server listens on port 2567.
+Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view or use the arrow keys to look, Shift to sprint, C to sneak, E or right click to use whatever the prompt shows (doors, lockers, stations, rescue, exits), F to tag as a seeker, Tab for the inventory, and V to switch between first and third person. The development game server listens on port 2567.
 
 For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the room code. The devices must be on the same network and able to reach TCP ports 5173 and 2567. The browser uses the page’s hostname for the game server.
 
@@ -33,5 +33,7 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 [Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, three capture modes, CCTV, and blackout on the fixture and Office Tower.
 
 [Lockers, items and inventory](docs/LOCKERS.md): every Office Tower locker can be opened and searched. Press Tab for the inventory.
+
+[Doors and interaction](docs/DOORS.md): Office Tower rooms have solid doors that anyone can open and close. E and right click share one interaction system.
 
 [First- and third-person camera](docs/CAMERA.md): switch with V or the 1P / 3P button. Set the starting view in `packages/client/src/camera.ts`.

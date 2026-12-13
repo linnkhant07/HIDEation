@@ -159,14 +159,13 @@ function App() {
             </div>
           </header>
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
-          <LockerHud key={`lockers-${room.roomId}`} room={room} map={map} readout={readout}
+          <LockerHud key={`lockers-${room.roomId}`} room={room} readout={readout}
             open={showInventory} setOpen={setShowInventory} />
           {showRoster && <ul className="roster" aria-label="Room players">
             {readout?.roster.map(player => <li key={player.id}>{player.name}{player.id === room.sessionId && ' (you)'}
               {readout.round?.participants.has(player.id) && <small> · {readout.round.participants.get(player.id)?.team}</small>}
             </li>)}
           </ul>}
-          {readout?.nearby && <div className="interact"><kbd>E</kbd> Toggle {readout.nearby.label.toLowerCase()}</div>}
           <footer className="hud-bar">
             {readout?.nearby && <div className="hud-status">
               <span className={readout.nearbyActive ? 'signal active' : 'signal'} />
@@ -186,7 +185,7 @@ function App() {
           {showControls && <aside className="controls" aria-label="Controls">
             <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
             <p>Click the 3D view or use arrow keys to look</p>
-            <p><kbd>E</kbd> Use what the center dot is on <kbd>Tab</kbd> Inventory</p>
+            <p><kbd>E</kbd> / <kbd>Right click</kbd> Use the prompt (doors, lockers, rescue…) <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
             <p><kbd>V</kbd> Switch first and third person</p>
             <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
           </aside>}

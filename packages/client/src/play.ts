@@ -1,5 +1,6 @@
 import {
-  FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, distance, huntMovementSpeeds, lockerAction, lockerReach,
+  FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, distance, doorPrompt, huntMovementSpeeds, itemType,
+  lockerAction, lockerPrompt, lockerReach, useText,
 } from '@hop/shared';
 import type { CameraView, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, Vec3 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
@@ -11,6 +12,8 @@ import { createYard } from './yard';
 import { PlayerTrail } from './player-trail';
 import type { LockerSnapshot } from './locker-view';
 import { cameraMode, clampPitch, modeBlend, stepBlend } from './camera';
+import { chooseInteraction, chooseNearby, createUseInput } from './interaction';
+import type { Interaction, NearbyAction } from './interaction';
 
 // The locker part the player is aiming at and can reach.
 export type LockerTarget = Readonly<{ lockerId: string; part: LockerAimPart; open: boolean; item: string }>;
@@ -18,6 +21,8 @@ export type LockerTarget = Readonly<{ lockerId: string; part: LockerAimPart; ope
 export type Readout = {
   self?: PlayerState;
   locker?: LockerTarget;
+  // What E and right click will do right now.
+  prompt?: Pick<Interaction, 'title' | 'hint' | 'action'>;
   // Collected items as [item type ID, quantity].
   bag: readonly (readonly [string, number])[];
   aiming: boolean;
@@ -37,7 +42,9 @@ const GAME_KEYS = new Set([
 
 export function startPlay(host: HTMLElement, connection: PracticeConnection | null, report: (readout: Readout) => void,
   onFailure: (message: string) => void, fixture = false,
-  overlay: () => { paused?: boolean; view?: CameraView; marker?: Vec3; interact?: () => boolean; capture?: () => void } = () => ({})) {
+  overlay: () => {
+    paused?: boolean; view?: CameraView; marker?: Vec3; actions?: () => readonly NearbyAction[]; capture?: () => void;
+  } = () => ({})) {
   const hunt = !!connection && isHunt(connection.name);
   const map = roomMap(connection?.name);
   const yard = createYard(host, map);
@@ -82,6 +89,13 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   let lockerStates = new Map<string, LockerSnapshot>();
   let bag: [string, number][] = [];
   let lockerTarget: LockerTarget | undefined;
+  let interaction: Interaction | undefined;
+  // Each door's synced state, and the angle last given to local physics.
+  let doorStates = new Map<string, { open: boolean; angle: number }>();
+  const doorApplied = new Map<string, number>();
+  const doorSpecs = new Map((map.doors ?? []).map(door => [door.id, door]));
+  const doorSentAt = new Map<string, number>();
+  const use = createUseInput(() => interaction);
   // Camera only: switching perspective never changes the player's position, yaw or movement.
   let cameraBlend = modeBlend(cameraMode.get());
   const lockerSpecs = new Map((map.lockers ?? []).map(locker => [locker.id, locker]));
@@ -106,6 +120,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     await initializePhysics();
     if (disposed) return;
     physics = new LobbyPhysics(map);
+    doorApplied.clear();
     receive(room.state);
   }).catch(() => {
     if (!disposed) onFailure('The physics engine could not load.');
@@ -120,6 +135,16 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (state.lockers) {
       lockerStates = new Map(Array.from(state.lockers, ([id, slot]) => [id, { open: slot.open, item: slot.item }]));
       yard.syncLockers(lockerStates);
+    }
+    if (state.doors) {
+      doorStates = new Map(Array.from(state.doors, ([id, slot]) => [id, { open: slot.open, angle: slot.angle }]));
+      yard.syncDoors(new Map(Array.from(doorStates, ([id, door]) => [id, door.angle])));
+      // Local prediction collides with doors where the server has them.
+      for (const [id, door] of doorStates) {
+        if (!physics || doorApplied.get(id) === door.angle) continue;
+        physics.setDoorAngle(id, door.angle);
+        doorApplied.set(id, door.angle);
+      }
     }
     bag = Array.from(state.bags?.get(room.sessionId)?.items ?? [], ([id, count]) => [id, count]);
     if (round) {
@@ -147,11 +172,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (event.ctrlKey && (event.code === 'KeyC' || event.code === 'KeyA')) return;
     event.preventDefault();
     keys.add(event.code);
-    if (event.code === 'KeyE' && !event.repeat) {
-      // An aimed locker takes priority over nearby stations and switches. One press sends one request.
-      if (lockerTarget) useLocker(lockerTarget);
-      else if (!overlay().interact?.() && nearby) room.send('interact', { id: nearby.id });
-    }
+    // E and right click share one use: whatever the prompt shows.
+    if (event.code === 'KeyE' && !event.repeat) use();
     if (event.code === 'KeyF' && !event.repeat) overlay().capture?.();
     if (event.code === 'KeyV' && !event.repeat) cameraMode.toggle();
   }
@@ -164,21 +186,66 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const request: LockerRequest = { kind, lockerId: target.lockerId };
     room.send('locker', request);
   }
-  function aimLocker(origin: Vec3): LockerTarget | undefined {
-    if (!canMove() && round?.phase !== 'finished') return;
-    const hit = yard.aim();
-    const spec = hit && lockerSpecs.get(hit.lockerId);
+  const canUseWorld = () => canMove() || round?.phase === 'finished';
+  function aimLocker(origin: Vec3, hit: ReturnType<typeof yard.aim>): LockerTarget | undefined {
+    if (hit?.kind !== 'locker') return;
+    const spec = lockerSpecs.get(hit.lockerId);
     const state = spec && lockerStates.get(spec.id);
-    if (!hit || !spec || !state) return;
+    if (!spec || !state) return;
     const reach = lockerReach(spec);
     if (distance(origin, reach) > INTERACT_DISTANCE || !physics?.hasLineOfSight(origin, reach)) return;
-    return { ...hit, ...state };
+    return { lockerId: hit.lockerId, part: hit.part, ...state };
+  }
+  function lockerInteraction(target: LockerTarget): Interaction | undefined {
+    const spec = lockerSpecs.get(target.lockerId);
+    if (!spec) return;
+    const prompt = lockerPrompt(spec, target.open, itemType(target.item)?.name, target.part);
+    return { key: `locker:${spec.id}:${prompt.action}`, ...prompt, run: () => useLocker(target) };
+  }
+  function doorReachable(origin: Vec3, id: string) {
+    const spec = doorSpecs.get(id);
+    return !!spec && distance(origin, spec.center) <= INTERACT_DISTANCE && !!physics?.hasLineOfSight(origin, spec.center, id);
+  }
+  function doorInteraction(id: string): Interaction | undefined {
+    const state = doorStates.get(id);
+    if (!state) return;
+    return {
+      key: `door:${id}:${state.open}`, door: id, title: doorPrompt(state.open), action: state.open ? 'close-door' : 'open-door',
+      run: () => {
+        // A door ignores a second press until its swing has had time to start on the server.
+        const now = performance.now();
+        if (now - (doorSentAt.get(id) ?? -Infinity) < 250) return;
+        doorSentAt.set(id, now);
+        room.send('door', { kind: 'toggle', doorId: id });
+      },
+    };
+  }
+  // Doors, switches and the overlay's stations, rescue posts, passes and exits, for when nothing is aimed at.
+  function nearbyActions(): NearbyAction[] {
+    const doors = Array.from(doorStates.keys(), id => {
+      const spec = doorSpecs.get(id)!;
+      const door = doorInteraction(id);
+      return door && { ...door, position: spec.center, range: 1.6 };
+    }).filter(entry => !!entry);
+    const switches = map.interactions.map(point => ({
+      key: `switch:${point.id}`, position: point.position, action: 'toggle',
+      title: `${point.label} - ${useText(active.has(point.id) ? 'Turn Off' : 'Turn On')}`,
+      run: () => room.send('interact', { id: point.id }),
+    }));
+    return [...(overlay().actions?.() ?? []), ...doors, ...switches];
   }
   function resetKeys() { keys.clear(); dragging = false; }
   function rotate(dx: number, dy: number) {
     yaw = Math.atan2(Math.sin(yaw - dx), Math.cos(yaw - dx));
     pitch = clampPitch(cameraMode.get(), pitch + dy);
   }
+  // Right click is the second use button. It never turns the camera or opens the browser menu over the game.
+  function mouseDown(event: MouseEvent) {
+    if (event.button !== 2) return;
+    event.preventDefault();
+    if (!overlay().paused) use();
+  }
+  function contextMenu(event: Event) { event.preventDefault(); }
   function pointerDown(event: PointerEvent) {
     if (event.button !== 0 || overlay().paused) return;
     dragging = true;
@@ -198,6 +265,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   window.addEventListener('keyup', keyUp);
   window.addEventListener('blur', resetKeys);
   canvas.addEventListener('pointerdown', pointerDown);
+  canvas.addEventListener('mousedown', mouseDown);
+  canvas.addEventListener('contextmenu', contextMenu);
   window.addEventListener('pointerup', pointerUp);
   window.addEventListener('pointermove', pointerMove);
   document.addEventListener('pointerlockchange', lockChange);
@@ -256,9 +325,23 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
     yard.render(fixed ? overlayState.view!.players : players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
       fixed, blackout, overlayState.marker, cameraBlend);
-    lockerTarget = local && !fixed && !overlayState.paused
-      ? aimLocker({ ...local.pose.position, y: local.pose.position.y + 1 }) : undefined;
+    // One target for E and right click: what the center dot is on first, otherwise the best nearby action.
+    lockerTarget = undefined;
+    let doorTarget: string | undefined;
+    interaction = undefined;
+    if (local && !fixed && !overlayState.paused && canUseWorld()) {
+      const chest = { ...local.pose.position, y: local.pose.position.y + 1 };
+      const hit = yard.aim();
+      lockerTarget = aimLocker(chest, hit);
+      if (hit?.kind === 'door' && doorReachable(chest, hit.doorId)) doorTarget = hit.doorId;
+      const aimed = lockerTarget ? lockerInteraction(lockerTarget) : doorTarget ? doorInteraction(doorTarget) : undefined;
+      const close = aimed ? undefined : chooseNearby(nearbyActions(), chest, yaw,
+        action => !!physics?.hasLineOfSight(chest, action.position, action.door));
+      interaction = chooseInteraction(aimed, close);
+      doorTarget = interaction?.door;
+    }
     yard.highlightLocker(lockerTarget);
+    yard.highlightDoor(doorTarget);
 
     frames += 1;
     sinceReport += dt;
@@ -271,6 +354,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       report({
         self: previous, roster, nearby, nearbyActive: nearby !== undefined && active.has(nearby.id),
         locker: lockerTarget, bag, aiming: !!local && !fixed,
+        prompt: interaction && { title: interaction.title, hint: interaction.hint, action: interaction.action },
         ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping, round,
       });
       frames = 0;
@@ -287,6 +371,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     window.removeEventListener('keyup', keyUp);
     window.removeEventListener('blur', resetKeys);
     canvas.removeEventListener('pointerdown', pointerDown);
+    canvas.removeEventListener('mousedown', mouseDown);
+    canvas.removeEventListener('contextmenu', contextMenu);
     window.removeEventListener('pointerup', pointerUp);
     window.removeEventListener('pointermove', pointerMove);
     document.removeEventListener('pointerlockchange', lockChange);

@@ -75,14 +75,14 @@ it('targets the locker in the middle of the view from both perspectives', () => 
     const first = firstPersonPose(stand, Math.PI, 0);
     const pitch = Math.atan2(first.eye.y - locker.door.center.y, 1.4 - 0.12);
     const view = firstPersonPose(stand, Math.PI, pitch);
-    expect(world.aim(view.eye, view.target), `first person ${locker.id}`).toEqual({ lockerId: locker.id, part: 'door' });
+    expect(world.aim(view.eye, view.target), `first person ${locker.id}`).toEqual({ kind: 'locker', lockerId: locker.id, part: 'door' });
   }
   // Third person aims through the screen center, past the right shoulder, from further back.
   const locker = column[2];
   const stand = { x: locker.front.x, y: 4, z: locker.front.z - 1.9 };
   const view = thirdPersonPose(stand, Math.PI, 0.34);
   const hit = world.aim(view.eye, view.target);
-  expect(hit?.part).toBe('door');
-  const aimed = LOCKERS.find(entry => entry.id === hit?.lockerId)!;
+  expect(hit?.kind === 'locker' && hit.part).toBe('door');
+  const aimed = LOCKERS.find(entry => hit?.kind === 'locker' && entry.id === hit.lockerId)!;
   expect(Math.abs(aimed.front.x - locker.front.x)).toBeLessThanOrEqual(0.8);
 });

@@ -225,13 +225,13 @@ form select, .play-screen select, .play-screen input {
   border-radius: 50%; background: #fff8e7cc; box-shadow: 0 0 0 1.5px #10191099; pointer-events: none; z-index: 1;
 }
 .crosshair.targeting { width: 9px; height: 9px; background: var(--accent); }
-.locker-prompt {
+.interaction-prompt {
   position: absolute; top: calc(50% + 1.6rem); left: 50%; transform: translateX(-50%); z-index: 2;
   display: grid; justify-items: center; gap: 0.15rem; padding: 0.4rem 0.8rem; pointer-events: none;
   background: #15241dd9; border: 1px solid #ffffff38; border-radius: 0.55rem; color: var(--text);
   font-size: 0.9rem; white-space: nowrap;
 }
-.locker-prompt span { color: var(--soft); font-size: 0.78rem; }
+.interaction-prompt span { color: var(--soft); font-size: 0.78rem; }
 .pickup-toast {
   position: absolute; top: 28%; left: 50%; transform: translateX(-50%); z-index: 2; margin: 0;
   padding: 0.5rem 0.95rem; border-radius: 0.6rem; background: #2c5a34f2; border: 1px solid #a5ed7999;

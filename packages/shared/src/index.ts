@@ -7,3 +7,4 @@ export * from './hunt-fixture.js';
 export * from './depth.js';
 export * from './items.js';
 export * from './lockers.js';
+export * from './doors.js';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ITEM_TYPES, LOCKERS, LOCKER_DOOR_THICKNESS, LOCKER_OPEN_ANGLE, OFFICE_MAP, itemFits, lockerAction, lockerGrid,
-  lockerHinge, lockerPrompt, pickItemType, validateMap,
+  lockerHinge, lockerPrompt, doorPrompt, pickItemType, validateMap,
 } from '@hop/shared';
 import type { LockerSpec, Vec3 } from '@hop/shared';
 import { PracticeState } from '@hop/shared/state';
@@ -113,9 +113,13 @@ describe('locker rules', () => {
     expect(lockerAction(true, true, 'opening')).toBe('pickup');
     expect(lockerAction(true, true, 'door')).toBe('close');
     expect(lockerAction(true, false, 'opening')).toBe('close');
-    expect(lockerPrompt(locker, false, undefined, 'door').title).toBe('Locker 01 - Press E to Open');
-    expect(lockerPrompt(locker, true, 'Small Package', 'item').title).toBe('Small Package - Press E to Pick Up');
-    expect(lockerPrompt(locker, true, undefined, 'opening')).toMatchObject({ title: 'Locker 01 - Empty', hint: 'Press E to Close' });
+    // The agreed wording, letter for letter.
+    expect(lockerPrompt(locker, false, undefined, 'door').title).toBe('Locker 01 - Press E / Right Click to Open');
+    expect(lockerPrompt(locker, true, 'Small Package', 'item').title).toBe('Small Package - Press E / Right Click to Pick Up');
+    expect(lockerPrompt(locker, true, 'Small Package', 'door').title).toBe('Locker 01 - Press E / Right Click to Close');
+    expect(lockerPrompt(locker, true, undefined, 'opening')).toEqual({ action: 'close', title: 'Locker 01 - Press E / Right Click to Close', hint: 'Empty' });
+    expect(doorPrompt(false)).toBe('Press E / Right Click to Open Door');
+    expect(doorPrompt(true)).toBe('Press E / Right Click to Close Door');
   });
 
   it('weights item types and always picks one', () => {

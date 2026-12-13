@@ -50,13 +50,16 @@ test('plays a practice puzzle and can create an Office Tower match room', async 
   await page.getByRole('button', { name: 'Create private room' }).click();
   await page.getByRole('button', { name: 'Diagnostics' }).click();
   await expect(page.getByTestId('server-position')).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
+  // Stations have no buttons any more: the shared prompt offers them, and E or right click starts them.
+  const prompt = page.getByTestId('interaction-prompt');
   await page.keyboard.down('KeyD');
   try {
-    await expect(page.getByRole('button', { name: 'Play Codeword' })).toBeVisible();
+    await expect(prompt).toHaveText('Codeword - Press E / Right Click to Play');
   } finally {
     await page.keyboard.up('KeyD');
   }
-  await page.getByRole('button', { name: 'Play Codeword' }).click();
+  await expect(page.getByRole('button', { name: /Play Codeword/ })).toHaveCount(0);
+  await page.keyboard.press('KeyE');
   const puzzle = page.getByRole('dialog', { name: 'Codeword puzzle' });
   await expect(puzzle).toBeVisible();
   await puzzle.getByLabel('Five-letter guess').fill('ZZZZZ');
@@ -67,11 +70,13 @@ test('plays a practice puzzle and can create an Office Tower match room', async 
   await expect(puzzle).toHaveCount(0);
   await page.keyboard.down('KeyD');
   try {
-    await expect(page.getByRole('button', { name: 'Play Minesweeper' })).toBeVisible();
+    await expect(prompt).toHaveText('Minesweeper - Press E / Right Click to Play');
   } finally {
     await page.keyboard.up('KeyD');
   }
-  await page.getByRole('button', { name: 'Play Minesweeper' }).click();
+  const canvas = page.locator('canvas');
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
   const mines = page.getByRole('dialog', { name: 'Minesweeper puzzle' });
   await expect(mines.getByRole('button', { name: /Cell \d+: hidden/ })).toHaveCount(16);
   await mines.getByRole('button', { name: 'Flag mode off' }).click();
@@ -149,7 +154,7 @@ test('uses office lockers in third and first person, switching views without mov
   await expect(position).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
   const read = async () => (await position.textContent())!.split(',').map(Number);
   const camera = page.getByRole('button', { name: /^Camera:/ });
-  const prompt = page.getByTestId('locker-prompt');
+  const prompt = page.getByTestId('interaction-prompt');
   const inventory = page.getByRole('complementary', { name: 'Inventory' });
 
   // Walk along one axis in timed steps, checking the server position after each, until within 10 cm of the goal.
@@ -173,21 +178,48 @@ test('uses office lockers in third and first person, switching views without mov
   }
   // Take whatever the aimed locker holds and return its name.
   async function takeItem(label: string) {
-    await expect(prompt).toHaveText(`${label} - Press E to Open`);
+    await expect(prompt).toHaveText(`${label} - Press E / Right Click to Open`);
     await page.keyboard.press('KeyE');
-    await expect(prompt).toHaveText(/^(Cardboard Box|Small Package|Generic Object) - Press E to Pick Up$/);
+    await expect(prompt).toHaveText(/^(Cardboard Box|Small Package|Generic Object) - Press E \/ Right Click to Pick Up$/);
     const name = (await prompt.textContent())!.split(' - ')[0];
-    await page.keyboard.press('KeyE');
+    // Right click picks up, exactly like E.
+    await rightClick();
     await expect(page.getByText(`Picked up ${name}`)).toBeVisible();
-    await expect(prompt).toHaveText(`${label} - EmptyPress E to Close`);
+    await expect(prompt).toHaveText(`${label} - Press E / Right Click to CloseEmpty`);
     return name;
+  }
+  // Switching views must not move the player. Height may settle by a centimetre on the floor.
+  async function expectStill([x, y, z]: number[]) {
+    const [nx, ny, nz] = await read();
+    expect([nx, nz]).toEqual([x, z]);
+    expect(Math.abs(ny - y)).toBeLessThanOrEqual(0.02);
+  }
+  async function rightClick() {
+    const box = (await page.locator('canvas').boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  }
+  // Facing a closed door: open it with E or right click and wait for the swing to finish.
+  async function openDoor(input: 'e' | 'right') {
+    await expect(prompt).toHaveText('Press E / Right Click to Open Door');
+    if (input === 'e') await page.keyboard.press('KeyE');
+    else await rightClick();
+    await expect(prompt).toHaveText('Press E / Right Click to Close Door');
+    await page.waitForTimeout(1100);
   }
 
   await expect(camera).toHaveAttribute('data-camera', 'third');
-  // From the lobby, through the jail, into Room 102, in front of its locker.
+  // From the lobby, through the jail's two doors and Room 102's door, to the front of its locker.
+  // The player faces north the whole way, so each door ahead is the target.
   await walk('x', -8);
+  await walk('z', 5.4);
+  await page.screenshot({ path: info.outputPath('closed-jail-door.png') });
+  await openDoor('e');
+  await page.screenshot({ path: info.outputPath('open-jail-door.png') });
+  await walk('z', -1.6);
+  await openDoor('right');
   await walk('z', -4.5);
   await walk('x', -6);
+  await openDoor('e');
   await walk('z', -10.3);
   // In third person the center dot sits over the right shoulder, so stand half a step left of the locker.
   await walk('x', -9.55);
@@ -200,28 +232,31 @@ test('uses office lockers in third and first person, switching views without mov
   await page.keyboard.press('Tab');
 
   // Switch to first person: the player stays put and keeps facing the same locker.
-  const before = await position.textContent();
+  const before = await read();
   await page.keyboard.press('KeyV');
   await expect(camera).toHaveAttribute('data-camera', 'first');
   await page.waitForTimeout(120);
   await page.screenshot({ path: info.outputPath('switching-view.png') });
   await page.waitForTimeout(500);
-  await expect(position).toHaveText(before!);
+  await expectStill(before);
   // First person aims straight ahead from the eyes, so step right to face the locker.
   await walk('x', -9);
-  await expect(prompt).toHaveText('Room 102 Locker - EmptyPress E to Close');
+  await expect(prompt).toHaveText('Room 102 Locker - Press E / Right Click to CloseEmpty');
   await page.screenshot({ path: info.outputPath('first-person-locker.png') });
-  await page.keyboard.press('KeyE');
-  await expect(prompt).toHaveText('Room 102 Locker - Press E to Open');
+  // Right click closes it, E opens it again; the camera does not turn.
+  await rightClick();
+  await expect(prompt).toHaveText('Room 102 Locker - Press E / Right Click to Open');
   await page.waitForTimeout(500);
   await page.keyboard.press('KeyE');
-  await expect(prompt).toHaveText('Room 102 Locker - EmptyPress E to Close');
+  await expect(prompt).toHaveText('Room 102 Locker - Press E / Right Click to CloseEmpty');
 
-  // Walk to Room 101 in first person and take its item.
+  // Walk to Room 101 in first person, through its door, and take its item.
   await walk('z', -10.3);
   await walk('x', -6);
   await walk('z', -4.5);
   await walk('x', -15);
+  await openDoor('right');
+  await page.screenshot({ path: info.outputPath('first-person-open-door.png') });
   await walk('z', -10.3);
   await walk('x', -18);
   await walk('z', -11.3);
@@ -229,13 +264,13 @@ test('uses office lockers in third and first person, switching views without mov
   await page.screenshot({ path: info.outputPath('first-person-pickup.png') });
 
   // Back to third person with the button: same spot, same target, and both items still in the inventory.
-  const there = await position.textContent();
+  const there = await read();
   await camera.click();
   await expect(camera).toHaveAttribute('data-camera', 'third');
   await page.waitForTimeout(600);
-  await expect(position).toHaveText(there!);
+  await expectStill(there);
   await walk('x', -18.55);
-  await expect(prompt).toHaveText('Room 101 Locker - EmptyPress E to Close');
+  await expect(prompt).toHaveText('Room 101 Locker - Press E / Right Click to CloseEmpty');
   await expect(page.getByRole('button', { name: /^Inventory \(2\)/ })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(inventory.getByRole('listitem').first()).toBeVisible();

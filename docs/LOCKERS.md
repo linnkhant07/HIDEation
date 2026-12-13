@@ -4,9 +4,9 @@ Every locker in Office Tower can be opened, searched and closed. The 90 lockers 
 
 ## How it plays
 
-- Aim the center dot at a locker and press E. The prompt names the exact locker, such as `Locker 07 - Press E to Open`. The locker must be within reach (2.4 m) and in clear view.
-- An open locker shows its item, if it has one. Aim into it and press E to pick the item up. The prompt reads `Small Package - Press E to Pick Up`. When the locker is empty, the prompt reads `Locker 07 - Empty` and E closes it. Aiming at the swung-open door also closes the locker.
-- Each E press does one thing. A locker ignores new presses while its door is moving.
+- Aim the center dot at a locker and press E or right click (they do the same thing; see [Doors and interaction](DOORS.md)). The prompt names the exact locker, such as `Locker 07 - Press E / Right Click to Open`. The locker must be within reach (2.4 m) and in clear view.
+- An open locker shows its item, if it has one. Aim into it to pick the item up: `Small Package - Press E / Right Click to Pick Up`. Aiming at the swung-open door, or into an empty locker, closes it: `Locker 07 - Press E / Right Click to Close` (with `Empty` underneath when there is nothing inside).
+- Each press does one thing. A locker ignores new presses while its door is moving.
 - Press Tab, or click **Inventory**, to show or hide the items you have collected.
 
 Practice rooms roll locker contents once, when the room is created. Collected items stay collected for the life of the room. In a match, both teams can search lockers while they are free to act. Seekers cannot search during the head start. When a round starts, every locker closes and rolls new contents, and every inventory empties.
@@ -16,10 +16,10 @@ Practice rooms roll locker contents once, when the room is created. Collected it
 | Part | Owner file |
 | --- | --- |
 | Item types | [items.ts](../packages/shared/src/items.ts) |
-| Locker shapes, prompts and the E-key rule | [lockers.ts](../packages/shared/src/lockers.ts) |
+| Locker shapes, prompts and the use rule | [lockers.ts](../packages/shared/src/lockers.ts) |
 | Synchronized state: `lockers` (open, item, by) and `bags` (item ID to quantity) | [state.ts](../packages/shared/src/state.ts) |
 | Server checks: reach, line of sight, door timing, one pickup per item | [server lockers.ts](../packages/server/src/lockers.ts) |
-| Doors, animation, highlight and aim | [locker-view.ts](../packages/client/src/locker-view.ts) and [locker-aim.ts](../packages/client/src/locker-aim.ts) |
+| Locker doors, animation, highlight and aim | [locker-view.ts](../packages/client/src/locker-view.ts) and [locker-aim.ts](../packages/client/src/locker-aim.ts) |
 | Placeholder 3D items | [item-models.ts](../packages/client/src/item-models.ts) |
 | Prompt, pickup message and inventory panel | [inventory-ui.tsx](../packages/client/src/inventory-ui.tsx) |
 
@@ -35,4 +35,4 @@ Clients send `locker` messages: `{ kind: 'toggle' | 'pickup', lockerId }`. The s
 
 ## Verification
 
-`pnpm test` covers the locker rules (independence, door timing, a single pickup, no refill, round reset, reach) in `tests/locker-rules.test.ts`. It also checks that every door swings clear of shelves, walls and other doors, and that every item fits. `tests/locker-aim.test.ts` checks that aiming at the edge of any of the 98 doors selects that locker and no neighbour. `tests/lockers.test.ts` runs the rules with six real clients and in a match. `pnpm test:e2e` walks into Room 102 in a browser, opens the locker, picks up its item, checks the inventory, and reopens the locker to confirm it is empty.
+`pnpm test` covers the locker rules (independence, door timing, a single pickup, no refill, round reset, reach) in `tests/locker-rules.test.ts`. It also checks that every door swings clear of shelves, walls and other doors, and that every item fits. `tests/locker-aim.test.ts` checks that aiming at the edge of any of the 98 doors selects that locker and no neighbour. `tests/lockers.test.ts` runs the rules with six real clients and in a match. `pnpm test:e2e` walks through the jail and into Room 102 in a browser, opening the doors on the way, opens the locker with E, picks up its item with right click, checks the inventory, and reopens the locker to confirm it is empty.

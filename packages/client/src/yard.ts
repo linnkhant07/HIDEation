@@ -5,6 +5,8 @@ import type { CameraAnchor, HuntMap, MapDefinition, PlayerState, Vec3 } from '@h
 import { TELEPORT_DISTANCE } from './player-trail';
 import { createLockerViews } from './locker-view';
 import { createLockerAim } from './locker-aim';
+import type { AimHit } from './locker-aim';
+import { createDoorViews } from './door-view';
 import { blendPose, firstPersonPose, thirdPersonPose } from './camera';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
@@ -120,7 +122,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     return new THREE.Mesh(new THREE.PlaneGeometry(width, width / 2),
       new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
   });
-  const lockerAim = createLockerAim(lockers, solids);
+  const doors = createDoorViews(scene, map.doors ?? []);
+  const lockerAim = createLockerAim(lockers, solids, doors);
   let aimReady = false;
 
   for (const room of map.id === OFFICE_MAP.id ? ROOMS : []) {
@@ -217,6 +220,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     fill.intensity = blackout ? 0.38 : 2.2;
     renderer.toneMappingExposure = blackout ? 0.43 : 1;
     lockers.update(performance.now());
+    doors.update(dt);
     for (const point of [...(hunt?.exits ?? []), ...(hunt?.itemSpawns ?? [])]) {
       const mesh = depthMarkers.get(point.id)!;
       mesh.visible = active.has(point.id);
@@ -290,14 +294,14 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       eye.set(pose.eye.x, pose.eye.y, pose.eye.z);
       let hit: THREE.Intersection | undefined;
       if (cameraBlend > 0) {
-        // Keep the camera in front of walls, shelves and locker doors between the player and the camera.
+        // Keep the camera in front of walls, shelves, locker doors and room doors between the player and the camera.
         follow.set(third.pivot.x, third.pivot.y, third.pivot.z);
         direction.copy(eye).sub(follow);
         const length = direction.length();
         if (length > 0.001) {
           ray.set(follow, direction.normalize());
           ray.far = length;
-          hit = ray.intersectObjects([...solids, ...lockers.doors], false)[0];
+          hit = ray.intersectObjects([...solids, ...lockers.doors, ...doors.targets], false)[0];
           if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
         }
       }
@@ -316,9 +320,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     renderer.render(scene, camera);
   }
 
-  // The locker part under the center of the screen, if the first thing the camera sees there is a locker.
-  function aim(): LockerHit | undefined {
-    if (!aimReady || !lockers.targets.length) return;
+  // The locker part or door under the center of the screen, if that is the first thing the camera sees there.
+  function aim(): AimHit | undefined {
+    if (!aimReady || !(lockers.targets.length || doors.targets.length)) return;
     return lockerAim.fromCamera(camera);
   }
 
@@ -328,6 +332,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     syncLockers: (states: ReadonlyMap<string, LockerSnapshot>) => lockers.sync(states, performance.now()),
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
     highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),
+    syncDoors: (angles: ReadonlyMap<string, number>) => doors.sync(angles),
+    highlightDoor: (id?: string) => doors.highlight(id),
     dispose() {
       observer.disconnect();
       release(scene);

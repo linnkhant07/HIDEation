@@ -10,7 +10,8 @@ export function validateMap(map: MapDefinition): string[] {
   const stations = map.depth?.stations ?? [];
   const cameras = map.depth?.cameras ?? [];
   const lockers = map.lockers ?? [];
-  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...lockers].map(({ id }) => id);
+  const doors = map.doors ?? [];
+  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...lockers, ...doors].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -40,6 +41,10 @@ export function validateMap(map: MapDefinition): string[] {
   if (lockers.some(locker => !locker.label || ![locker.front, locker.rest, locker.door.center].every(finite) ||
       [locker.opening.width, locker.opening.height, locker.opening.depth].some(size => !(size > 0)))) {
     errors.push('Lockers need a label, finite anchors and a positive opening.');
+  }
+  if (doors.some(door => !door.label || !door.leaves.length || !finite(door.center) ||
+      door.leaves.some(leaf => !finite(leaf.hinge) || !(leaf.width > 0 && leaf.height > 0 && leaf.thickness > 0)))) {
+    errors.push('Doors need a label, at least one leaf, finite hinges and a positive size.');
   }
   return errors;
 }

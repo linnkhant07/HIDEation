@@ -2,6 +2,8 @@ import type { HuntMap } from './hunt.js';
 import type { Box, MapDefinition, Vec3 } from './contracts.js';
 import { lockerCabinet, lockerGrid } from './lockers.js';
 import type { LockerSpec } from './lockers.js';
+import { DOOR_HEIGHT, doorway } from './doors.js';
+import type { DoorSpec } from './doors.js';
 
 const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
@@ -11,18 +13,23 @@ const WALL_H = 2.5;
 const T = 0.4;
 const FLOOR_Y: Record<number, number> = { 1: 0, 2: 4, 3: 8 };
 const SLAB = '#555b63';
-type Door = { offset: number; width: number };
+// A doorway in a wall. Doorways with a label get a door that swings into the room, hinged on the `hinge` jamb.
+type Door = { offset: number; width: number; label?: string; hinge?: 1 | -1 };
 type Side = 'n' | 's' | 'e' | 'w';
-const DOOR: Door = { offset: 0, width: 2.4 };
+// Single doors are 1.0 m wide: about 0.95 m clear when open, for a player 0.62 m wide.
+const DOOR: Door = { offset: 0, width: 1 };
 const SIDE_DOOR: Door = { offset: 1.1, width: 1.1 }; // lines up with an aisle between desk rows
 
-// A straight wall with an optional doorway gap.
+// Every door in the tower. Filled in as rooms are built below.
+const DOORS: DoorSpec[] = [];
+
+// A straight wall with an optional doorway gap. A doorway with a door also gets a lintel above it.
 function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, length: number,
-                 y0: number, color: string, door?: Door): Box[] {
+                 y0: number, color: string, door?: Door, inward: 1 | -1 = 1): Box[] {
   const pieces: [number, number][] = door
     ? [[-length / 2, door.offset - door.width / 2], [door.offset + door.width / 2, length / 2]]
     : [[-length / 2, length / 2]];
-  return pieces.filter(([a, b]) => b - a > 0.05).map(([a, b], i) => {
+  const walls = pieces.filter(([a, b]) => b - a > 0.05).map(([a, b], i) => {
     const mid = center + (a + b) / 2;
     const len = b - a;
     const y = y0 + WALL_H / 2;
@@ -30,16 +37,28 @@ function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, len
       ? box(`${id}-${i}`, mid, y, fixed, len, WALL_H, T, color)
       : box(`${id}-${i}`, fixed, y, mid, T, WALL_H, len, color);
   });
+  if (!door?.label) return walls;
+  const at = center + door.offset;
+  const lintelH = WALL_H - DOOR_HEIGHT;
+  const y = y0 + DOOR_HEIGHT + lintelH / 2;
+  walls.push(axis === 'x'
+    ? box(`${id}-lintel`, at, y, fixed, door.width, lintelH, T, color)
+    : box(`${id}-lintel`, fixed, y, at, T, lintelH, door.width, color));
+  DOORS.push(doorway({
+    id: `${id}-door`, label: door.label, axis, wallAt: fixed, wallThickness: T, center: at, floor: y0,
+    width: door.width, inward, hinge: door.hinge,
+  }));
+  return walls;
 }
 
 // A rectangular room with doorways on any sides.
 function room(id: string, cx: number, cz: number, w: number, d: number, y0: number, color: string,
               doors: Partial<Record<Side, Door>>): Box[] {
   return [
-    ...wallRun(`${id}-n`, 'x', cz - d / 2, cx, w, y0, color, doors.n),
-    ...wallRun(`${id}-s`, 'x', cz + d / 2, cx, w, y0, color, doors.s),
-    ...wallRun(`${id}-w`, 'z', cx - w / 2, cz, d, y0, color, doors.w),
-    ...wallRun(`${id}-e`, 'z', cx + w / 2, cz, d, y0, color, doors.e),
+    ...wallRun(`${id}-n`, 'x', cz - d / 2, cx, w, y0, color, doors.n, 1),
+    ...wallRun(`${id}-s`, 'x', cz + d / 2, cx, w, y0, color, doors.s, -1),
+    ...wallRun(`${id}-w`, 'z', cx - w / 2, cz, d, y0, color, doors.w, 1),
+    ...wallRun(`${id}-e`, 'z', cx + w / 2, cz, d, y0, color, doors.e, -1),
   ];
 }
 
@@ -104,7 +123,7 @@ function officeRoom(spec: OfficeSpec): Box[] {
   const y0 = FLOOR_Y[Math.floor(number / 100)];
   const inset = w / 2 - 1;
   return [
-    ...room(id, cx, OFFICE_CZ, w, OFFICE_D, y0, '#b9a98a', { s: DOOR }),
+    ...room(id, cx, OFFICE_CZ, w, OFFICE_D, y0, '#b9a98a', { s: { ...DOOR, label: `Room ${number}` } }),
     box(`${id}-desk`, cx, y0 + 0.4, OFFICE_CZ - 1.5, 2, 0.8, 1, '#8b5a2b'),
     ...OFFICE_LOCKERS[OFFICE_SPECS.indexOf(spec)].solids,
     box(`${id}-cabinet`, cx + inset, y0 + 0.9, OFFICE_CZ - 3.3, 1, 1.8, 0.6, '#6d7b8a'),
@@ -122,7 +141,9 @@ function deskRoom({ number, cx, cz, doors }: DeskSpec): Box[] {
         cx + (col - 1.5) * 2.6, y0 + 0.4, cz + (row - 2) * 2.2, 1.5, 0.8, 1, '#8b5a2b'));
     }
   }
-  return [...room(id, cx, cz, DESK_W, DESK_D, y0, '#a9b98a', doors), ...desks];
+  const labelled = Object.fromEntries(Object.entries(doors).map(([side, door]) =>
+    [side, { ...door, label: door === SIDE_DOOR ? `Room ${number} (side)` : `Room ${number}` }]));
+  return [...room(id, cx, cz, DESK_W, DESK_D, y0, '#a9b98a', labelled), ...desks];
 }
 
 const deskGrid = (prefix: string, y0: number, xs: number[], zs: number[]): Box[] =>
@@ -243,7 +264,9 @@ export const OFFICE_MAP: MapDefinition = {
     ...OFFICE_SPECS.slice(0, 4).flatMap(officeRoom),
 
     // Floor 1: jail with three approaches (north, south, east)
-    ...room('jail', -8, 0.5, 8, 7, 0, '#6b6f76', { n: DOOR, s: DOOR, e: DOOR }),
+    ...room('jail', -8, 0.5, 8, 7, 0, '#6b6f76', {
+      n: { ...DOOR, label: 'Jail (north)' }, s: { ...DOOR, label: 'Jail (south)' }, e: { ...DOOR, label: 'Jail (east)' },
+    }),
     box('jail-bench', -9.5, 0.25, 0.5, 0.6, 0.5, 3, '#7d6b57'),
 
     // Floor 1: open-plan desks
@@ -259,7 +282,9 @@ export const OFFICE_MAP: MapDefinition = {
 
     // Floor 2: open-plan desks and the colored locker room
     ...deskGrid('f2-desk', 4, [-6, -2, 2, 6], [-1.5, 2]),
-    ...room('locker-room', 0, 10, 16, 7, 4, '#9aa5b1', { n: DOOR, e: DOOR }),
+    ...room('locker-room', 0, 10, 16, 7, 4, '#9aa5b1', {
+      n: { ...DOOR, label: 'Locker Room (north)' }, e: { ...DOOR, label: 'Locker Room (east)' },
+    }),
     ...LOCKER_WALL.solids,
 
     // Floor 3: four big rooms (301-304), 20 desks each
@@ -280,6 +305,7 @@ export const OFFICE_MAP: MapDefinition = {
     ],
   },
   lockers: LOCKERS,
+  doors: DOORS,
   interactions: [
     { id: 'lobby-beacon', label: 'Training beacon', position: position(-2.7, 0.85, 3.6), kind: 'toggle' },
   ],

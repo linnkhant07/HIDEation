@@ -6,6 +6,7 @@ import type { MovementSpeeds } from './hunt.js';
 export { DEFAULT_MOVEMENT_SPEEDS };
 export type { MovementSpeeds };
 import type { MapDefinition, Movement, Vec3 } from './contracts.js';
+import { leafPose } from './doors.js';
 
 const RADIUS = 0.31;
 const HALF_SEGMENT = 0.55;
@@ -24,6 +25,8 @@ export type Character = { collider: Collider; pose: BodyPose };
 export class LobbyPhysics {
   private world = new RAPIER.World({ x: 0, y: 0, z: 0 });
   private controller = this.world.createCharacterController(0.018);
+  // Each door's panels: solid colliders that move as the door turns.
+  private doors = new Map<string, { leaves: NonNullable<MapDefinition['doors']>[number]['leaves']; colliders: Collider[] }>();
 
   constructor(map: MapDefinition) {
     this.world.timestep = FIXED_DT;
@@ -34,7 +37,52 @@ export class LobbyPhysics {
         .setTranslation(center.x, center.y, center.z)
         .setCollisionGroups(STATIC_GROUP));
     }
+    for (const door of map.doors ?? []) {
+      const colliders = door.leaves.map(leaf => this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(leaf.width / 2, leaf.height / 2, leaf.thickness / 2).setCollisionGroups(STATIC_GROUP)));
+      this.doors.set(door.id, { leaves: door.leaves, colliders });
+      this.setDoorAngle(door.id, 0);
+    }
     this.world.step();
+  }
+
+  // Turns a door's panels to an opening angle. They block movement and sight wherever they are.
+  setDoorAngle(id: string, angle: number) {
+    const door = this.doors.get(id);
+    if (!door) return;
+    door.leaves.forEach((leaf, index) => {
+      const pose = leafPose(leaf, angle);
+      door.colliders[index].setTranslation(pose.center);
+      door.colliders[index].setRotation({ x: 0, y: Math.sin(pose.yaw / 2), z: 0, w: Math.cos(pose.yaw / 2) });
+    });
+    // Ray casts and movement only see moved colliders after a step. The world has no free bodies, so this only refreshes queries.
+    this.world.step();
+  }
+
+  // The sideways move that would lift a character clear of a door's panels, or undefined when they do not touch.
+  doorOverlap(id: string, character: Character): Vec3 | undefined {
+    const door = this.doors.get(id);
+    let x = 0;
+    let z = 0;
+    for (const collider of door?.colliders ?? []) {
+      const contact = character.collider.contactCollider(collider, 0);
+      if (!contact || contact.distance >= -0.001) continue;
+      // normal1 points from the character toward the panel; move the other way by the overlap depth.
+      const flat = Math.hypot(contact.normal1.x, contact.normal1.z) || 1;
+      x -= contact.normal1.x / flat * -contact.distance;
+      z -= contact.normal1.z / flat * -contact.distance;
+    }
+    return x || z ? { x, y: 0, z } : undefined;
+  }
+
+  // Moves a character sideways as far as walls allow, ignoring the given door so it can slide out of it.
+  shove(character: Character, delta: Vec3, doorId: string) {
+    const ignore = new Set((this.doors.get(doorId)?.colliders ?? []).map(collider => collider.handle));
+    this.controller.computeColliderMovement(character.collider, { x: delta.x, y: 0, z: delta.z }, undefined, STATIC_GROUP,
+      collider => !ignore.has(collider.handle));
+    const moved = this.controller.computedMovement();
+    const { position } = character.pose;
+    this.reset(character, { ...character.pose, position: { x: position.x + moved.x, y: position.y, z: position.z + moved.z } });
   }
 
   addCharacter(position: Vec3): Character {
@@ -79,14 +127,17 @@ export class LobbyPhysics {
     return pose;
   }
 
-  hasLineOfSight(from: Vec3, to: Vec3): boolean {
+  // True when nothing solid lies between the points. `ignoreDoor` leaves that door's own panels out.
+  hasLineOfSight(from: Vec3, to: Vec3, ignoreDoor?: string): boolean {
     const x = to.x - from.x;
     const y = to.y - from.y;
     const z = to.z - from.z;
     const length = Math.hypot(x, y, z);
     if (length < 0.001) return true;
     const ray = new RAPIER.Ray(from, { x: x / length, y: y / length, z: z / length });
-    return !this.world.castRay(ray, length, true, undefined, STATIC_GROUP);
+    const ignore = ignoreDoor ? new Set((this.doors.get(ignoreDoor)?.colliders ?? []).map(collider => collider.handle)) : undefined;
+    return !this.world.castRay(ray, length, true, undefined, STATIC_GROUP, undefined, undefined,
+      ignore && (collider => !ignore.has(collider.handle)));
   }
 
   dispose() {
