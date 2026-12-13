@@ -1,7 +1,7 @@
 import type { Box, Vec3 } from './contracts.js';
 
 // The inputs every world interaction uses, and the prompt wording built from them.
-export const USE_KEYS = 'E / Right Click';
+export const USE_KEYS = 'E / Left Click';
 export const useText = (verb: string) => `Press ${USE_KEYS} to ${verb}`;
 
 // How far a door swings open, and how long a full swing takes.

@@ -7,7 +7,7 @@ import type { Readout } from './play';
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 
-// Crosshair, the E / right click prompt, pickup message and the Tab inventory.
+// Crosshair, the E / left click prompt, pickup message and the Tab inventory.
 export function LockerHud({ room, readout, open, setOpen }: {
   room: PracticeConnection;
   readout?: Readout;

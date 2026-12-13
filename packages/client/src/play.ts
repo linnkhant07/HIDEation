@@ -21,7 +21,7 @@ export type LockerTarget = Readonly<{ lockerId: string; part: LockerAimPart; ope
 export type Readout = {
   self?: PlayerState;
   locker?: LockerTarget;
-  // What E and right click will do right now.
+  // What E and left click will do right now.
   prompt?: Pick<Interaction, 'title' | 'hint' | 'action'>;
   // Collected items as [item type ID, quantity].
   bag: readonly (readonly [string, number])[];
@@ -179,7 +179,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (event.ctrlKey && (event.code === 'KeyC' || event.code === 'KeyA')) return;
     event.preventDefault();
     keys.add(event.code);
-    // E and right click share one use: whatever the prompt shows.
+    // E and left click share one use: whatever the prompt shows.
     if (event.code === 'KeyE' && !event.repeat) use();
     if (event.code === 'KeyF' && !event.repeat) overlay().capture?.();
     if (event.code === 'KeyV' && !event.repeat) cameraMode.toggle();
@@ -246,19 +246,22 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     yaw = Math.atan2(Math.sin(yaw - dx), Math.cos(yaw - dx));
     pitch = clampPitch(cameraMode.get(), pitch + dy);
   }
-  // Right click is the second use button. It never turns the camera or opens the browser menu over the game.
-  function mouseDown(event: MouseEvent) {
-    if (event.button !== 2) return;
-    event.preventDefault();
-    if (!overlay().paused) use();
-  }
+  // Right click does nothing in the game and never opens the browser menu over it.
   function contextMenu(event: Event) { event.preventDefault(); }
+  // Set once the browser refuses to lock the mouse: from then on every left click is a use, and dragging turns.
+  let lockRefused = false;
+  // Left click is the second use button. While the mouse is free, the first click only grabs it for looking
+  // around, so clicking into the game never opens a door by accident.
   function pointerDown(event: PointerEvent) {
     if (event.button !== 0 || overlay().paused) return;
     dragging = true;
-    if (canvas.requestPointerLock && document.pointerLockElement !== canvas) {
-      try { void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch { /* Drag still works. */ }
+    if (document.pointerLockElement === canvas || lockRefused || !canvas.requestPointerLock) {
+      use();
+      return;
     }
+    try {
+      void Promise.resolve(canvas.requestPointerLock()).catch(() => { lockRefused = true; });
+    } catch { lockRefused = true; }
   }
   function pointerMove(event: PointerEvent) {
     if (!overlay().paused && (dragging || document.pointerLockElement === canvas)) rotate(event.movementX * 0.0032, event.movementY * 0.0025);
@@ -272,7 +275,6 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   window.addEventListener('keyup', keyUp);
   window.addEventListener('blur', resetKeys);
   canvas.addEventListener('pointerdown', pointerDown);
-  canvas.addEventListener('mousedown', mouseDown);
   canvas.addEventListener('contextmenu', contextMenu);
   window.addEventListener('pointerup', pointerUp);
   window.addEventListener('pointermove', pointerMove);
@@ -334,7 +336,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
     yard.render(players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
       fixed, blackout, overlayState.marker, cameraBlend);
-    // One target for E and right click: what the center dot is on first, otherwise the best nearby action.
+    // One target for E and left click: what the center dot is on first, otherwise the best nearby action.
     lockerTarget = undefined;
     let doorTarget: string | undefined;
     interaction = undefined;
@@ -381,7 +383,6 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     window.removeEventListener('keyup', keyUp);
     window.removeEventListener('blur', resetKeys);
     canvas.removeEventListener('pointerdown', pointerDown);
-    canvas.removeEventListener('mousedown', mouseDown);
     canvas.removeEventListener('contextmenu', contextMenu);
     window.removeEventListener('pointerup', pointerUp);
     window.removeEventListener('pointermove', pointerMove);

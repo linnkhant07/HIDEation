@@ -196,8 +196,8 @@ function App() {
           </footer>
           {showControls && <aside className="controls" aria-label="Controls">
             <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
-            <p>Click the 3D view or use arrow keys to look</p>
-            <p><kbd>E</kbd> / <kbd>Right click</kbd> Use the prompt (doors, lockers, CCTV, rescue…) <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
+            <p>Click the 3D view once to look with the mouse, or use arrow keys</p>
+            <p><kbd>E</kbd> / <kbd>Left click</kbd> Use the prompt (doors, lockers, CCTV, rescue…) <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
             <p><kbd>V</kbd> Switch first and third person</p>
             <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
           </aside>}

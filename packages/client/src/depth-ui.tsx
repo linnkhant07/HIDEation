@@ -16,7 +16,7 @@ import type { NearbyAction } from './interaction';
 export type SceneOverlay = {
   paused?: boolean;
   marker?: Vec3;
-  // Things used by standing near them. E and right click run the one the game picks.
+  // Things used by standing near them. E and left click run the one the game picks.
   actions?: () => readonly NearbyAction[];
   capture?: () => void;
 };

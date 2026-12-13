@@ -1,7 +1,7 @@
 import { INTERACT_DISTANCE, distance } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
 
-// The one thing E and right click will do right now, and the prompt that says so.
+// The one thing E and left click will do right now, and the prompt that says so.
 export type Interaction = Readonly<{
   key: string;
   title: string;
@@ -17,7 +17,7 @@ export type Interaction = Readonly<{
 // Something used by standing near it, such as a rescue post or a puzzle station.
 export type NearbyAction = Interaction & Readonly<{ position: Vec3; range?: number }>;
 
-// How long after one use a second press counts as the same input (E and right click together, or a double click).
+// How long after one use a second press counts as the same input (E and left click together, or a double click).
 export const USE_COOLDOWN_MS = 200;
 
 // Picks the nearby action to offer: in range, preferring what the player faces, then the closest.
@@ -45,7 +45,7 @@ export function chooseNearby(actions: readonly NearbyAction[], chest: Vec3, yaw:
 // The camera-targeted object always wins over things that are merely nearby.
 export const chooseInteraction = (aimed: Interaction | undefined, nearby: Interaction | undefined) => aimed ?? nearby;
 
-// Turns E presses and right clicks into uses: each input runs at most one action, and a second input that
+// Turns E presses and left clicks into uses: each input runs at most one action, and a second input that
 // arrives within the cooldown (pressing both together) is ignored.
 export function createUseInput(current: () => Interaction | undefined, now: () => number = () => performance.now()) {
   let last = -Infinity;

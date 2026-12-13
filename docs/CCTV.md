@@ -1,11 +1,11 @@
 # CCTV
 
-Office Tower has four security cameras and one CCTV monitor. The monitor stands against the west wall of the first-floor jail. CCTV is only reachable by walking up to the monitor and pressing E or right click: there is no menu button, keyboard shortcut or remote access. Ark owns the camera and monitor placement and the jail layout. Linn reviews the server rules, physics and synchronized state.
+Office Tower has four security cameras and one CCTV monitor. The monitor stands against the west wall of the first-floor jail. CCTV is only reachable by walking up to the monitor and pressing E or left click: there is no menu button, keyboard shortcut or remote access. Ark owns the camera and monitor placement and the jail layout. Linn reviews the server rules, physics and synchronized state.
 
 ## Using it
 
-1. Stand within reach of the monitor (2.4 m from your chest, with a clear line to the screen). The prompt reads `Press E / Right Click to Access CCTV`.
-2. Press E or right click. The screen opens on Camera 01.
+1. Stand within reach of the monitor (2.4 m from your chest, with a clear line to the screen). The prompt reads `Press E / Left Click to Access CCTV`.
+2. Press E or left click. The screen opens on Camera 01.
 3. Switch with **← Previous camera** / **Next camera →** or the left and right arrow keys. Switching wraps from the last camera to the first.
 4. Leave with **Exit CCTV** or Escape.
 
@@ -94,4 +94,4 @@ To add a monitor, add an entry to `depth.monitors` (`id`, `label`, `position` of
 - `tests/cctv-room.test.ts`: real networked rooms. Three players watch three different cameras and every client sees the same lights. Remote and far-away requests are refused. Watchers stand still, and the lights follow switching, exiting and disconnects. In a match, free hiders, seekers and jailed hiders can watch. Capture ends a session, and a blackout closes every feed and blocks reopening.
 - `tests/cctv-models.test.ts`: each camera model sits at its anchor with the lens aimed at its target. Lights follow the viewer counts, and only the camera being looked through is hidden.
 - `tests/hunt.test.ts`: a jailed hider can walk inside the cell but not out through its open front.
-- `pnpm test:e2e` (`opens the jail CCTV only at its monitor…`): in a browser, no prompt away from the monitor. Walk into the jail, open with E, switch through all four cameras with the buttons and arrows, exit with Escape, reopen with right click, and close with Exit. Screenshots of each feed are saved in `test-results/`.
+- `pnpm test:e2e` (`opens the jail CCTV only at its monitor…`): in a browser, no prompt away from the monitor. Walk into the jail, open with E, switch through all four cameras with the buttons and arrows, exit with Escape, reopen with left click, and close with Exit. Screenshots of each feed are saved in `test-results/`.

@@ -51,11 +51,11 @@ test('plays a practice puzzle and can create an Office Tower match room', async 
   await page.getByRole('button', { name: 'Create private room' }).click();
   await page.getByRole('button', { name: 'Diagnostics' }).click();
   await expect(page.getByTestId('server-position')).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
-  // Stations have no buttons any more: the shared prompt offers them, and E or right click starts them.
+  // Stations have no buttons any more: the shared prompt offers them, and E or left click starts them.
   const prompt = page.getByTestId('interaction-prompt');
   await page.keyboard.down('KeyD');
   try {
-    await expect(prompt).toHaveText('Codeword - Press E / Right Click to Play');
+    await expect(prompt).toHaveText('Codeword - Press E / Left Click to Play');
   } finally {
     await page.keyboard.up('KeyD');
   }
@@ -71,13 +71,11 @@ test('plays a practice puzzle and can create an Office Tower match room', async 
   await expect(puzzle).toHaveCount(0);
   await page.keyboard.down('KeyD');
   try {
-    await expect(prompt).toHaveText('Minesweeper - Press E / Right Click to Play');
+    await expect(prompt).toHaveText('Minesweeper - Press E / Left Click to Play');
   } finally {
     await page.keyboard.up('KeyD');
   }
-  const canvas = page.locator('canvas');
-  const box = (await canvas.boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  await leftClick(page);
   const mines = page.getByRole('dialog', { name: 'Minesweeper puzzle' });
   await expect(mines.getByRole('button', { name: /Cell \d+: hidden/ })).toHaveCount(16);
   await mines.getByRole('button', { name: 'Flag mode off' }).click();
@@ -153,17 +151,17 @@ test('uses office lockers in third and first person, switching views without mov
   const prompt = page.getByTestId('interaction-prompt');
   const inventory = page.getByRole('complementary', { name: 'Inventory' });
 
-  const { read, walk, rightClick, openDoor } = controls(page);
+  const { read, walk, openDoor } = controls(page);
   // Take whatever the aimed locker holds and return its name.
   async function takeItem(label: string) {
-    await expect(prompt).toHaveText(`${label} - Press E / Right Click to Open`);
+    await expect(prompt).toHaveText(`${label} - Press E / Left Click to Open`);
     await page.keyboard.press('KeyE');
-    await expect(prompt).toHaveText(/^(Cardboard Box|Small Package|Generic Object) - Press E \/ Right Click to Pick Up$/);
+    await expect(prompt).toHaveText(/^(Cardboard Box|Small Package|Generic Object) - Press E \/ Left Click to Pick Up$/);
     const name = (await prompt.textContent())!.split(' - ')[0];
-    // Right click picks up, exactly like E.
-    await rightClick();
+    // Left click picks up, exactly like E.
+    await leftClick(page);
     await expect(page.getByText(`Picked up ${name}`)).toBeVisible();
-    await expect(prompt).toHaveText(`${label} - Press E / Right Click to CloseEmpty`);
+    await expect(prompt).toHaveText(`${label} - Press E / Left Click to CloseEmpty`);
     return name;
   }
   // Switching views must not move the player. Height may settle by a centimetre on the floor.
@@ -181,7 +179,7 @@ test('uses office lockers in third and first person, switching views without mov
   await openDoor('e');
   await page.screenshot({ path: info.outputPath('open-jail-door.png') });
   await walk('z', -1.6);
-  await openDoor('right');
+  await openDoor('click');
   await walk('z', -4.5);
   await walk('x', -6);
   await openDoor('e');
@@ -206,21 +204,21 @@ test('uses office lockers in third and first person, switching views without mov
   await expectStill(before);
   // First person aims straight ahead from the eyes, so step right to face the locker.
   await walk('x', -9);
-  await expect(prompt).toHaveText('Room 102 Locker - Press E / Right Click to CloseEmpty');
+  await expect(prompt).toHaveText('Room 102 Locker - Press E / Left Click to CloseEmpty');
   await page.screenshot({ path: info.outputPath('first-person-locker.png') });
-  // Right click closes it, E opens it again; the camera does not turn.
-  await rightClick();
-  await expect(prompt).toHaveText('Room 102 Locker - Press E / Right Click to Open');
+  // Left click closes it, E opens it again; the camera does not turn.
+  await leftClick(page);
+  await expect(prompt).toHaveText('Room 102 Locker - Press E / Left Click to Open');
   await page.waitForTimeout(500);
   await page.keyboard.press('KeyE');
-  await expect(prompt).toHaveText('Room 102 Locker - Press E / Right Click to CloseEmpty');
+  await expect(prompt).toHaveText('Room 102 Locker - Press E / Left Click to CloseEmpty');
 
   // Walk to Room 101 in first person, through its door, and take its item.
   await walk('z', -10.3);
   await walk('x', -6);
   await walk('z', -4.5);
   await walk('x', -15);
-  await openDoor('right');
+  await openDoor('click');
   await page.screenshot({ path: info.outputPath('first-person-open-door.png') });
   await walk('z', -10.3);
   await walk('x', -18);
@@ -230,12 +228,14 @@ test('uses office lockers in third and first person, switching views without mov
 
   // Back to third person with the button: same spot, same target, and both items still in the inventory.
   const there = await read();
+  // Release the mouse first, like Escape does: while it is grabbed, moving it to the button would turn the view.
+  await page.evaluate(() => document.exitPointerLock());
   await camera.click();
   await expect(camera).toHaveAttribute('data-camera', 'third');
   await page.waitForTimeout(600);
   await expectStill(there);
   await walk('x', -18.55);
-  await expect(prompt).toHaveText('Room 101 Locker - Press E / Right Click to CloseEmpty');
+  await expect(prompt).toHaveText('Room 101 Locker - Press E / Left Click to CloseEmpty');
   await expect(page.getByRole('button', { name: /^Inventory \(2\)/ })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(inventory.getByRole('listitem').first()).toBeVisible();
@@ -250,7 +250,7 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   await page.goto('/');
   await page.getByRole('button', { name: 'Create private room' }).click();
   await page.getByRole('button', { name: 'Diagnostics' }).click();
-  const { read, walk, rightClick, openDoor, prompt } = controls(page);
+  const { read, walk, openDoor, prompt } = controls(page);
   const cctv = page.getByRole('dialog', { name: 'CCTV' });
   const name = page.getByTestId('cctv-camera');
   const count = page.getByTestId('cctv-count');
@@ -267,7 +267,7 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   await openDoor('e');
   await walk('z', -1.6);
   await walk('x', -11.3);
-  await expect(prompt).toHaveText('Press E / Right Click to Access CCTV');
+  await expect(prompt).toHaveText('Press E / Left Click to Access CCTV');
   await page.screenshot({ path: info.outputPath('cctv-monitor.png') });
 
   // E opens it on the first camera.
@@ -302,11 +302,16 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   await cctv.getByRole('button', { name: /Previous camera/ }).click();
   await expect(count).toHaveText('3 / 4');
 
-  // Escape exits back to the game; right click opens it again, starting from camera 1; the Exit button closes it.
+  // Escape exits back to the game. Right click does nothing; left click opens it again, starting from camera 1.
+  // The Exit button closes it.
   await page.keyboard.press('Escape');
   await expect(cctv).toHaveCount(0);
-  await expect(prompt).toHaveText('Press E / Right Click to Access CCTV');
-  await rightClick();
+  await expect(prompt).toHaveText('Press E / Left Click to Access CCTV');
+  const box = (await page.locator('canvas').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  await page.waitForTimeout(300);
+  await expect(cctv).toHaveCount(0);
+  await leftClick(page);
   await expect(cctv).toBeVisible();
   await expect(count).toHaveText('1 / 4');
   await cctv.getByRole('button', { name: /Exit CCTV/ }).click();
@@ -345,18 +350,28 @@ function controls(page: Page) {
     }
     throw new Error(`Could not reach ${axis} = ${goal}; stopped at ${(await read()).join(', ')}`);
   }
-  async function rightClick() {
-    const box = (await page.locator('canvas').boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
-  }
-  // Facing a closed door: open it with E or right click and wait for the swing to finish.
-  async function openDoor(input: 'e' | 'right') {
-    await expect(prompt).toHaveText('Press E / Right Click to Open Door');
+  // Facing a closed door: open it with E or left click and wait for the swing to finish.
+  async function openDoor(input: 'e' | 'click') {
+    await expect(prompt).toHaveText('Press E / Left Click to Open Door');
     if (input === 'e') await page.keyboard.press('KeyE');
-    else await rightClick();
-    await expect(prompt).toHaveText('Press E / Right Click to Close Door');
+    else await leftClick(page);
+    await expect(prompt).toHaveText('Press E / Left Click to Close Door');
     await page.waitForTimeout(1100);
   }
 
-  return { read, walk, rightClick, openDoor, prompt };
+  return { read, walk, openDoor, prompt };
+}
+
+// Uses the prompt with the left mouse button. While the mouse is free, the game's first click only grabs it for
+// looking around, so grab it first (and check that grabbing used nothing) when needed.
+async function leftClick(page: Page) {
+  const box = (await page.locator('canvas').boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  if (!await page.evaluate(() => document.pointerLockElement !== null)) {
+    const prompt = await page.getByTestId('interaction-prompt').textContent().catch(() => null);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(250);
+    expect(await page.getByTestId('interaction-prompt').textContent().catch(() => null)).toBe(prompt);
+  }
+  await page.mouse.click(x, y);
 }

@@ -4,8 +4,8 @@ Every locker in Office Tower can be opened, searched and closed. The 90 lockers 
 
 ## How it plays
 
-- Aim the center dot at a locker and press E or right click (they do the same thing; see [Doors and interaction](DOORS.md)). The prompt names the exact locker, such as `Locker 07 - Press E / Right Click to Open`. The locker must be within reach (2.4 m) and in clear view.
-- An open locker shows its item, if it has one. Aim into it to pick the item up: `Small Package - Press E / Right Click to Pick Up`. Aiming at the swung-open door, or into an empty locker, closes it: `Locker 07 - Press E / Right Click to Close` (with `Empty` underneath when there is nothing inside).
+- Aim the center dot at a locker and press E or left click (they do the same thing; see [Doors and interaction](DOORS.md)). The prompt names the exact locker, such as `Locker 07 - Press E / Left Click to Open`. The locker must be within reach (2.4 m) and in clear view.
+- An open locker shows its item, if it has one. Aim into it to pick the item up: `Small Package - Press E / Left Click to Pick Up`. Aiming at the swung-open door, or into an empty locker, closes it: `Locker 07 - Press E / Left Click to Close` (with `Empty` underneath when there is nothing inside).
 - Each press does one thing. A locker ignores new presses while its door is moving.
 - Press Tab, or click **Inventory**, to show or hide the items you have collected.
 
@@ -35,4 +35,4 @@ Clients send `locker` messages: `{ kind: 'toggle' | 'pickup', lockerId }`. The s
 
 ## Verification
 
-`pnpm test` covers the locker rules (independence, door timing, a single pickup, no refill, round reset, reach) in `tests/locker-rules.test.ts`. It also checks that every door swings clear of shelves, walls and other doors, and that every item fits. `tests/locker-aim.test.ts` checks that aiming at the edge of any of the 98 doors selects that locker and no neighbour. `tests/lockers.test.ts` runs the rules with six real clients and in a match. `pnpm test:e2e` walks through the jail and into Room 102 in a browser, opening the doors on the way, opens the locker with E, picks up its item with right click, checks the inventory, and reopens the locker to confirm it is empty.
+`pnpm test` covers the locker rules (independence, door timing, a single pickup, no refill, round reset, reach) in `tests/locker-rules.test.ts`. It also checks that every door swings clear of shelves, walls and other doors, and that every item fits. `tests/locker-aim.test.ts` checks that aiming at the edge of any of the 98 doors selects that locker and no neighbour. `tests/lockers.test.ts` runs the rules with six real clients and in a match. `pnpm test:e2e` walks through the jail and into Room 102 in a browser, opening the doors on the way, opens the locker with E, picks up its item with left click, checks the inventory, and reopens the locker to confirm it is empty.

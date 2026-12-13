@@ -29,7 +29,7 @@ it('picks the nearby action in reach that the player faces, skipping hidden ones
   expect(chooseNearby([action('door', { x: 0, y: 1, z: -1.8 }, { range: 1.6 })], chest, 0)).toBeUndefined();
 });
 
-it('runs one action per input, so E and right click together count once', () => {
+it('runs one action per input, so E and left click together count once', () => {
   let time = 1000;
   const run = vi.fn();
   let current: { key: string; title: string; action: string; run?: () => void } | undefined = { key: 'a', title: 'a', action: 'open', run };

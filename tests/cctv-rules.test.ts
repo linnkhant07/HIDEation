@@ -27,7 +27,7 @@ function rig() {
 }
 
 it('uses the agreed prompt, numbers cameras and wraps switching at both ends', () => {
-  expect(CCTV_PROMPT).toBe('Press E / Right Click to Access CCTV');
+  expect(CCTV_PROMPT).toBe('Press E / Left Click to Access CCTV');
   expect(cameraNumber(0)).toBe('Camera 01');
   expect(stepCamera(CAMERAS, 'cam-1', 1)?.id).toBe('cam-2');
   expect(stepCamera(CAMERAS, 'cam-4', 1)?.id).toBe('cam-1');
