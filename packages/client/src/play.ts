@@ -1,6 +1,7 @@
 import {
   CAR_BUTTON_SIZE, FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, callButtonAt, callButtonLabel, carButtonLabel,
-  carButtons, distance, doorPrompt, huntMovementSpeeds, insideCar, itemType, lockerAction, lockerPrompt, lockerReach,
+  EXIT_PROMPT, HIDE_PROMPT, canHideIn, carButtons, distance, doorPrompt, facesTarget, hidingSpot, huntMovementSpeeds,
+  insideCar, itemType, lockerAction, lockerPrompt, lockerReach,
 } from '@hop/shared';
 import type {
   ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
@@ -25,6 +26,8 @@ export type Readout = {
   locker?: LockerTarget;
   // What the center dot is on and what E and left click will do to it. `usable` is false for information only.
   prompt?: Pick<Interaction, 'title' | 'hint' | 'action'> & { usable: boolean };
+  // What the hide key (H) will do: hide in the aimed large locker, or leave the one the player is in.
+  hide?: { title: string };
   // Collected items as [item type ID, quantity].
   bag: readonly (readonly [string, number])[];
   aiming: boolean;
@@ -41,7 +44,7 @@ export type Readout = {
 
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
-  'KeyC', 'KeyE', 'KeyF', 'KeyV', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+  'KeyC', 'KeyE', 'KeyF', 'KeyH', 'KeyV', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
 ]);
 
 export function startPlay(host: HTMLElement, connection: PracticeConnection | null, report: (readout: Readout) => void,
@@ -95,6 +98,12 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   let bag: [string, number][] = [];
   let lockerTarget: LockerTarget | undefined;
   let interaction: Interaction | undefined;
+  // The locker this player is hiding in, as last seen, and what H will do this frame.
+  let hidIn: string | undefined;
+  let hideAction: { title: string; run: () => void } | undefined;
+  const hidingLocker = () => {
+    for (const [id, locker] of lockerStates) if (locker.occupant === room.sessionId) return id;
+  };
   // Elevators: the server's last word on each car, the cars as predicted up to this client's newest input (what is
   // drawn and collided with), and whether each has power.
   let liftsServer = new Map<string, ElevatorState>();
@@ -151,7 +160,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   }
 
   function canMove() {
-    if (overlay().paused) return false;
+    // Hiders stand still in their locker until they leave it; they may still look round.
+    if (overlay().paused || hidingLocker()) return false;
     if (!round || round.phase === 'waiting') return true;
     const self = localHunt();
     if (self?.status === 'jailed') return round.phase === 'hunting';
@@ -179,8 +189,19 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     trail.record(performance.now(), roster);
     active = new Set(Array.from(state.interactions).filter(([, value]) => value.active).map(([id]) => id));
     if (state.lockers) {
-      lockerStates = new Map(Array.from(state.lockers, ([id, slot]) => [id, { open: slot.open, item: slot.item }]));
+      lockerStates = new Map(Array.from(state.lockers,
+        ([id, slot]) => [id, { open: slot.open, item: slot.item, occupant: slot.occupant }]));
       yard.syncLockers(lockerStates);
+      // Hiders shut in a closed locker show no name tag above it.
+      yard.setConcealed(new Set(Array.from(lockerStates.values())
+        .filter(locker => locker.occupant && !locker.open).map(locker => locker.occupant!)));
+      // Just put in a locker by the server: face out through its door.
+      const inside = hidingLocker();
+      if (inside !== hidIn) {
+        hidIn = inside;
+        const spec = inside ? lockerSpecs.get(inside) : undefined;
+        if (spec) yaw = hidingSpot(spec).yaw;
+      }
     }
     if (state.doors) {
       doorStates = new Map(Array.from(state.doors, ([id, slot]) => [id, { open: slot.open, angle: slot.angle }]));
@@ -238,6 +259,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     // E and left click share one use: whatever the prompt shows.
     if (event.code === 'KeyE' && !event.repeat) use();
     if (event.code === 'KeyF' && !event.repeat) overlay().capture?.();
+    // H hides in the aimed large locker, or leaves the one the player is in.
+    if (event.code === 'KeyH' && !event.repeat) hideAction?.run();
     if (event.code === 'KeyV' && !event.repeat) cameraMode.toggle();
   }
   function keyUp(event: KeyboardEvent) { keys.delete(event.code); }
@@ -249,7 +272,23 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const request: LockerRequest = { kind, lockerId: target.lockerId };
     room.send('locker', request);
   }
-  const canUseWorld = () => canMove() || round?.phase === 'finished';
+  // Hiders cannot walk, but may still use their own locker's door and leave it.
+  const canUseWorld = () => canMove() || !!hidingLocker() && canAct() || round?.phase === 'finished';
+  function canAct() {
+    if (overlay().paused) return false;
+    if (!round || round.phase === 'waiting') return true;
+    const self = localHunt();
+    return self?.status === 'active' && self.stunnedUntilTick <= round.tick &&
+      (round.phase === 'hunting' || (round.phase === 'head-start' && self.team === 'hider'));
+  }
+  // One hide or exit request at a time, with the same pause as locker doors.
+  function sendHide(kind: 'hide' | 'exit', lockerId: string) {
+    const now = performance.now();
+    if (now - (lockerSentAt.get(lockerId) ?? -Infinity) < 250) return;
+    lockerSentAt.set(lockerId, now);
+    const request: LockerRequest = { kind, lockerId };
+    room.send('locker', request);
+  }
   function aimLocker(chest: Vec3, yaw: number, hit: ReturnType<typeof yard.aim>): LockerTarget | undefined {
     if (hit?.kind !== 'locker') return;
     const spec = lockerSpecs.get(hit.lockerId);
@@ -430,7 +469,22 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     lockerTarget = undefined;
     let doorTarget: string | undefined;
     interaction = undefined;
-    if (local && !fixed && !overlayState.paused && canUseWorld()) {
+    hideAction = undefined;
+    const hiddenIn = hidingLocker();
+    yard.setHiding(hiddenIn ? lockerSpecs.get(hiddenIn) : undefined,
+      !!hiddenIn && !lockerStates.get(hiddenIn)?.open && !yard.lockerMoving(hiddenIn));
+    if (local && !fixed && !overlayState.paused && hiddenIn) {
+      // Inside a locker: the only things to use are its own door (E or left click, while looking out through it) and
+      // the way out (H, whichever way the player looks).
+      const spec = lockerSpecs.get(hiddenIn)!;
+      const state = lockerStates.get(hiddenIn)!;
+      const chest = { ...local.pose.position, y: local.pose.position.y + 1 };
+      if (canUseWorld() && facesTarget(chest, yaw, lockerReach(spec))) {
+        lockerTarget = { lockerId: hiddenIn, part: 'door', open: state.open, item: state.item };
+        interaction = lockerInteraction(lockerTarget);
+      }
+      hideAction = { title: EXIT_PROMPT, run: () => sendHide('exit', hiddenIn) };
+    } else if (local && !fixed && !overlayState.paused && canUseWorld()) {
       const chest = { ...local.pose.position, y: local.pose.position.y + 1 };
       const hit = yard.aim();
       // Jailed hiders cannot use doors or lockers; their aim still stops at them.
@@ -438,8 +492,16 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         lockerTarget = aimLocker(chest, yaw, hit);
         if (hit?.kind === 'door' && doorReachable(chest, yaw, hit.doorId)) doorTarget = hit.doorId;
       }
-      if (lockerTarget) interaction = lockerInteraction(lockerTarget);
-      else if (doorTarget) interaction = doorInteraction(doorTarget);
+      if (lockerTarget) {
+        interaction = lockerInteraction(lockerTarget);
+        // A large, open, empty locker nobody is in can be hidden in with H.
+        const spec = lockerSpecs.get(lockerTarget.lockerId)!;
+        const state = lockerStates.get(spec.id);
+        const target = lockerTarget.lockerId;
+        if (state && canHideIn(spec, { ...state, occupant: state.occupant ?? '' }) && !yard.lockerMoving(target)) {
+          hideAction = { title: HIDE_PROMPT, run: () => sendHide('hide', target) };
+        }
+      } else if (doorTarget) interaction = doorInteraction(doorTarget);
       else if (hit?.kind === 'use') {
         const action = actions.find(entry => entry.key === hit.key);
         if (action && withinUse(chest, yaw, action.position, point => !!physics?.hasLineOfSight(chest, point))) interaction = action;
@@ -462,6 +524,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         prompt: interaction && {
           title: interaction.title, hint: interaction.hint, action: interaction.action, usable: !!interaction.run,
         },
+        hide: hideAction && { title: hideAction.title },
         ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping, round, view: { yaw, pitch },
       });
       frames = 0;

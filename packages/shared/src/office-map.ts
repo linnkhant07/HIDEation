@@ -124,7 +124,8 @@ function officeLocker({ number, cx, w, locker }: OfficeSpec) {
   return lockerCabinet({
     id: `r${number}-locker`, label: `Room ${number} Locker`, tag: String(number),
     x: cx - (w / 2 - 1), bottom: y0, frontZ: OFFICE_CZ - 2.8, facing: 1,
-    width: 0.8, height: 2, depth: 0.8, frame: locker, doorColor: locker, shelf: 1.2,
+    // No shelf: items rest on the floor, and a player can stand inside to hide.
+    width: 0.8, height: 2, depth: 0.8, frame: locker, doorColor: locker,
   });
 }
 const OFFICE_LOCKERS = OFFICE_SPECS.map(officeLocker);

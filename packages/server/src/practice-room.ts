@@ -48,6 +48,13 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       canReach: (id, point, range) => this.canUseAt(id, point, range),
       canUse: id => this.canUseObjects(id),
       picked: (id, pickup) => this.clients.getById(id)?.send('pickup', pickup),
+      move: (id, feet, yaw) => this.teleport(id, feet, yaw),
+      room: (id, feet) => {
+        const spot = this.physics.standAt(feet);
+        const crowded = spot && Array.from(this.state.players).some(([other, player]) => other !== id &&
+          Math.hypot(player.x - spot.x, player.z - spot.z) < 0.65 && Math.abs(player.y - spot.y) < 1.5);
+        return crowded ? undefined : spot;
+      },
     });
     this.lockers.fill();
     this.doors = new DoorSystem(this.state, this.map.doors ?? [], this.physics, {
@@ -138,15 +145,22 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected speeds(_id: string): MovementSpeeds | undefined { return undefined; }
 
   protected place(id: string, position: Vec3) {
+    // Being moved by the game (a new round, jail, release, a fall) ends a CCTV session and frees any locker.
+    this.cctv.moved(id);
+    this.lockers.release(id);
+    this.teleport(id, position);
+  }
+
+  // Moves a player's body at once, discarding inputs sent from where they were. `yaw` turns them too.
+  private teleport(id: string, position: Vec3, yaw?: number) {
     const session = this.sessions.get(id);
     const player = this.state.players.get(id);
     if (!session || !player) return;
-    // Being moved by the game ends a CCTV session.
-    this.cctv.moved(id);
     session.queue.length = 0;
     this.physics.reset(session.character, { position, verticalSpeed: 0, grounded: false });
     Object.assign(player, position, {
       verticalSpeed: 0, grounded: false, speed: 0, movement: 'idle', sneak: false, ack: session.lastSeq,
+      ...(yaw === undefined ? {} : { yaw }),
     });
   }
 
@@ -225,11 +239,13 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     const now = Date.now();
     for (const [id, puzzle] of this.puzzles) if (now >= puzzle.expiresAt) this.cancelPuzzle(id, 'expired');
     this.cctv.tick();
+    this.lockers.step();
     for (const [id, player] of this.state.players) {
       const session = this.sessions.get(id)!;
       const input = session.queue.shift();
-      // Players watching CCTV stand still at the monitor.
-      const move = input && this.canMove(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) ? input : IDLE;
+      // Players watching CCTV stand still at the monitor, and hiders stand still in their locker. Both may look round.
+      const move = input && this.canMove(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) &&
+        !this.lockers.hidingIn(id) ? input : IDLE;
       session.character.confined = this.confined(id);
       const before = session.character.pose.position;
       const { position, verticalSpeed, grounded } = this.physics.move(session.character, move, this.speeds(id));

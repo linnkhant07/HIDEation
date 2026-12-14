@@ -5,7 +5,8 @@ import {
 import type { LockerAimPart, LockerSpec } from '@hop/shared';
 import { createItemModel } from './item-models';
 
-export type LockerSnapshot = Readonly<{ open: boolean; item: string }>;
+// `occupant` is the player hiding inside a large locker, or ''.
+export type LockerSnapshot = Readonly<{ open: boolean; item: string; occupant?: string }>;
 export type LockerHit = Readonly<{ lockerId: string; part: LockerAimPart }>;
 type Tag = { lockerId: string; part: LockerAimPart };
 

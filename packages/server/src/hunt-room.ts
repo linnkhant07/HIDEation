@@ -30,7 +30,7 @@ export class HuntRoom extends PracticeRoom {
     this.round.seekerCount = this.rules.seekers;
     this.depth = new HuntDepth(this.state, this.map, (id, type, value) => this.clients.getById(id)?.send(type, value),
       (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id),
-      (id, point, range) => this.canUseAt(id, point, range));
+      (id, point, range) => this.canUseAt(id, point, range), id => this.lockers.concealed(id));
     await super.onCreate();
     this.onMessage<unknown>('hunt', (client, action) => this.receiveAction(client.sessionId, action));
   }

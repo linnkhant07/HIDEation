@@ -20,6 +20,8 @@ function system({ chance = 1, reach = true } = {}) {
   const lockers = new LockerSystem(state, GRID.lockers, {
     chance, random: () => (draws++ % 10) / 10, now: () => now,
     canReach: () => reach, canUse: () => true, picked: (_id, pickup) => pickups.push(pickup.itemId),
+    // Small lockers are never hidden in; see locker-hiding-rules.test.ts.
+    move: () => {}, room: () => undefined,
   });
   lockers.fill();
   lockers.join('ark');

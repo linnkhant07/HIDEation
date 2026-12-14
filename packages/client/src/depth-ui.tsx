@@ -132,8 +132,10 @@ export function DepthUi({ room, map, readout, overlay }: {
     return other?.status === 'active' && other.team !== player?.team;
   }) ?? [];
   const chosen = opponents.find(entry => entry.id === target) ?? opponents[0];
-  const armed = sight && !stunned && !puzzle;
-  const captureCandidates = armed ? opponents.filter(entry =>
+  // Nobody shut in a closed locker can be caught, and nobody inside one can catch: the door must be opened first.
+  const shut = (id: string) => Array.from(room.state.lockers?.values() ?? []).some(slot => slot.occupant === id && !slot.open);
+  const armed = sight && !stunned && !puzzle && !shut(room.sessionId);
+  const captureCandidates = armed ? opponents.filter(entry => !shut(entry.id) &&
     nearby({ ...entry.position, y: entry.position.y + 1 }, CAPTURE_RANGE[roundMode]) &&
     (roundMode !== 'name-tag' || profile.codes.some(record => record.id === entry.id))) : [];
   const aimed = captureCandidates.find(entry => feet && waterAim(readout?.self?.yaw ?? 0, feet, entry.position));

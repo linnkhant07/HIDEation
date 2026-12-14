@@ -22,7 +22,9 @@ export class HuntDepth {
     private canReach: (id: string, target: Vec3, range: number) => boolean,
     private cancelPuzzle: (id: string) => void,
     // Reach for using a station: as canReach, and the player must face it.
-    private canUseAt: (id: string, target: Vec3, range: number) => boolean = canReach) {}
+    private canUseAt: (id: string, target: Vec3, range: number) => boolean = canReach,
+    // Whether a player is shut in a closed locker. Nobody can capture or stun them, and they cannot do either.
+    private concealed: (id: string) => boolean = () => false) {}
 
   get round(): HuntRoundState { return this.state.round; }
 
@@ -95,6 +97,8 @@ export class HuntDepth {
     if (!from || !to || this.round.phase !== 'hunting' || seeker?.team !== 'seeker' || seeker.status !== 'active' ||
         seeker.stunnedUntilTick > this.round.tick || hider?.team !== 'hider' || hider.status !== 'active' ||
         hider.protectedUntilTick > this.round.tick || (this.captureReady.get(id) ?? 0) > this.round.tick) return false;
+    // A closed locker door stands between them: the seeker must open it first.
+    if (this.concealed(id) || this.concealed(target)) return false;
     if (!this.canReach(id, { x: to.x, y: to.y + 1, z: to.z }, CAPTURE_RANGE[mode])) return false;
     this.captureReady.set(id, this.round.tick + CAPTURE_COOLDOWNS[mode]);
     if (mode === 'name-tag') return typeof code === 'string' && code === this.codes.get(target);
@@ -126,7 +130,7 @@ export class HuntDepth {
       if (!target || !to || other?.status !== 'active' || other.team === player.team) return;
       const position = { x: to.x, y: to.y, z: to.z };
       if (power === 'stun') {
-        if (other.stunnedUntilTick > this.round.tick ||
+        if (other.stunnedUntilTick > this.round.tick || this.concealed(id) || this.concealed(target) ||
             !this.canReach(id, { ...position, y: position.y + 1 }, 3)) return;
         other.stunnedUntilTick = this.round.tick + 2 * SIM_HZ;
         this.cancelPuzzle(target);

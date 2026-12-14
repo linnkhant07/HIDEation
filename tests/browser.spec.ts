@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { OFFICE_MAP, carButtons, callButtonAt, insideCar } from '@hop/shared';
+import { OFFICE_MAP, carButtons, callButtonAt, exitSpots, hidingSpot, insideCar } from '@hop/shared';
+import type { LockerSpec } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
 import { PITCH_LIMITS, firstPersonPose, thirdPersonPose } from '../packages/client/src/camera.js';
 import type { CameraMode } from '../packages/client/src/camera.js';
@@ -230,6 +231,9 @@ test('uses office lockers in third and first person, switching views without mov
   await page.keyboard.press('KeyE');
   await expect(title).toHaveText('Close Locker');
 
+  // The large locker is open and empty: H hides in it, in first person as entered.
+  await hideAndLeave(locker('Room 102 Locker'), 'first');
+
   // Walk to Room 101 in first person, through its door, and take its item.
   await walk('z', -10.3);
   await walk('x', -6);
@@ -258,7 +262,53 @@ test('uses office lockers in third and first person, switching views without mov
   await page.keyboard.press('Tab');
   await expect(inventory.getByRole('listitem').first()).toBeVisible();
   await page.screenshot({ path: info.outputPath('third-person-inventory.png') });
+  await page.keyboard.press('Tab');
+  // And hiding in third person: the view stays third person, pulled in close by the locker walls.
+  await hideAndLeave(locker('Room 101 Locker'), 'third');
   expect(errors).toEqual([]);
+
+  function locker(label: string) { return OFFICE_MAP.lockers!.find(entry => entry.label === label)!; }
+  // Hides in an open, empty large locker with H, checks the player is inside and cannot walk, shuts the door from
+  // inside (it goes dark), and leaves with H: the door opens and the player steps out in front.
+  async function hideAndLeave(spec: LockerSpec, view: 'first' | 'third') {
+    const hide = page.getByTestId('hide-prompt').locator('strong');
+    const name = spec.label.split(' ')[1];
+    await expect(hide).toHaveText('Hide in Locker');
+    // Both keys are labelled while two actions are on offer.
+    await expect(page.getByTestId('interaction-prompt').locator('kbd')).toHaveText('E');
+    await page.keyboard.press('KeyH');
+    const spot = hidingSpot(spec).feet;
+    await expect.poll(async () => {
+      const [x, , z] = await read();
+      return Math.hypot(x - spot.x, z - spot.z);
+    }).toBeLessThan(0.05);
+    await expect(camera).toHaveAttribute('data-camera', view);
+    // Turned to face out through the open door, with Close Locker (E) and Exit Locker (H) on offer.
+    await expect(hide).toHaveText('Exit Locker');
+    await expect(title).toHaveText('Close Locker');
+    await page.screenshot({ path: info.outputPath(`hidden-${view}-${name}-open.png`) });
+    // Walking does nothing.
+    const still = await read();
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(700);
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(300);
+    expect(await read()).toEqual(still);
+    // Pull the door shut from inside: the hider is in the dark, and can open it again.
+    await page.keyboard.press('KeyE');
+    await expect(title).toHaveText('Open Locker');
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: info.outputPath(`hidden-${view}-${name}-closed.png`) });
+    // H leaves even with the door shut: it opens, and the player steps out in front.
+    await page.keyboard.press('KeyH');
+    const out = exitSpots(spec)[0];
+    await expect.poll(async () => {
+      const [x, , z] = await read();
+      return Math.hypot(x - out.x, z - out.z);
+    }, { timeout: 5000 }).toBeLessThan(0.05);
+    await expect(page.getByTestId('hide-prompt')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`hidden-${view}-${name}-left.png`) });
+  }
 });
 
 test('opens the jail CCTV only at its monitor, switches cameras and exits with Escape', async ({ page }, info) => {

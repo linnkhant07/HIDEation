@@ -39,8 +39,9 @@ it('picks the item inside an open locker, the empty opening, or the swung door, 
 
   // Aim at the item itself: it sits low in the middle of the locker.
   expect(aim(top, 0, -0.1)).toEqual({ kind: 'locker', lockerId: top.id, part: 'item' });
-  // The office locker's item rests on its shelf 1.2 m up; the door center is 1 m up.
-  expect(aim(office, 0, 0.3)).toEqual({ kind: 'locker', lockerId: office.id, part: 'item' });
+  // The office locker has no shelf (a player can hide in it), so its item rests on the floor. Seen from the standing
+  // eye, the box's middle crosses the front plane about 0.63 m below the door's center and 5 cm to the side.
+  expect(aim(office, 0.05, -0.63)).toEqual({ kind: 'locker', lockerId: office.id, part: 'item' });
   // Inside an empty open locker the opening is the target, and the closed neighbour beside it stays its own target.
   expect(aim(below, -0.2, 0)).toEqual({ kind: 'locker', lockerId: below.id, part: 'opening' });
   expect(aim(LOCKERS[2])).toEqual({ kind: 'locker', lockerId: LOCKERS[2].id, part: 'door' });

@@ -2,7 +2,7 @@
 
 The game has one player character and one movement system. Only the camera changes between views. Press V, or click the 🎥 **1P / 3P** button in the bottom-right corner, to switch. A switch takes 0.35 seconds and never moves or turns the player.
 
-- **Third person** keeps the original camera: behind and above the right shoulder, trailing the player slightly. It pulls in front of walls, shelves and locker doors. The center dot sits over the shoulder, about half a metre right of the character. To aim at a locker, stand a little to its left.
+- **Third person** keeps the original camera: behind and above the right shoulder, trailing the player slightly. It pulls in front of walls, shelves and locker doors. The center dot sits over the shoulder, about half a metre right of the character. To aim at a locker, stand a little to its left. Inside a large locker it moves to the top back corner of the locker and looks over your head instead (see [Lockers](LOCKERS.md)).
 - **First person** puts the camera at eye height (lower while sneaking) and hides your own character. You can look further up and down than in third person.
 
 Locker targeting always uses the center of the screen, so it follows whichever view is active. Reach (2.4 m from the chest) and every other rule stay the same in both views.

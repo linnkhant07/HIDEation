@@ -1,4 +1,4 @@
-import type { Vec3 } from '@hop/shared';
+import type { LockerSpec, Vec3 } from '@hop/shared';
 
 export type CameraMode = 'first' | 'third';
 
@@ -55,6 +55,27 @@ export function thirdPersonPose(feet: Vec3, yaw: number, pitch: number): CameraP
     pivot,
     eye: { x: pivot.x + sin * BACK + cos * SHOULDER, y: pivot.y + rise, z: pivot.z + cos * BACK - sin * SHOULDER },
     target: { x: pivot.x + cos * AIM_OFFSET, y: pivot.y + lift, z: pivot.z - sin * AIM_OFFSET },
+  };
+}
+
+// Third person while hidden in a large locker: there is no room behind the player, so the camera sits high at the back
+// of the locker, just under its roof, and looks over the hider's head the way they look. It never leaves the locker:
+// with the door shut there is nothing to see.
+export function lockerPose(locker: LockerSpec, yaw: number, pitch: number): CameraPose {
+  const floor = locker.front.y - locker.opening.height / 2;
+  const eye = {
+    x: locker.front.x,
+    y: floor + locker.opening.height - 0.08,
+    z: locker.front.z - locker.facing * (locker.opening.depth - 0.1),
+  };
+  const flat = Math.cos(pitch);
+  return {
+    eye,
+    target: {
+      x: eye.x - Math.sin(yaw) * flat * LOOK_DISTANCE,
+      y: eye.y - Math.sin(pitch) * LOOK_DISTANCE,
+      z: eye.z - Math.cos(yaw) * flat * LOOK_DISTANCE,
+    },
   };
 }
 

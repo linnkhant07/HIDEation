@@ -51,13 +51,15 @@ export class LockerSlot extends Schema {
   declare open: boolean;
   declare item: string;
   declare by: string;
+  // The player hiding inside (large lockers only), or ''. One at a time; the server owns it.
+  declare occupant: string;
 
   constructor() {
     super();
-    Object.assign(this, { open: false, item: '', by: '' });
+    Object.assign(this, { open: false, item: '', by: '', occupant: '' });
   }
 }
-defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string' });
+defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string', occupant: 'string' });
 
 // One door's shared state. open is where the door is heading; angle is where it is now: 0 shut, +90 degrees open into
 // the room, -90 degrees open out of it (room doors open away from whoever pushes them).

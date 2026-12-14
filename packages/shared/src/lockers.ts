@@ -25,18 +25,23 @@ export type LockerSpec = Readonly<{
   door: Readonly<{ center: Vec3; width: number; height: number; color: string }>;
   // Where an item sits: the middle of the surface it rests on.
   rest: Vec3;
+  // Large standing lockers are big enough for a player to hide in (see hidingSpot). Small lockers in banks never are.
+  hideable?: boolean;
 }>;
 
 export type LockerAimPart = 'door' | 'opening' | 'item';
 export type LockerAction = 'open' | 'close' | 'pickup';
-export type LockerRequest = Readonly<{ kind: 'toggle' | 'pickup'; lockerId: string }>;
+// toggle opens or closes the door (E or left click); pickup takes the item; hide and exit move a player into and out of
+// a large locker (H).
+export type LockerRequest = Readonly<{ kind: 'toggle' | 'pickup' | 'hide' | 'exit'; lockerId: string }>;
 // Sent privately to a player after a successful pickup.
 export type LockerPickup = Readonly<{ lockerId: string; itemId: string }>;
 
 export function readLockerRequest(value: unknown): LockerRequest | undefined {
   if (!value || typeof value !== 'object' || !('kind' in value) || !('lockerId' in value)) return;
   const { kind, lockerId } = value;
-  if ((kind !== 'toggle' && kind !== 'pickup') || typeof lockerId !== 'string' || lockerId.length > 64) return;
+  if ((kind !== 'toggle' && kind !== 'pickup' && kind !== 'hide' && kind !== 'exit') ||
+      typeof lockerId !== 'string' || lockerId.length > 64) return;
   return { kind, lockerId };
 }
 
@@ -79,6 +84,38 @@ export function lockerPrompt(locker: LockerSpec, open: boolean, itemName: string
   if (action === 'open') return { action, title: 'Open Locker', hint: locker.label };
   if (action === 'pickup') return { action, title: 'Pick Up', hint: itemName };
   return { action, title: 'Close Locker', hint: itemName ? locker.label : `${locker.label} · Empty` };
+}
+
+// ---------- Hiding in large lockers ----------
+
+// Prompts for the hide key (H), in the same action-only style as the others.
+export const HIDE_PROMPT = 'Hide in Locker';
+export const EXIT_PROMPT = 'Exit Locker';
+// Where a hider stands: this far from the locker's back board to the middle of their body, so the backpack clears it.
+const HIDE_BACK = 0.4;
+
+// Whether a player may hide in this locker now: a large locker, open, with no item and nobody inside.
+export const canHideIn = (locker: LockerSpec, slot: Readonly<{ open: boolean; item: string; occupant: string }>) =>
+  !!locker.hideable && slot.open && !slot.item && !slot.occupant;
+
+// Where a hider is placed: standing on the locker's floor, centred, facing out through the door.
+export function hidingSpot(locker: LockerSpec): { feet: Vec3; yaw: number } {
+  const floor = locker.front.y - locker.opening.height / 2;
+  return {
+    feet: at(locker.front.x, floor + 0.02, locker.front.z - locker.facing * (locker.opening.depth - HIDE_BACK)),
+    // Yaw 0 looks toward -z; a locker facing +z is looked out of at yaw pi.
+    yaw: locker.facing === 1 ? Math.PI : 0,
+  };
+}
+
+// Places to step out to, best first: straight out in front, then to the side away from the open door, then further
+// out. The server takes the first one with room for the player.
+export function exitSpots(locker: LockerSpec): Vec3[] {
+  const floor = locker.front.y - locker.opening.height / 2;
+  // The open door swings round toward the hinge side (-facing on x); step away from it.
+  const away = locker.facing;
+  return [[0, 0.8], [away * 0.45, 0.8], [0, 1.2], [away * 0.8, 1.0], [-away * 0.5, 1.3], [0, 1.6]].map(([dx, out]) =>
+    at(locker.front.x + dx, floor + 0.02, locker.front.z + locker.facing * out));
 }
 
 const at = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -192,6 +229,8 @@ export function lockerCabinet(o: LockerCabinetOptions): { locker: LockerSpec; so
     opening: { width: innerWidth, height: ceiling - floor, depth: inner },
     door: { center: at(o.x, midY, o.frontZ), width: o.width - 0.04, height: o.height - 0.04, color: o.doorColor },
     rest: at(o.x, restY, o.frontZ - o.facing * inner * 0.5),
+    // A standing locker with room below its shelf (or no shelf) for a 1.72 m player can be hidden in.
+    hideable: o.shelf === undefined || o.shelf >= 1.8,
   };
   return { locker, solids };
 }

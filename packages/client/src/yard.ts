@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
-import type { CameraAnchor, ElevatorState, HuntMap, MapDefinition, PlayerState, TurnInput, Vec3 } from '@hop/shared';
+import type { CameraAnchor, ElevatorState, HuntMap, LockerSpec, MapDefinition, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
 import { createLockerViews } from './locker-view';
@@ -11,7 +11,7 @@ import { createDoorViews } from './door-view';
 import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
-import { blendPose, firstPersonPose, thirdPersonPose } from './camera';
+import { blendPose, firstPersonPose, lockerPose, thirdPersonPose } from './camera';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
 const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
@@ -32,6 +32,7 @@ function nameplate(name: string) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+  sprite.userData.nameplate = true;
   sprite.position.y = 2.12;
   sprite.scale.set(1.48, 0.26, 1);
   return sprite;
@@ -228,12 +229,19 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   observer.observe(host);
   resize();
 
+  // Players shut in closed lockers, the locker this player hides in, and whether its door is shut.
+  let concealed: ReadonlySet<string> = new Set();
+  let hiding: LockerSpec | undefined;
+  let enclosed = false;
+
   function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
     active: ReadonlySet<string>, dt: number, fixed?: CameraAnchor,
     blackout = false, marker?: Vec3, cameraBlend = 1) {
     sun.intensity = blackout ? 0.18 : 2.15;
     fill.intensity = blackout ? 0.38 : 2.2;
     renderer.toneMappingExposure = blackout ? 0.43 : 1;
+    // Shut inside a locker it is nearly dark: only a little light gets round the door. The prompts stay readable.
+    renderer.domElement.style.filter = enclosed ? 'brightness(0.07)' : '';
     lockers.update(performance.now());
     doors.update(dt);
     for (const point of [...(hunt?.exits ?? []), ...(hunt?.itemSpawns ?? [])]) {
@@ -265,6 +273,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       }
       const root = actor.root;
       root.visible = true;
+      // A hider shut in a closed locker keeps their body (the door hides it) but not the name tag above it.
+      for (const child of root.children) if (child.userData.nameplate) child.visible = !concealed.has(player.id);
       const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
       const x = root.position.x;
       const z = root.position.z;
@@ -316,10 +326,11 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       // One camera for both perspectives: blend 0 is first person, 1 is third person.
       const crouch = localRoot?.scale.y ?? 1;
       const third = thirdPersonPose(local, yaw, pitch);
-      const pose = blendPose(firstPersonPose(local, yaw, pitch, crouch), third, cameraBlend);
+      // Hidden in a locker, third person looks out over the hider's head from inside it (no wall check needed).
+      const pose = blendPose(firstPersonPose(local, yaw, pitch, crouch), hiding ? lockerPose(hiding, yaw, pitch) : third, cameraBlend);
       eye.set(pose.eye.x, pose.eye.y, pose.eye.z);
       let hit: THREE.Intersection | undefined;
-      if (cameraBlend > 0) {
+      if (cameraBlend > 0 && !hiding) {
         // Keep the camera in front of walls, shelves, locker doors and room doors between the player and the camera.
         follow.set(third.pivot.x, third.pivot.y, third.pivot.z);
         direction.copy(eye).sub(follow);
@@ -356,6 +367,11 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     render,
     aim,
     syncLockers: (states: ReadonlyMap<string, LockerSnapshot>) => lockers.sync(states, performance.now()),
+    setConcealed: (ids: ReadonlySet<string>) => { concealed = ids; },
+    setHiding: (locker: LockerSpec | undefined, shut: boolean) => {
+      hiding = locker;
+      enclosed = !!locker && shut;
+    },
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
     highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),
     syncDoors: (angles: ReadonlyMap<string, number>) => doors.sync(angles),

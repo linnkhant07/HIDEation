@@ -219,6 +219,25 @@ export class LobbyPhysics {
     return hit ? top - hit.timeOfImpact : undefined;
   }
 
+  // Where a player could stand near `feet`: on the floor found under that spot (up to half a metre below), touching
+  // nothing solid (walls, furniture, doors, elevators). Undefined if there is no floor or no room. Other players are
+  // not counted; check them separately.
+  standAt(feet: Vec3): Vec3 | undefined {
+    const top = feet.y + CENTER_HEIGHT;
+    const hit = this.world.castRay(new RAPIER.Ray({ x: feet.x, y: top, z: feet.z }, { x: 0, y: -1, z: 0 }),
+      CENTER_HEIGHT + 0.5, true, undefined, STATIC_GROUP);
+    if (!hit) return;
+    const spot = { x: feet.x, y: top - hit.timeOfImpact + REST_HEIGHT, z: feet.z };
+    const lift = 0.04;
+    let blocked = false;
+    this.world.intersectionsWithShape({ x: spot.x, y: spot.y + CENTER_HEIGHT + lift, z: spot.z }, { x: 0, y: 0, z: 0, w: 1 },
+      new RAPIER.Capsule(HALF_SEGMENT, RADIUS), () => {
+        blocked = true;
+        return false;
+      }, undefined, STATIC_GROUP);
+    return blocked ? undefined : spot;
+  }
+
   // True when nothing solid lies between the points. `ignoreDoor` leaves that door's own panels out.
   hasLineOfSight(from: Vec3, to: Vec3, ignoreDoor?: string): boolean {
     const x = to.x - from.x;

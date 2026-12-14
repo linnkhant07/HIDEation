@@ -7,7 +7,7 @@ import type { Readout } from './play';
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 
-// Crosshair, the E / left click prompt, pickup message and the Tab inventory.
+// Crosshair, the E / left click prompt, the H (hide) prompt, pickup message and the Tab inventory.
 export function LockerHud({ room, readout, open, setOpen }: {
   room: PracticeConnection;
   readout?: Readout;
@@ -42,15 +42,22 @@ export function LockerHud({ room, readout, open, setOpen }: {
   }, [room, setOpen]);
 
   const prompt = readout?.prompt;
+  const hide = readout?.hide;
   const bag = readout?.bag ?? [];
   const total = bag.reduce((sum, [, count]) => sum + count, 0);
 
   return <>
     {readout?.aiming && <div className={prompt?.usable ? 'crosshair targeting' : 'crosshair'} aria-hidden="true" />}
-    {prompt && <div className={prompt.usable ? 'interaction-prompt' : 'interaction-prompt info'} role="status"
-      data-testid="interaction-prompt" data-action={prompt.action}>
-      <strong>{prompt.title}</strong>
-      {prompt.hint && <span>{prompt.hint}</span>}
+    {(prompt || hide) && <div className="interaction-prompts">
+      {prompt && <div className={prompt.usable ? 'interaction-prompt' : 'interaction-prompt info'} role="status"
+        data-testid="interaction-prompt" data-action={prompt.action}>
+        {/* With a second key on offer, say which key does which. */}
+        <div className="prompt-line">{hide && prompt.usable && <kbd>E</kbd>}<strong>{prompt.title}</strong></div>
+        {prompt.hint && <span>{prompt.hint}</span>}
+      </div>}
+      {hide && <div className="interaction-prompt" role="status" data-testid="hide-prompt">
+        <div className="prompt-line"><kbd>H</kbd><strong>{hide.title}</strong></div>
+      </div>}
     </div>}
     {toast && <p key={toast.key} className="pickup-toast" role="status">{toast.text}</p>}
     <button type="button" className="inventory-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
