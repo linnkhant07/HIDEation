@@ -199,8 +199,14 @@ test('uses office lockers in third and first person, switching views without mov
   await page.screenshot({ path: info.outputPath('outward-jail-door.png') });
   await walk('z', -4.5);
   await walk('x', -6);
+  // The jail wall pulls the third-person shoulder camera in here. Aim down the narrow corridor in first person.
+  await page.keyboard.press('KeyV');
+  await expect(camera).toHaveAttribute('data-camera', 'first');
+  await page.waitForTimeout(600);
   await openDoor('e');
   await walk('z', -10.3);
+  await page.keyboard.press('KeyV');
+  await expect(camera).toHaveAttribute('data-camera', 'third');
   // In third person the center dot sits over the right shoulder, so stand half a step left of the locker.
   await walk('x', -9.55);
   await walk('z', -11.3);
