@@ -9,6 +9,17 @@ export const isHunt = (name: string) => name === HUNT_ROOM || name === OFFICE_HU
 export const roomMap = (name?: string) => name === OFFICE_HUNT_ROOM ? OFFICE_HUNT_MAP : name === HUNT_ROOM ? HUNT_FIXTURE : DEFAULT_MAP;
 export type PracticeConnection = Room<unknown, PracticeState>;
 
+const inviteKey = 'hop.playtest';
+const fragment = new URLSearchParams(window.location.hash.slice(1));
+const invite = fragment.get('playtest');
+if (invite) {
+  sessionStorage.setItem(inviteKey, invite);
+  fragment.delete('playtest');
+  const remainder = fragment.toString();
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search +
+    (remainder ? `#${remainder}` : ''));
+}
+
 function endpoint() {
   if (import.meta.env.VITE_SERVER_URL) return import.meta.env.VITE_SERVER_URL;
   if (!import.meta.env.DEV) return window.location.origin;
@@ -25,6 +36,14 @@ class HopClient extends Client {
   }
 }
 
+export async function resumeRoom(token: string): Promise<PracticeConnection> {
+  const room = await new HopClient(endpoint()).reconnect<PracticeState>(token);
+  room.reconnection.minUptime = 0;
+  room.reconnection.maxDelay = 2000;
+  room.reconnection.maxEnqueuedMessages = 0;
+  return room;
+}
+
 export async function enterRoom(name: string, code?: string, mode: GameMode = 'practice'): Promise<PracticeConnection> {
   const normalized = code?.trim().toUpperCase();
   if (normalized !== undefined && !ROOM_CODE_PATTERN.test(normalized)) {
@@ -32,12 +51,14 @@ export async function enterRoom(name: string, code?: string, mode: GameMode = 'p
   }
 
   const client = new HopClient(endpoint());
-  const options = { name, huntProtocol: HUNT_PROTOCOL };
+  const options = { name, huntProtocol: HUNT_PROTOCOL, playtestKey: sessionStorage.getItem(inviteKey) ?? undefined };
   try {
     const room = normalized
       ? await client.joinById<PracticeState>(normalized, options)
       : await client.create<PracticeState>(mode, options);
-    room.reconnection.enabled = false;
+    room.reconnection.minUptime = 0;
+    room.reconnection.maxDelay = 2000;
+    room.reconnection.maxEnqueuedMessages = 0;
     return room;
   } catch (error) {
     if (normalized && error instanceof MatchMakeError && error.code === ErrorCode.MATCHMAKE_INVALID_ROOM_ID) {

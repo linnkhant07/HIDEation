@@ -66,7 +66,18 @@ export function CctvUi({ room, map, readout, overlay }: {
       window.clearTimeout(timer);
       if (text) timer = window.setTimeout(() => setMessage(''), 3500);
     });
-    return () => { off(); window.clearTimeout(timer); overlay.current = {}; };
+    const dropped = () => {
+      held.current.clear();
+      turn.current = NO_TURN;
+      setSession(undefined);
+    };
+    room.onDrop(dropped);
+    return () => {
+      room.onDrop.remove(dropped);
+      off();
+      window.clearTimeout(timer);
+      overlay.current = {};
+    };
   }, [room, overlay]);
 
   const select = (step: number) => {

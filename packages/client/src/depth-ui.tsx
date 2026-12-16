@@ -186,10 +186,17 @@ export function DepthUi({ room, map, readout, overlay }: {
     const captureOff = room.onMessage<CaptureEvent>('capture', event => {
       if (event.hiderId === room.sessionId) tone(130, 0.3);
     });
+    const dropped = () => {
+      setStation(undefined);
+      setPuzzle(undefined);
+      setPin(undefined);
+    };
+    room.onDrop(dropped);
     if (hunt) room.send('depth', { kind: 'sync' });
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
     return () => {
+      room.onDrop.remove(dropped);
       puzzleOff(); depthOff(); noticeOff(); captureOff();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);

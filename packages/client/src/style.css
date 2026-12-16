@@ -353,3 +353,23 @@ form select, .play-screen select, .play-screen input {
   font-size: 0.82rem;
 }
 .cctv-hint kbd { margin-right: 0.2rem; }
+
+.voice-tools {
+  position: absolute;
+  top: 5rem;
+  right: clamp(.75rem, 3vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .35rem;
+  flex-wrap: wrap;
+  max-width: min(23rem, 54vw);
+  pointer-events: auto;
+}
+.voice-tools small, .network-status {
+  color: #f7f4e6;
+  background: #132019;
+  border-radius: .4rem;
+  padding: .35rem .55rem;
+}
+.network-status { position: absolute; top: 5rem; left: 50%; transform: translateX(-50%); }

@@ -21,6 +21,8 @@ export async function createServer({
   puzzleRandomIndex = randomInt as (max: number) => number,
   lockerItemChance,
   lockerRandom,
+  reconnectSeconds = 25,
+  playtestKey,
 }: {
   serveClient?: boolean;
   handleSignals?: boolean;
@@ -31,6 +33,8 @@ export async function createServer({
   puzzleRandomIndex?: (max: number) => number;
   lockerItemChance?: number;
   lockerRandom?: () => number;
+  reconnectSeconds?: number;
+  playtestKey?: string;
 } = {}) {
   const rules: HuntRules = { ...DEFAULT_HUNT_RULES, ...huntRules };
   const errors = [
@@ -38,6 +42,9 @@ export async function createServer({
   ];
   if (lockerItemChance !== undefined && !(lockerItemChance >= 0 && lockerItemChance <= 1)) {
     errors.push('The locker item chance must be a number from 0 to 1.');
+  }
+  if (playtestKey !== undefined && !/^[A-Za-z0-9_-]{24,128}$/.test(playtestKey)) {
+    errors.push('HOP_PLAYTEST_KEY must contain 24 to 128 URL-safe characters.');
   }
   if (errors.length) throw new Error(errors.join('\n'));
   const chance = lockerItemChance ?? LOCKER_ITEM_CHANCE;
@@ -59,6 +66,8 @@ export async function createServer({
     protected override puzzleRandom = puzzleRandomIndex;
     protected override lockerChance = chance;
     protected override lockerRandom = random;
+    protected override reconnectSeconds = reconnectSeconds;
+    protected override playtestKey = playtestKey;
   });
   for (const [name, layout] of [[HUNT_ROOM, huntMap], [OFFICE_HUNT_ROOM, OFFICE_HUNT_MAP]] as const) {
     server.define(name, class extends HuntRoom {
@@ -68,6 +77,8 @@ export async function createServer({
       protected override puzzleRandom = puzzleRandomIndex;
       protected override lockerChance = chance;
       protected override lockerRandom = random;
+      protected override reconnectSeconds = reconnectSeconds;
+      protected override playtestKey = playtestKey;
     });
   }
   return { server, transport };

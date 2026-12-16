@@ -167,6 +167,8 @@ export class HuntDepth {
     this.publishAll();
   }
 
+  hasRadio(id: string) { return this.count(id, 'radio') > 0; }
+
   private count(id: string, power: Power) { return this.profiles.get(id)?.tools.get(power) ?? 0; }
 
   private limit(power: Power) {

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MAX_PLAYERS, DEFAULT_MAP, SIM_HZ } from '@hop/shared';
-import { enterRoom, roomMap } from './network';
+import { enterRoom, resumeRoom, roomMap } from './network';
+import { VoiceUi } from './voice-ui';
 import type { GameMode, PracticeConnection } from './network';
 import { startPlay } from './play';
 import type { Readout } from './play';
@@ -15,6 +16,7 @@ import { CAMERA_MODES, cameraMode } from './camera';
 import type { SceneOverlay } from './depth-ui';
 import './style.css';
 
+const savedRoomKey = 'hop.reconnect';
 const isFixture = new URLSearchParams(window.location.search).has('fixture');
 
 function App() {
@@ -30,6 +32,7 @@ function App() {
   const [showControls, setShowControls] = useState(false);
   const [showRoster, setShowRoster] = useState(false);
   const [showInventory, setShowInventory] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const host = useRef<HTMLDivElement>(null);
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get);
@@ -45,7 +48,7 @@ function App() {
         const match = overlay.current;
         const screen = cctv.current;
         return {
-          ...match, paused: match.paused || screen.paused, cctv: screen.cameraId, cctvTurn: screen.turn,
+          ...match, paused: match.paused || screen.paused || (room !== null && !room.connection.isOpen), cctv: screen.cameraId, cctvTurn: screen.turn,
           actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
         };
       });
@@ -55,13 +58,40 @@ function App() {
   }, [room]);
 
   useEffect(() => {
+    if (isFixture) return;
+    const token = sessionStorage.getItem(savedRoomKey);
+    if (!token) return;
+    setBusy(true);
+    void resumeRoom(token).then(setRoom, () => {
+      sessionStorage.removeItem(savedRoomKey);
+      setError('Your previous room is no longer available.');
+    }).finally(() => setBusy(false));
+  }, []);
+
+  useEffect(() => {
     if (!room) return;
+    const remember = () => sessionStorage.setItem(savedRoomKey, room.reconnectionToken);
+    const dropped = () => setReconnecting(true);
+    const resumed = () => queueMicrotask(() => {
+      remember();
+      setReconnecting(false);
+      room.send('depth', { kind: 'sync' });
+    });
     const closed = (closeCode: number) => {
+      sessionStorage.removeItem(savedRoomKey);
+      setReconnecting(false);
       setRoom(null);
       if (closeCode !== 4000) setError('The room connection closed. Create a room or join again.');
     };
+    remember();
+    room.onDrop(dropped);
+    room.onReconnect(resumed);
     room.onLeave(closed);
-    return () => { room.onLeave.remove(closed); };
+    return () => {
+      room.onDrop.remove(dropped);
+      room.onReconnect.remove(resumed);
+      room.onLeave.remove(closed);
+    };
   }, [room]);
 
   async function connect(event: FormEvent<HTMLFormElement>, joining: boolean) {
@@ -86,6 +116,7 @@ function App() {
     if (!room || busy) return;
     setBusy(true);
     try {
+      sessionStorage.removeItem(savedRoomKey);
       await room.leave();
     } finally {
       setBusy(false);
@@ -170,6 +201,8 @@ function App() {
                 disabled={busy}>Leave room</button>
             </div>
           </header>
+          {reconnecting && <div className="network-status" role="status">Reconnecting to room…</div>}
+          <VoiceUi room={room} />
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
           <CctvUi key={`cctv-${room.roomId}`} room={room} map={map} readout={readout} overlay={cctv} />
           <LockerHud key={`lockers-${room.roomId}`} room={room} readout={readout}

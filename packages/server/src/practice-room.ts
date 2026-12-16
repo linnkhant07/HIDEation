@@ -1,5 +1,5 @@
-import { randomBytes, randomInt } from 'node:crypto';
-import { Room } from '@colyseus/core';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
   FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, facesTarget, readInput,
@@ -14,6 +14,8 @@ import { DoorSystem } from './doors.js';
 import { ElevatorSystem } from './elevators.js';
 import { CctvSystem } from './cctv.js';
 import type { CctvAccess } from './cctv.js';
+import { VoiceRoom } from './voice.js';
+import type { VoicePlayer } from './voice.js';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
 
@@ -34,6 +36,10 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected doors!: DoorSystem;
   protected cctv!: CctvSystem;
   protected elevators!: ElevatorSystem;
+  protected reconnectSeconds = 25;
+  protected playtestKey?: string;
+  private voice = new VoiceRoom(id => this.voicePlayer(id),
+    (id, message) => this.clients.getById(id)?.send('voice', message));
 
   async onCreate() {
     this.roomId = randomBytes(5).toString('hex').toUpperCase();
@@ -90,7 +96,21 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('door', (client, payload) => this.doors.request(client.sessionId, payload));
     this.onMessage<unknown>('cctv', (client, payload) => this.cctv.request(client.sessionId, payload));
     this.onMessage<unknown>('elevator', (client, payload) => this.elevators.request(client.sessionId, payload));
+    this.onMessage<unknown>('voice', (client, payload) => this.voice.request(client.sessionId, payload));
     this.setSimulationInterval(() => this.tick(), FIXED_DT * 1000);
+    this.clock.setInterval(() => this.voice.publish(), 100);
+  }
+
+  onAuth(_client: Client, options?: { playtestKey?: unknown }) {
+    const expected = this.playtestKey;
+    if (expected) {
+      const value = options?.playtestKey;
+      if (typeof value !== 'string' || Buffer.byteLength(value) !== Buffer.byteLength(expected) ||
+          !timingSafeEqual(Buffer.from(value), Buffer.from(expected))) {
+        throw new ServerError(ErrorCode.AUTH_FAILED, 'Open the private playtest invite link before joining.');
+      }
+    }
+    return true;
   }
 
   onJoin(client: Client, options?: { name?: unknown }) {
@@ -110,7 +130,33 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.lockers.join(client.sessionId);
   }
 
+  onDrop(client: Client) {
+    const id = client.sessionId;
+    const player = this.state.players.get(id);
+    const session = this.sessions.get(id);
+    if (!player || !session) return;
+    player.connected = false;
+    session.queue.length = 0;
+    session.lastSeq = player.ack;
+    this.voice.leave(id);
+    this.cctv.leave(id);
+    this.cancelPuzzle(id);
+    void this.allowReconnection(client, this.reconnectSeconds).catch(() => {});
+  }
+
+  onReconnect(client: Client) {
+    const player = this.state.players.get(client.sessionId);
+    if (player) player.connected = true;
+  }
+
+  protected voicePlayer(id: string): VoicePlayer | undefined {
+    const player = this.state.players.get(id);
+    if (!player?.connected || !this.clients.getById(id)) return;
+    return { position: { x: player.x, y: player.y, z: player.z }, state: 'free', radio: false };
+  }
+
   onLeave(client: Client) {
+    this.voice.leave(client.sessionId);
     const session = this.sessions.get(client.sessionId);
     if (session) this.physics.removeCharacter(session.character);
     this.sessions.delete(client.sessionId);
