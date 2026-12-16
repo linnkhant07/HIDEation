@@ -19,7 +19,7 @@ export HOST=127.0.0.1 PORT=2567
 pnpm start
 ```
 
-Use the existing Dockerfile for a portable origin. Pass the same variables using the hosting platform's secret store and expose only the HTTPS endpoint. The browser needs `https://` or localhost to open a microphone. Share the HTTPS address with the fragment `#playtest=<invite-key>` only with invited players. The browser removes that fragment after reading it and uses the key for matchmaking. Everyone still needs the host's room code to join. Restart with a new key to rotate the invite. Keep the key and TURN secret out of source control.
+Use the existing Dockerfile for a portable origin. Keep the container's default bind address and put its port behind the HTTPS proxy. Pass the invite key and TURN secret through the hosting platform's secret store. The browser needs `https://` or localhost to open a microphone. Share the HTTPS address with the fragment `#playtest=<invite-key>` only with invited players. The browser removes that fragment after reading it and uses the key for matchmaking. Everyone still needs the host's room code to join. Restart with a new key to rotate the invite. Keep the key and TURN secret out of source control.
 
 Set `HOP_STUN_URL` for Internet peer discovery. For a TURN relay with shared-secret authentication, set `HOP_TURN_URL` to its TURN URL or comma-separated URLs and set `HOP_TURN_SECRET` to its shared secret. The game issues hour-long relay credentials to opted-in room participants. A temporary tunnel needs the game server and tunnel process to stay online.
 
