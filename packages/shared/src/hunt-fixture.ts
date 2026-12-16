@@ -18,6 +18,7 @@ export const HUNT_FIXTURE: HuntMap = {
     solid('jail-side-a', 3.8, 1, 3.2, 0.18, 2, 1.9),
     solid('jail-side-b', 6.2, 1, 3.2, 0.18, 2, 1.9),
     solid('cover', -6, 1, -4, 2, 2, 3),
+    solid('cell-monitor-desk', 5.6, 0.375, 3.85, 1, 0.75, 0.4),
   ],
   spawns: [-3, -2, -1, 0, 1, 2].map(x => at(x, 0.05, 0)),
   interactions: [],
@@ -30,7 +31,10 @@ export const HUNT_FIXTURE: HuntMap = {
       { id: 'yard-camera', label: 'Yard', position: at(1, 5, 8), lookAt: at(0, 0, 0) },
       { id: 'jail-camera', label: 'Jail', position: at(8, 5, 6), lookAt: at(5, 0, 3) },
     ],
+    monitors: [{ id: 'cell-monitor', label: 'Cell monitor', position: at(5.6, 1.15, 3.75), facing: { x: 0, z: -1 } }],
   },
+  // The cell's open front: jailed players stay inside.
+  barriers: [solid('cell-front', 5, 1, 2.2, 2.4, 2, 0.1)],
   seekerSpawns: [-3, -4, -5, -6].map(x => at(x, 0.05, 4)),
   jailSpawn: at(5, 0.05, 3),
   rescue: at(5, 1, 1.8),

@@ -1,5 +1,6 @@
-import type { PlayerState, Vec3 } from './contracts.js';
+import type { Vec3 } from './contracts.js';
 import type { MatchAnchor, Team } from './hunt.js';
+import type { CctvMonitor } from './cctv.js';
 
 export type PuzzleKind = 'word' | 'mines';
 export type CaptureMode = 'tag' | 'name-tag' | 'water';
@@ -21,8 +22,17 @@ export const TEAM_POWERS: Readonly<Record<Team, readonly Power[]>> = {
 };
 
 export type Station = MatchAnchor & Readonly<{ game: PuzzleKind }>;
-export type CameraAnchor = MatchAnchor & Readonly<{ lookAt: Vec3; label: string }>;
-export type MapDepth = Readonly<{ stations: readonly Station[]; cameras: readonly CameraAnchor[] }>;
+// A physical CCTV camera: where it hangs, the point it faces, the place it watches (`label`) and its field of view.
+// The feed is drawn from exactly this position and direction.
+// A fixed security camera. `lookAt` is its resting aim. Viewers can turn it up to `pan` degrees left or right
+// and `tilt` degrees up or down from there (defaults: CCTV_PAN and CCTV_TILT).
+export type CameraAnchor = MatchAnchor & Readonly<{ lookAt: Vec3; label: string; fov?: number; pan?: number; tilt?: number }>;
+// `monitors` are the only places CCTV can be opened from.
+export type MapDepth = Readonly<{
+  stations: readonly Station[];
+  cameras: readonly CameraAnchor[];
+  monitors?: readonly CctvMonitor[];
+}>;
 
 export type PuzzleMove = { guess: string } | { cell: number; flag?: boolean };
 export type PuzzleRequest =
@@ -47,22 +57,19 @@ export type PuzzleView = {
 export type DepthProfile = {
   tools: { power: Power; remaining: number; readyTick: number }[];
   radioPeers: { id: string; jailed: boolean }[];
-  cameras: string[];
   codes: { id: string; code: string }[];
 };
 
 export type DepthRequest =
   | { kind: 'use'; power: Power; targetId?: string }
   | { kind: 'capture'; targetId: string; code?: string }
-  | { kind: 'blackout' | 'sync' }
-  | { kind: 'camera'; cameraId: string };
+  | { kind: 'blackout' | 'sync' };
 
 export type DepthNotice = {
   text: string;
   tone?: 'alert' | 'reward';
   pin?: { id: string; position: Vec3 };
 };
-export type CameraView = { id: string; players: PlayerState[] };
 export type CaptureEvent = { mode: CaptureMode; seekerId: string; hiderId: string; tick: number };
 
 export function waterAim(yaw: number, from: Vec3, to: Vec3): boolean {

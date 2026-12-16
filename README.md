@@ -11,7 +11,7 @@ Use Node.js 22.12+ on the 22.x line, or Node.js 24+, and pnpm 10.34.9.
 pnpm dev
 ```
 
-Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view or use the arrow keys to look, Shift to sprint, C to sneak, and E near the beacon. The development game server listens on port 2567.
+Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view once to look with the mouse (Escape releases it) or use the arrow keys, Shift to sprint, C to sneak, E or left click to use whatever the prompt shows (doors, lockers, stations, rescue, exits), H to hide in or leave a large office locker, F to tag as a seeker, Tab for the inventory, and V to switch between first and third person. The development game server listens on port 2567.
 
 For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the room code. The devices must be on the same network and able to reach TCP ports 5173 and 2567. The browser uses the page’s hostname for the game server.
 
@@ -30,4 +30,14 @@ For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the
 
 The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on a fixture map and can be exercised with the SDK test clients.
 
-[Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, three capture modes, CCTV, and blackout on the fixture and Office Tower.
+[Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, three capture modes, and blackout on the fixture and Office Tower.
+
+[Lockers, items and inventory](docs/LOCKERS.md): every Office Tower locker can be opened and searched, and players can hide in the tall office lockers with H. Press Tab for the inventory.
+
+[Doors and interaction](docs/DOORS.md): Office Tower rooms have solid doors that anyone can open and close. E and left click share one interaction system.
+
+[CCTV](docs/CCTV.md): walk up to the monitor in the first-floor jail and press E or left click to watch four live security cameras and turn them with W A S D. Jailed hiders can walk inside the jail but cannot leave it.
+
+[Elevators](docs/ELEVATORS.md): two elevators in the north-east corner of Office Tower serve all three floors. Look at a call button on any landing and press E, step in, and press a floor button beside the doors. A blackout stops them where they are.
+
+[First- and third-person camera](docs/CAMERA.md): switch with V or the 1P / 3P button. Set the starting view in `packages/client/src/camera.ts`.

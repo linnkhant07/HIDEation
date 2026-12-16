@@ -4,7 +4,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import {
-  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, validateMap,
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, validateMap,
 } from '@hop/shared';
 import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
@@ -19,6 +19,8 @@ export async function createServer({
   huntRules,
   huntRandomIndex = randomInt as (max: number) => number,
   puzzleRandomIndex = randomInt as (max: number) => number,
+  lockerItemChance,
+  lockerRandom,
 }: {
   serveClient?: boolean;
   handleSignals?: boolean;
@@ -27,12 +29,19 @@ export async function createServer({
   huntRules?: Partial<HuntRules>;
   huntRandomIndex?: (max: number) => number;
   puzzleRandomIndex?: (max: number) => number;
+  lockerItemChance?: number;
+  lockerRandom?: () => number;
 } = {}) {
   const rules: HuntRules = { ...DEFAULT_HUNT_RULES, ...huntRules };
   const errors = [
     ...validateMap(map), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules),
   ];
+  if (lockerItemChance !== undefined && !(lockerItemChance >= 0 && lockerItemChance <= 1)) {
+    errors.push('The locker item chance must be a number from 0 to 1.');
+  }
   if (errors.length) throw new Error(errors.join('\n'));
+  const chance = lockerItemChance ?? LOCKER_ITEM_CHANCE;
+  const random = lockerRandom ?? (() => randomInt(0, 2 ** 32) / 2 ** 32);
   await initializePhysics();
 
   const transport = new WebSocketTransport({ maxPayload: 4096 });
@@ -48,6 +57,8 @@ export async function createServer({
   server.define(ROOM_TYPE, class extends PracticeRoom {
     protected override map = map;
     protected override puzzleRandom = puzzleRandomIndex;
+    protected override lockerChance = chance;
+    protected override lockerRandom = random;
   });
   for (const [name, layout] of [[HUNT_ROOM, huntMap], [OFFICE_HUNT_ROOM, OFFICE_HUNT_MAP]] as const) {
     server.define(name, class extends HuntRoom {
@@ -55,6 +66,8 @@ export async function createServer({
       protected override rules = rules;
       protected override randomIndex = huntRandomIndex;
       protected override puzzleRandom = puzzleRandomIndex;
+      protected override lockerChance = chance;
+      protected override lockerRandom = random;
     });
   }
   return { server, transport };

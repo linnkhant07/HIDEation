@@ -1,12 +1,19 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
-import { FIXED_DT, IDLE, INTERACT_DISTANCE, MAX_PLAYERS, distance, readInput } from '@hop/shared';
-import type { CameraView, InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
+import {
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, facesTarget, readInput,
+} from '@hop/shared';
+import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
 import type { Character } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
 import { Puzzle } from './puzzles.js';
+import { LockerSystem } from './lockers.js';
+import { DoorSystem } from './doors.js';
+import { ElevatorSystem } from './elevators.js';
+import { CctvSystem } from './cctv.js';
+import type { CctvAccess } from './cctv.js';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
 
@@ -21,6 +28,12 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected puzzleRandom: (max: number) => number = randomInt;
   private puzzles = new Map<string, Puzzle>();
   private lastInteraction = new Map<string, number>();
+  protected lockerChance = LOCKER_ITEM_CHANCE;
+  protected lockerRandom: () => number = () => randomInt(0, 2 ** 32) / 2 ** 32;
+  protected lockers!: LockerSystem;
+  protected doors!: DoorSystem;
+  protected cctv!: CctvSystem;
+  protected elevators!: ElevatorSystem;
 
   async onCreate() {
     this.roomId = randomBytes(5).toString('hex').toUpperCase();
@@ -28,6 +41,40 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.physics = new LobbyPhysics(this.map);
     this.state.mapId = this.map.id;
     for (const point of this.map.interactions) this.state.interactions.set(point.id, new Interaction());
+    this.lockers = new LockerSystem(this.state, this.map.lockers ?? [], {
+      chance: this.lockerChance,
+      random: this.lockerRandom,
+      now: () => this.clock.elapsedTime,
+      canReach: (id, point, range) => this.canUseAt(id, point, range),
+      canUse: id => this.canUseObjects(id),
+      picked: (id, pickup) => this.clients.getById(id)?.send('pickup', pickup),
+      move: (id, feet, yaw) => this.teleport(id, feet, yaw),
+      room: (id, feet) => {
+        const spot = this.physics.standAt(feet);
+        const crowded = spot && Array.from(this.state.players).some(([other, player]) => other !== id &&
+          Math.hypot(player.x - spot.x, player.z - spot.z) < 0.65 && Math.abs(player.y - spot.y) < 1.5);
+        return crowded ? undefined : spot;
+      },
+    });
+    this.lockers.fill();
+    this.doors = new DoorSystem(this.state, this.map.doors ?? [], this.physics, {
+      canUse: id => this.canUseObjects(id),
+      canReach: (id, point, range, doorId) => this.canUseAt(id, point, range, doorId),
+      characters: () => Array.from(this.sessions.values(), session => session.character),
+      position: id => this.sessions.get(id)?.character.pose.position,
+    });
+    this.elevators = new ElevatorSystem(this.state, this.map.elevators ?? [], this.physics, {
+      canUse: id => this.canUseObjects(id),
+      canReach: (id, point, range) => this.canUseAt(id, point, range),
+      characters: () => Array.from(this.sessions, ([id, session]) => [id, session.character] as [string, Character]),
+      powered: () => this.elevatorPower(),
+    });
+    this.cctv = new CctvSystem(this.state, this.map.depth?.cameras ?? [], this.map.depth?.monitors ?? [], {
+      access: id => this.cctvAccess(id),
+      atMonitor: (id, monitor) => this.canReach(id, monitor.position, INTERACT_DISTANCE),
+      facing: (id, monitor) => this.faces(id, monitor.position),
+      send: (id, status) => this.clients.getById(id)?.send('cctv', status),
+    });
     this.onMessage<unknown>('input', (client, payload) => {
       const input = readInput(payload);
       const session = this.sessions.get(client.sessionId);
@@ -39,6 +86,10 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('puzzle', (client, payload) => this.puzzleRequest(client, payload));
     this.onMessage<unknown>('depth', (client, payload) => this.depthRequest(client, payload));
     this.onMessage<unknown>('interact', (client, payload) => this.interact(client.sessionId, payload));
+    this.onMessage<unknown>('locker', (client, payload) => this.lockers.request(client.sessionId, payload));
+    this.onMessage<unknown>('door', (client, payload) => this.doors.request(client.sessionId, payload));
+    this.onMessage<unknown>('cctv', (client, payload) => this.cctv.request(client.sessionId, payload));
+    this.onMessage<unknown>('elevator', (client, payload) => this.elevators.request(client.sessionId, payload));
     this.setSimulationInterval(() => this.tick(), FIXED_DT * 1000);
   }
 
@@ -56,6 +107,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     });
     this.sessions.set(client.sessionId, { character, queue: [], lastSeq: 0 });
     this.state.players.set(client.sessionId, player);
+    this.lockers.join(client.sessionId);
   }
 
   onLeave(client: Client) {
@@ -64,6 +116,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.sessions.delete(client.sessionId);
     this.puzzles.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
+    this.lockers.leave(client.sessionId);
+    this.cctv.leave(client.sessionId);
   }
 
   onDispose() {
@@ -72,9 +126,33 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
 
   protected canMove(_id: string): boolean { return true; }
 
+  // Whether a player may use lockers, doors and elevator buttons right now. Matches add their own conditions.
+  private canUseObjects(id: string) {
+    return this.state.players.has(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) && this.canUseWorld(id);
+  }
+
+  // Whether a player may watch CCTV (at a monitor). Matches add their own conditions.
+  protected cctvAccess(id: string): CctvAccess { return this.state.players.has(id) ? 'ok' : 'denied'; }
+
+  // Whether the elevators have power. Matches cut it during a blackout.
+  protected elevatorPower() { return true; }
+
+  // Whether a player collides with the map's barriers (jailed players in a match).
+  protected confined(_id: string) { return false; }
+
+  protected canUseWorld(_id: string): boolean { return true; }
+
   protected speeds(_id: string): MovementSpeeds | undefined { return undefined; }
 
   protected place(id: string, position: Vec3) {
+    // Being moved by the game (a new round, jail, release, a fall) ends a CCTV session and frees any locker.
+    this.cctv.moved(id);
+    this.lockers.release(id);
+    this.teleport(id, position);
+  }
+
+  // Moves a player's body at once, discarding inputs sent from where they were. `yaw` turns them too.
+  private teleport(id: string, position: Vec3, yaw?: number) {
     const session = this.sessions.get(id);
     const player = this.state.players.get(id);
     if (!session || !player) return;
@@ -82,14 +160,28 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.physics.reset(session.character, { position, verticalSpeed: 0, grounded: false });
     Object.assign(player, position, {
       verticalSpeed: 0, grounded: false, speed: 0, movement: 'idle', sneak: false, ack: session.lastSeq,
+      ...(yaw === undefined ? {} : { yaw }),
     });
   }
 
-  protected canReach(id: string, target: Vec3, range: number) {
+  protected canReach(id: string, target: Vec3, range: number, ignoreDoor?: string) {
     const feet = this.sessions.get(id)?.character.pose.position;
     if (!feet) return false;
     const origin = { x: feet.x, y: feet.y + 1, z: feet.z };
-    return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target);
+    return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target, ignoreDoor);
+  }
+
+  // Whether the player is turned toward a point. The client only offers what is under the center dot; the server
+  // cannot see the dot, so it checks the player at least faces what they ask to use.
+  protected faces(id: string, target: Vec3) {
+    const player = this.state.players.get(id);
+    const feet = this.sessions.get(id)?.character.pose.position;
+    return !!player && !!feet && facesTarget({ x: feet.x, y: feet.y + 1, z: feet.z }, player.yaw, target);
+  }
+
+  // Reach for using an object: close enough, in sight, and facing it. Captures and powers use canReach alone.
+  protected canUseAt(id: string, target: Vec3, range: number, ignoreDoor?: string) {
+    return this.canReach(id, target, range, ignoreDoor) && this.faces(id, target);
   }
 
   protected playingPuzzle(id: string) { return this.puzzles.get(id)?.status === 'playing'; }
@@ -102,28 +194,13 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   }
 
   protected canUseStation(id: string, station: Station, reward?: Power): boolean {
-    return reward === undefined && this.canReach(id, station.position, INTERACT_DISTANCE);
+    return reward === undefined && this.canUseAt(id, station.position, INTERACT_DISTANCE);
   }
 
   protected awardPuzzle(_id: string, _puzzle: Puzzle) {}
 
-  protected cameras(id: string): string[] {
-    return this.state.players.has(id) ? (this.map.depth?.cameras ?? []).map(camera => camera.id) : [];
-  }
-
-  protected depthRequest(client: Client, payload: unknown) {
-    if (!payload || typeof payload !== 'object' || !('kind' in payload) || payload.kind !== 'camera' ||
-        !('cameraId' in payload) || typeof payload.cameraId !== 'string' || !this.cameras(client.sessionId).includes(payload.cameraId)) return;
-    const anchor = this.map.depth?.cameras.find(camera => camera.id === payload.cameraId);
-    if (!anchor) return;
-    const players = Array.from(this.state.players, ([id, player]) => player.snapshot(id))
-      .filter(player => this.cameraCanSee(player.id) && distance(anchor.position, player.position) < 22 &&
-        this.physics.hasLineOfSight(anchor.position, { ...player.position, y: player.position.y + 1 }));
-    const view: CameraView = { id: anchor.id, players };
-    client.send('camera', view);
-  }
-
-  protected cameraCanSee(_id: string) { return true; }
+  // Practice rooms have no other depth requests. Matches handle theirs.
+  protected depthRequest(_client: Client, _payload: unknown) {}
 
   private puzzleRequest(client: Client, payload: unknown) {
     if (!payload || typeof payload !== 'object' || !('kind' in payload)) return;
@@ -156,12 +233,20 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   }
 
   protected tick() {
+    // Elevators move first, carrying their riders, then doors, so both act before this tick's movement.
+    this.elevators.step(FIXED_DT);
+    this.doors.step(FIXED_DT);
     const now = Date.now();
     for (const [id, puzzle] of this.puzzles) if (now >= puzzle.expiresAt) this.cancelPuzzle(id, 'expired');
+    this.cctv.tick();
+    this.lockers.step();
     for (const [id, player] of this.state.players) {
       const session = this.sessions.get(id)!;
       const input = session.queue.shift();
-      const move = input && this.canMove(id) && !this.playingPuzzle(id) ? input : IDLE;
+      // Players watching CCTV stand still at the monitor, and hiders stand still in their locker. Both may look round.
+      const move = input && this.canMove(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) &&
+        !this.lockers.hidingIn(id) ? input : IDLE;
+      session.character.confined = this.confined(id);
       const before = session.character.pose.position;
       const { position, verticalSpeed, grounded } = this.physics.move(session.character, move, this.speeds(id));
       if (position.y < -12) {
@@ -178,7 +263,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   private interact(sessionId: string, payload: unknown) {
     if (!payload || typeof payload !== 'object' || !('id' in payload)) return;
     const point = this.map.interactions.find(item => item.id === payload.id);
-    if (!point || !this.canReach(sessionId, point.position, INTERACT_DISTANCE)) return;
+    if (!point || !this.canUseAt(sessionId, point.position, INTERACT_DISTANCE)) return;
     const now = this.clock.elapsedTime;
     if (now - (this.lastInteraction.get(point.id) ?? -Infinity) < 250) return;
     const state = this.state.interactions.get(point.id)!;

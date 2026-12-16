@@ -3,12 +3,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { expect, it } from 'vitest';
-import { HUNT_PROTOCOL, HUNT_ROOM, IDLE } from '@hop/shared';
-import type { CameraView, CaptureEvent, DepthNotice, DepthProfile, PuzzleView } from '@hop/shared';
+import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE } from '@hop/shared';
+import type { CaptureEvent, DepthNotice, DepthProfile, PuzzleView } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { createServer } from '../packages/server/src/server.js';
+import { face } from './facing.js';
 
-it('validates a five-player match, privately awards a puzzle once, and suppresses CCTV during blackout', async () => {
+it('validates a five-player match, privately awards a puzzle once, and triggers a blackout', async () => {
   const { server, transport } = await createServer({
     handleSignals: false,
     huntRules: { headStartSeconds: 0, huntSeconds: 8 },
@@ -27,7 +28,6 @@ it('validates a five-player match, privately awards a puzzle once, and suppresse
     const rivalPuzzles: PuzzleView[] = [];
     const awards: DepthNotice[] = [];
     const captures: CaptureEvent[] = [];
-    const cameras: CameraView[] = [];
     let puzzle: PuzzleView | undefined;
     let self: DepthProfile | undefined;
     let seekerView: DepthProfile | undefined;
@@ -37,7 +37,6 @@ it('validates a five-player match, privately awards a puzzle once, and suppresse
     seeker.onMessage<PuzzleView>('puzzle', value => rivalPuzzles.push(value));
     host.onMessage<DepthNotice>('notice', value => awards.push(value));
     host.onMessage<CaptureEvent>('capture', event => captures.push(event));
-    seeker.onMessage<CameraView>('camera', view => cameras.push(view));
     host.send('depth', { kind: 'sync' });
     seeker.send('depth', { kind: 'sync' });
 
@@ -47,14 +46,15 @@ it('validates a five-player match, privately awards a puzzle once, and suppresse
     host.send('hunt', { kind: 'start' });
     await expect.poll(() => host.state.round.phase).toBe('hunting');
     expect(Array.from(host.state.round.participants.values()).filter(value => value.team === 'hider')).toHaveLength(3);
-    await expect.poll(() => seekerView?.cameras.length).toBe(2);
+    // The old remote CCTV request is ignored: CCTV only opens at a monitor.
+    const remote: unknown[] = [];
+    seeker.onMessage('camera', view => remote.push(view));
     seeker.send('depth', { kind: 'camera', cameraId: 'yard-camera' });
-    await expect.poll(() => cameras.length).toBe(1);
     host.send('depth', { kind: 'blackout' });
-    await expect.poll(() => seekerView?.cameras).toEqual([]);
-    expect(host.state.round.blackoutUntilTick).toBeGreaterThan(0);
-    seeker.send('depth', { kind: 'camera', cameraId: 'yard-camera' });
+    await expect.poll(() => host.state.round.blackoutUntilTick).toBeGreaterThan(0);
 
+    // Stations are used by looking at them: the host turns to the word desk first.
+    await face(host, HUNT_FIXTURE.depth!.stations.find(station => station.id === 'word-desk')!.position);
     host.send('puzzle', { kind: 'start', stationId: 'mine-desk', power: 'proximity' });
     host.send('puzzle', { kind: 'start', stationId: 'word-desk', power: 'snapshot' });
     await expect.poll(() => awards.filter(value => /unavailable/.test(value.text)).length).toBe(2);
@@ -72,7 +72,7 @@ it('validates a five-player match, privately awards a puzzle once, and suppresse
     await expect.poll(() => self?.tools).toEqual([{ power: 'proximity', remaining: 1, readyTick: 0 }]);
     await expect.poll(() => puzzle?.status).toBe('won');
     expect(awards.filter(value => /Earned/.test(value.text))).toHaveLength(1);
-    expect(cameras).toHaveLength(1);
+    expect(remote).toEqual([]);
     expect(rivalPuzzles).toEqual([]);
     expect(seekerView?.tools).toEqual([]);
 

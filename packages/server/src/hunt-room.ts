@@ -8,6 +8,7 @@ import {
 import type { CaptureEvent, CaptureMode, HuntMap, HuntRules, ItemStatus, Power, Station, Team } from '@hop/shared';
 import { HuntItem, HuntParticipant, HuntState } from '@hop/shared/hunt-state';
 import { PracticeRoom } from './practice-room.js';
+import type { CctvAccess } from './cctv.js';
 import { HuntDepth } from './hunt-depth.js';
 import type { Puzzle } from './puzzles.js';
 
@@ -28,7 +29,8 @@ export class HuntRoom extends PracticeRoom {
   override async onCreate() {
     this.round.seekerCount = this.rules.seekers;
     this.depth = new HuntDepth(this.state, this.map, (id, type, value) => this.clients.getById(id)?.send(type, value),
-      (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id));
+      (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id),
+      (id, point, range) => this.canUseAt(id, point, range), id => this.lockers.concealed(id));
     await super.onCreate();
     this.onMessage<unknown>('hunt', (client, action) => this.receiveAction(client.sessionId, action));
   }
@@ -64,8 +66,18 @@ export class HuntRoom extends PracticeRoom {
   protected override canMove(id: string) {
     if (this.round.phase === 'waiting') return true;
     const player = this.round.participants.get(id);
+    // Jailed hiders may walk inside the jail; barriers keep them in (see confined).
+    if (player?.status === 'jailed') return this.round.phase === 'hunting';
     return player?.status === 'active' && player.stunnedUntilTick <= this.round.tick && (this.round.phase === 'hunting' ||
       (this.round.phase === 'head-start' && player.team === 'hider'));
+  }
+
+  // Both teams can use lockers and doors. During a round a player must be active and free to act.
+  protected override canUseWorld(id: string) {
+    if (!this.playing) return true;
+    const player = this.round.participants.get(id);
+    return player?.status === 'active' && player.stunnedUntilTick <= this.round.tick &&
+      !(this.round.phase === 'head-start' && player.team === 'seeker');
   }
 
   protected override speeds(id: string) {
@@ -91,10 +103,24 @@ export class HuntRoom extends PracticeRoom {
     if (this.round.tick % 5 === 0) this.depth.tick();
   }
 
-  protected override cameras(id: string) { return this.depth.cameras(id); }
+  // CCTV at a monitor: anyone free to act (seekers after the head start) and jailed hiders, never during a blackout.
+  protected override cctvAccess(id: string): CctvAccess {
+    if (!this.playing) return super.cctvAccess(id);
+    if (this.round.phase === 'hunting' && this.round.blackoutUntilTick > this.round.tick) return 'blackout';
+    const player = this.round.participants.get(id);
+    if (player?.status === 'jailed') return 'ok';
+    return player?.status === 'active' && player.stunnedUntilTick <= this.round.tick &&
+      !(this.round.phase === 'head-start' && player.team === 'seeker') ? 'ok' : 'denied';
+  }
 
-  protected override cameraCanSee(id: string) {
-    return this.round.participants.get(id)?.status !== 'escaped';
+  // A blackout cuts the elevators' power: they stop where they are and resume when it ends.
+  protected override elevatorPower() {
+    return !(this.playing && this.round.phase === 'hunting' && this.round.blackoutUntilTick > this.round.tick);
+  }
+
+  // Jailed hiders walk around the jail but collide with its doorways.
+  protected override confined(id: string) {
+    return this.playing && this.round.participants.get(id)?.status === 'jailed';
   }
 
   protected override canUseStation(id: string, station: Station, reward?: Power) {
@@ -108,7 +134,6 @@ export class HuntRoom extends PracticeRoom {
   protected override depthRequest(client: Client, value: unknown) {
     if (!value || typeof value !== 'object' || !('kind' in value)) return;
     const id = client.sessionId;
-    if (value.kind === 'camera') return super.depthRequest(client, value);
     if (value.kind === 'sync') return this.depth.sync(id);
     if (value.kind === 'blackout') {
       const player = this.round.participants.get(id);
@@ -157,7 +182,7 @@ export class HuntRoom extends PracticeRoom {
     }
     if (value.kind === 'pickup') this.pickup(id, target);
     if (value.kind === 'recover' && this.round.items.get(target)?.status === 'confiscated' &&
-        this.canReach(id, this.map.locker, INTERACT_DISTANCE)) this.transfer(target, 'carried', id);
+        this.canUseAt(id, this.map.locker, INTERACT_DISTANCE)) this.transfer(target, 'carried', id);
     if (value.kind === 'rescue') this.rescue(id, target);
     if (value.kind === 'escape') this.escape(id, target, participant);
   }
@@ -211,6 +236,11 @@ export class HuntRoom extends PracticeRoom {
     this.deadline = headStartTicks || Math.ceil(this.rules.huntSeconds * SIM_HZ);
     round.remainingMs = Math.ceil(this.deadline * 1000 / SIM_HZ);
     this.depth.reset();
+    this.lockers.reset();
+    this.doors.reset();
+    this.cctv.reset();
+    // A new game: both elevators back to floor 1, doors shut, no calls (players are already placed elsewhere).
+    this.elevators.reset();
     void this.lock();
   }
 
@@ -235,7 +265,7 @@ export class HuntRoom extends PracticeRoom {
 
   private rescue(id: string, targetId: string) {
     const target = this.round.participants.get(targetId);
-    if (target?.status !== 'jailed' || !this.canReach(id, this.map.rescue, INTERACT_DISTANCE)) return;
+    if (target?.status !== 'jailed' || !this.canUseAt(id, this.map.rescue, INTERACT_DISTANCE)) return;
     target.status = 'active';
     target.protectedUntilTick = this.round.tick + Math.ceil(this.rules.protectionSeconds * SIM_HZ);
     this.place(targetId, this.map.release);
@@ -246,13 +276,13 @@ export class HuntRoom extends PracticeRoom {
   private pickup(id: string, itemId: string) {
     const spot = this.map.itemSpawns.find(item => item.id === itemId);
     if (spot && this.round.items.get(itemId)?.status === 'available' &&
-        this.canReach(id, spot.position, INTERACT_DISTANCE)) this.transfer(itemId, 'carried', id);
+        this.canUseAt(id, spot.position, INTERACT_DISTANCE)) this.transfer(itemId, 'carried', id);
   }
 
   private escape(id: string, exitId: string, player: HuntParticipant) {
     if (!this.round.openExits.includes(exitId) || !player.inventory.length) return;
     const exit = this.map.exits.find(spot => spot.id === exitId);
-    if (!exit || !this.canReach(id, exit.position, INTERACT_DISTANCE)) return;
+    if (!exit || !this.canUseAt(id, exit.position, INTERACT_DISTANCE)) return;
     this.transfer(player.inventory[0], 'spent');
     for (const itemId of Array.from(player.inventory)) this.transfer(itemId, 'available');
     player.status = 'escaped';

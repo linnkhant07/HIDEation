@@ -20,7 +20,11 @@ export class HuntDepth {
 
   constructor(private state: HuntState, private map: HuntMap, private send: Send,
     private canReach: (id: string, target: Vec3, range: number) => boolean,
-    private cancelPuzzle: (id: string) => void) {}
+    private cancelPuzzle: (id: string) => void,
+    // Reach for using a station: as canReach, and the player must face it.
+    private canUseAt: (id: string, target: Vec3, range: number) => boolean = canReach,
+    // Whether a player is shut in a closed locker. Nobody can capture or stun them, and they cannot do either.
+    private concealed: (id: string) => boolean = () => false) {}
 
   get round(): HuntRoundState { return this.state.round; }
 
@@ -73,7 +77,7 @@ export class HuntDepth {
     return this.round.phase === 'hunting' && !!profile && player?.status === 'active' &&
       player.stunnedUntilTick <= this.round.tick && reward !== undefined &&
       TEAM_POWERS[player.team].includes(reward) && !profile.usedStations.has(station.id) &&
-      this.count(id, reward) < this.limit(reward) && this.canReach(id, station.position, INTERACT_DISTANCE);
+      this.count(id, reward) < this.limit(reward) && this.canUseAt(id, station.position, INTERACT_DISTANCE);
   }
 
   grant(id: string, stationId: string, reward: Power) {
@@ -85,14 +89,6 @@ export class HuntDepth {
     this.publishAll();
   }
 
-  cameras(id: string): string[] {
-    const player = this.round.participants.get(id);
-    const allowed = this.round.phase === 'waiting' || (this.round.phase === 'hunting' &&
-      this.round.blackoutUntilTick <= this.round.tick && player?.team === 'seeker' && player.status === 'active' &&
-      player.stunnedUntilTick <= this.round.tick);
-    return allowed ? (this.map.depth?.cameras ?? []).map(camera => camera.id) : [];
-  }
-
   captureAllowed(id: string, target: string, mode: CaptureMode, code: unknown): boolean {
     const from = this.state.players.get(id);
     const to = this.state.players.get(target);
@@ -101,6 +97,8 @@ export class HuntDepth {
     if (!from || !to || this.round.phase !== 'hunting' || seeker?.team !== 'seeker' || seeker.status !== 'active' ||
         seeker.stunnedUntilTick > this.round.tick || hider?.team !== 'hider' || hider.status !== 'active' ||
         hider.protectedUntilTick > this.round.tick || (this.captureReady.get(id) ?? 0) > this.round.tick) return false;
+    // A closed locker door stands between them: the seeker must open it first.
+    if (this.concealed(id) || this.concealed(target)) return false;
     if (!this.canReach(id, { x: to.x, y: to.y + 1, z: to.z }, CAPTURE_RANGE[mode])) return false;
     this.captureReady.set(id, this.round.tick + CAPTURE_COOLDOWNS[mode]);
     if (mode === 'name-tag') return typeof code === 'string' && code === this.codes.get(target);
@@ -132,7 +130,7 @@ export class HuntDepth {
       if (!target || !to || other?.status !== 'active' || other.team === player.team) return;
       const position = { x: to.x, y: to.y, z: to.z };
       if (power === 'stun') {
-        if (other.stunnedUntilTick > this.round.tick ||
+        if (other.stunnedUntilTick > this.round.tick || this.concealed(id) || this.concealed(target) ||
             !this.canReach(id, { ...position, y: position.y + 1 }, 3)) return;
         other.stunnedUntilTick = this.round.tick + 2 * SIM_HZ;
         this.cancelPuzzle(target);
@@ -193,7 +191,6 @@ export class HuntDepth {
     const snapshot: DepthProfile = {
       tools: Array.from(profile.tools).filter(([, remaining]) => remaining > 0)
         .map(([power, remaining]) => ({ power, remaining, readyTick: this.nextTool.get(id) ?? 0 })),
-      cameras: this.cameras(id),
       radioPeers: radio ? Array.from(this.round.participants)
         .filter(([otherId, other]) => otherId !== id && other.team === 'hider' &&
           other.status !== 'escaped' && this.count(otherId, 'radio') > 0)

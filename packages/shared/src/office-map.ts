@@ -1,5 +1,13 @@
 import type { HuntMap } from './hunt.js';
 import type { Box, MapDefinition, Vec3 } from './contracts.js';
+import { lockerCabinet, lockerGrid } from './lockers.js';
+import type { LockerSpec } from './lockers.js';
+import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
+import type { DoorSpec } from './doors.js';
+import { monitorDesk } from './cctv.js';
+import type { CctvMonitor } from './cctv.js';
+import { elevatorShaft } from './elevators.js';
+import type { ElevatorSpec } from './elevators.js';
 
 const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
@@ -9,18 +17,29 @@ const WALL_H = 2.5;
 const T = 0.4;
 const FLOOR_Y: Record<number, number> = { 1: 0, 2: 4, 3: 8 };
 const SLAB = '#555b63';
-type Door = { offset: number; width: number };
+// A doorway in a wall. Doorways with a label get a door that swings into the room, hinged on the `hinge` jamb.
+type Door = { offset: number; width: number; label?: string; hinge?: 1 | -1 };
 type Side = 'n' | 's' | 'e' | 'w';
-const DOOR: Door = { offset: 0, width: 2.4 };
+// Single doors are 1.0 m wide: about 0.95 m clear when open, for a player 0.62 m wide.
+const DOOR: Door = { offset: 0, width: 1 };
 const SIDE_DOOR: Door = { offset: 1.1, width: 1.1 }; // lines up with an aisle between desk rows
 
-// A straight wall with an optional doorway gap.
+// Every door in the tower. Filled in as rooms are built below.
+// The first-floor jail, and the CCTV monitor on its west wall facing into the room.
+const JAIL = { cx: -8.75, cz: 1, w: 9.5, d: 8 };
+const JAIL_MONITOR: CctvMonitor = {
+  id: 'jail-monitor', label: 'Jail security monitor', position: position(-12.85, 1.15, -0.5), facing: { x: 1, z: 0 },
+};
+
+const DOORS: DoorSpec[] = [];
+
+// A straight wall with an optional doorway gap. A doorway with a door also gets a lintel above it.
 function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, length: number,
-                 y0: number, color: string, door?: Door): Box[] {
+                 y0: number, color: string, door?: Door, inward: 1 | -1 = 1): Box[] {
   const pieces: [number, number][] = door
     ? [[-length / 2, door.offset - door.width / 2], [door.offset + door.width / 2, length / 2]]
     : [[-length / 2, length / 2]];
-  return pieces.filter(([a, b]) => b - a > 0.05).map(([a, b], i) => {
+  const walls = pieces.filter(([a, b]) => b - a > 0.05).map(([a, b], i) => {
     const mid = center + (a + b) / 2;
     const len = b - a;
     const y = y0 + WALL_H / 2;
@@ -28,16 +47,30 @@ function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, len
       ? box(`${id}-${i}`, mid, y, fixed, len, WALL_H, T, color)
       : box(`${id}-${i}`, fixed, y, mid, T, WALL_H, len, color);
   });
+  if (!door?.label) return walls;
+  const at = center + door.offset;
+  const lintelH = WALL_H - DOOR_HEIGHT;
+  const y = y0 + DOOR_HEIGHT + lintelH / 2;
+  walls.push(axis === 'x'
+    ? box(`${id}-lintel`, at, y, fixed, door.width, lintelH, T, color)
+    : box(`${id}-lintel`, fixed, y, at, T, lintelH, door.width, color));
+  const spec = doorway({
+    id: `${id}-door`, label: door.label, axis, wallAt: fixed, wallThickness: T, center: at, floor: y0,
+    width: door.width, inward, hinge: door.hinge,
+  });
+  // The door's seals (spec.seals) cover the gaps round it while it is shut; they belong to the door, not the walls.
+  DOORS.push(spec);
+  return walls;
 }
 
 // A rectangular room with doorways on any sides.
 function room(id: string, cx: number, cz: number, w: number, d: number, y0: number, color: string,
               doors: Partial<Record<Side, Door>>): Box[] {
   return [
-    ...wallRun(`${id}-n`, 'x', cz - d / 2, cx, w, y0, color, doors.n),
-    ...wallRun(`${id}-s`, 'x', cz + d / 2, cx, w, y0, color, doors.s),
-    ...wallRun(`${id}-w`, 'z', cx - w / 2, cz, d, y0, color, doors.w),
-    ...wallRun(`${id}-e`, 'z', cx + w / 2, cz, d, y0, color, doors.e),
+    ...wallRun(`${id}-n`, 'x', cz - d / 2, cx, w, y0, color, doors.n, 1),
+    ...wallRun(`${id}-s`, 'x', cz + d / 2, cx, w, y0, color, doors.s, -1),
+    ...wallRun(`${id}-w`, 'z', cx - w / 2, cz, d, y0, color, doors.w, 1),
+    ...wallRun(`${id}-e`, 'z', cx + w / 2, cz, d, y0, color, doors.e, -1),
   ];
 }
 
@@ -50,11 +83,12 @@ const OFFICE_SPECS: OfficeSpec[] = [
   { number: 101, cx: -15, w: 8, locker: '#c0392b' },
   { number: 102, cx: -6, w: 8, locker: '#2980b9' },
   { number: 103, cx: 3, w: 8, locker: '#27ae60' },
-  { number: 104, cx: 12, w: 8, locker: '#f1c40f' },
+  // 104 and 204 are 6 m wide, leaving the north-east corner (x 14.2 to 19.4) for the elevator bank.
+  { number: 104, cx: 11, w: 6, locker: '#f1c40f' },
   { number: 201, cx: -15, w: 8, locker: '#8e44ad' },
   { number: 202, cx: -6, w: 8, locker: '#e67e22' },
   { number: 203, cx: 3, w: 8, locker: '#2980b9' },
-  { number: 204, cx: 12, w: 8, locker: '#c0392b' },
+  { number: 204, cx: 11, w: 6, locker: '#c0392b' },
 ];
 
 // Floor 3: four big desk rooms in the middle. Both stair strips (|x| > 12.2) stay empty.
@@ -84,15 +118,28 @@ export const ROOMS: RoomInfo[] = [
   ...DESK_SPECS.map(s => roomInfo(s.number, s.cx, s.cz, DESK_D, s.signSouth)),
 ];
 
+// Each office has one tall locker against its back wall, facing the door.
+function officeLocker({ number, cx, w, locker }: OfficeSpec) {
+  const y0 = FLOOR_Y[Math.floor(number / 100)];
+  return lockerCabinet({
+    id: `r${number}-locker`, label: `Room ${number} Locker`, tag: String(number),
+    x: cx - (w / 2 - 1), bottom: y0, frontZ: OFFICE_CZ - 2.8, facing: 1,
+    // No shelf: items rest on the floor, and a player can stand inside to hide.
+    width: 0.8, height: 2, depth: 0.8, frame: locker, doorColor: locker,
+  });
+}
+const OFFICE_LOCKERS = OFFICE_SPECS.map(officeLocker);
+
 // A small office room: walls, south door, desk, locker, cabinet.
-function officeRoom({ number, cx, w, locker }: OfficeSpec): Box[] {
+function officeRoom(spec: OfficeSpec): Box[] {
+  const { number, cx, w } = spec;
   const id = `r${number}`;
   const y0 = FLOOR_Y[Math.floor(number / 100)];
   const inset = w / 2 - 1;
   return [
-    ...room(id, cx, OFFICE_CZ, w, OFFICE_D, y0, '#b9a98a', { s: DOOR }),
+    ...room(id, cx, OFFICE_CZ, w, OFFICE_D, y0, '#b9a98a', { s: { ...DOOR, label: `Room ${number}` } }),
     box(`${id}-desk`, cx, y0 + 0.4, OFFICE_CZ - 1.5, 2, 0.8, 1, '#8b5a2b'),
-    box(`${id}-locker`, cx - inset, y0 + 1, OFFICE_CZ - 3.2, 0.8, 2, 0.8, locker),
+    ...OFFICE_LOCKERS[OFFICE_SPECS.indexOf(spec)].solids,
     box(`${id}-cabinet`, cx + inset, y0 + 0.9, OFFICE_CZ - 3.3, 1, 1.8, 0.6, '#6d7b8a'),
   ];
 }
@@ -108,7 +155,9 @@ function deskRoom({ number, cx, cz, doors }: DeskSpec): Box[] {
         cx + (col - 1.5) * 2.6, y0 + 0.4, cz + (row - 2) * 2.2, 1.5, 0.8, 1, '#8b5a2b'));
     }
   }
-  return [...room(id, cx, cz, DESK_W, DESK_D, y0, '#a9b98a', doors), ...desks];
+  const labelled = Object.fromEntries(Object.entries(doors).map(([side, door]) =>
+    [side, { ...door, label: door === SIDE_DOOR ? `Room ${number} (side)` : `Room ${number}` }]));
+  return [...room(id, cx, cz, DESK_W, DESK_D, y0, '#a9b98a', labelled), ...desks];
 }
 
 const deskGrid = (prefix: string, y0: number, xs: number[], zs: number[]): Box[] =>
@@ -188,44 +237,64 @@ function railsFloorThree(): Box[] {
   });
 }
 
+// ---------- Elevators ----------
+//
+// Two cars side by side in the north-east corner, doors facing south onto a small lobby on every floor.
+// Each shaft runs from a shallow pit under floor 1 to a roof above floor 3. The floor slabs have a hole over the
+// shafts, so the only ways in are the landing doorways.
+
+const ELEVATOR_FLOORS = [1, 2, 3].map(floor => ({ label: String(floor), y: FLOOR_Y[floor] }));
+const elevator = (id: string, label: string, x: number): ElevatorSpec =>
+  ({ id, label, x, z: -13.1, width: 2.2, depth: 2.2, facing: 1, floors: ELEVATOR_FLOORS });
+export const ELEVATORS: readonly ElevatorSpec[] = [
+  elevator('elevator-left', 'Left Elevator', 15.6),
+  elevator('elevator-right', 'Right Elevator', 18.2),
+];
+const SHAFT_BOTTOM = -0.6;
+const SHAFT_TOP = 11;
+// Everything the shafts and their landing walls cover, which no floor slab may cross.
+const SHAFT_HOLE = { x0: 14.2, x1: 19.4, z0: -14.4, z1: -11.6 };
+
+// Splits a slab into the pieces around a rectangular hole (in x and z). A slab the hole misses is kept whole.
+function cutHole(slab: Box, hole: typeof SHAFT_HOLE): Box[] {
+  const { center: c, size } = slab;
+  const [x0, x1, z0, z1] = [c.x - size.x / 2, c.x + size.x / 2, c.z - size.z / 2, c.z + size.z / 2];
+  if (hole.x1 <= x0 || hole.x0 >= x1 || hole.z1 <= z0 || hole.z0 >= z1) return [slab];
+  const piece = (suffix: string, ax: number, bx: number, az: number, bz: number): Box[] =>
+    bx - ax > 0.01 && bz - az > 0.01
+      ? [box(`${slab.id}-${suffix}`, (ax + bx) / 2, c.y, (az + bz) / 2, bx - ax, size.y, bz - az, slab.color)]
+      : [];
+  const [mx0, mx1] = [Math.max(x0, hole.x0), Math.min(x1, hole.x1)];
+  return [
+    ...piece('w', x0, mx0, z0, z1),
+    ...piece('e', mx1, x1, z0, z1),
+    ...piece('n', mx0, mx1, z0, Math.max(z0, hole.z0)),
+    ...piece('s', mx0, mx1, Math.min(z1, hole.z1), z1),
+  ];
+}
+const isSlab = (solid: Box) => solid.id === 'floor-1' || solid.id.startsWith('f2-slab') || solid.id.startsWith('f3-slab');
+const withShaftHoles = (solids: Box[]) => solids.flatMap(solid => isSlab(solid) ? cutHole(solid, SHAFT_HOLE) : [solid]);
+
 // ---------- Lockers ----------
 
 const LOCKER_PALETTE = ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#e67e22', '#8e44ad', '#16a085', '#d35400'];
-const LOCKER_COLS = 18;
-const LOCKER_TIERS = 5;
-const DOOR_W = 0.8;
-const DOOR_H = 0.4;
 
-export type LockerInfo = { id: string; number: number; color: string; position: Vec3 };
-
-// Every locker in the locker room: number, color and position (1 = top-left, numbers go top to bottom, then left to right).
-export const LOCKERS: LockerInfo[] = Array.from({ length: LOCKER_COLS * LOCKER_TIERS }, (_, n) => {
-  const col = Math.floor(n / LOCKER_TIERS);
-  const tier = n % LOCKER_TIERS;
-  return {
-    id: `locker-${n + 1}`,
-    number: n + 1,
-    color: LOCKER_PALETTE[(col * 2 + tier * 3) % LOCKER_PALETTE.length],
-    position: position(
-      (LOCKER_COLS * DOOR_W) / 2 - DOOR_W / 2 - col * DOOR_W,
-      4 + DOOR_H / 2 + (LOCKER_TIERS - 1 - tier) * DOOR_H,
-      12.475),
-  };
+// The locker room wall: 18 columns x 5 rows of small lockers (1 = top-left, numbers go top to bottom, then left to right).
+const LOCKER_WALL = lockerGrid({
+  id: 'locker', x: 0, bottom: 4, frontZ: 12.5, facing: -1,
+  cols: 18, rows: 5, cellWidth: 0.8, cellHeight: 0.4, depth: 0.8, frame: '#d8d0bd',
+  doorColor: (col, row) => LOCKER_PALETTE[(col * 2 + row * 3) % LOCKER_PALETTE.length],
 });
 
-// One beige cabinet body with a small colored door for each locker.
-const lockerWall = (): Box[] => [
-  box('locker-body', 0, 5, 12.9, LOCKER_COLS * DOOR_W, 2, 0.8, '#d8d0bd'),
-  ...LOCKERS.map(l =>
-    box(l.id, l.position.x, l.position.y, l.position.z, DOOR_W - 0.06, DOOR_H - 0.06, 0.05, l.color)),
-];
+// Every interactive locker in the tower.
+export const LOCKERS: readonly LockerSpec[] = [...LOCKER_WALL.lockers, ...OFFICE_LOCKERS.map(entry => entry.locker)];
 
 // ---------- The map ----------
 
 export const OFFICE_MAP: MapDefinition = {
   id: 'office-tower',
   name: 'Office Tower',
-  solids: [
+  solids: withShaftHoles([
     // Ground floor and outer shell (12 tall = three floors)
     box('floor-1', 0, -0.3, 0, 40, 0.6, 30, SLAB),
     box('outer-north', 0, 6, -14.7, 40, 12, 0.6, '#8a8f98'),
@@ -246,9 +315,17 @@ export const OFFICE_MAP: MapDefinition = {
     // Floor 1: rooms 101-104
     ...OFFICE_SPECS.slice(0, 4).flatMap(officeRoom),
 
-    // Floor 1: jail with three approaches (north, south, east)
-    ...room('jail', -8, 0.5, 8, 7, 0, '#6b6f76', { n: DOOR, s: DOOR, e: DOOR }),
+    // Floor 1: jail with three approaches (north, south, east). 9.5 x 8 m: the west wall sits 2.2 m from the stairs and
+    // the south wall 1 m further out than before, while the doors stay on the same lines (x = -8 and z = 0.5).
+    ...room('jail', JAIL.cx, JAIL.cz, JAIL.w, JAIL.d, 0, '#6b6f76', {
+      n: { ...DOOR, offset: -8 - JAIL.cx, label: 'Jail (north)' },
+      s: { ...DOOR, offset: -8 - JAIL.cx, label: 'Jail (south)' },
+      e: { ...DOOR, offset: 0.5 - JAIL.cz, label: 'Jail (east)' },
+    }),
     box('jail-bench', -9.5, 0.25, 0.5, 0.6, 0.5, 3, '#7d6b57'),
+    // Security corner on the west wall: the CCTV monitor's desk and an equipment rack beside it.
+    monitorDesk(JAIL_MONITOR),
+    box('jail-rack', -12.95, 0.9, -2.2, 0.6, 1.8, 0.6, '#30343a'),
 
     // Floor 1: open-plan desks
     ...deskGrid('f1-desk', 0, [6, 9.5], [-1.5, 1.5]),
@@ -263,12 +340,17 @@ export const OFFICE_MAP: MapDefinition = {
 
     // Floor 2: open-plan desks and the colored locker room
     ...deskGrid('f2-desk', 4, [-6, -2, 2, 6], [-1.5, 2]),
-    ...room('locker-room', 0, 10, 16, 7, 4, '#9aa5b1', { n: DOOR, e: DOOR }),
-    ...lockerWall(),
+    ...room('locker-room', 0, 10, 16, 7, 4, '#9aa5b1', {
+      n: { ...DOOR, label: 'Locker Room (north)' }, e: { ...DOOR, label: 'Locker Room (east)' },
+    }),
+    ...LOCKER_WALL.solids,
 
     // Floor 3: four big rooms (301-304), 20 desks each
     ...DESK_SPECS.flatMap(deskRoom),
-  ],
+
+    // The elevator bank: two shafts with landing walls and doorways on every floor
+    ...ELEVATORS.flatMap(spec => elevatorShaft(spec, SHAFT_BOTTOM, SHAFT_TOP)),
+  ]),
   spawns: [
     position(-5, 0.06, 7), position(-2.7, 0.06, 7), position(-0.4, 0.06, 7),
     position(1.9, 0.06, 7), position(4.2, 0.06, 7), position(6, 0.06, 7),
@@ -278,11 +360,20 @@ export const OFFICE_MAP: MapDefinition = {
       { id: 'office-word', game: 'word', position: position(-2.7, 1, 8.4) },
       { id: 'office-mines', game: 'mines', position: position(1.9, 1, 8.4) },
     ],
+    // In switching order: Camera 01 to Camera 04. Each hangs just below a ceiling or high on a wall.
     cameras: [
-      { id: 'office-lobby', label: 'Lobby', position: position(2, 3.4, 12), lookAt: position(1, 0, 4) },
-      { id: 'office-desks', label: 'Desks', position: position(14, 3.4, 4), lookAt: position(7, 0, 0) },
+      { id: 'cam-lobby', label: 'Ground Floor Lobby', position: position(9, 3.1, 14.1), lookAt: position(-3, 0.5, 6.5), fov: 75 },
+      { id: 'cam-corridor', label: 'Ground Floor Corridor', position: position(19.1, 3, -4.5), lookAt: position(-12, 0.8, -4.5), fov: 60 },
+      { id: 'cam-floor2', label: 'Second Floor Hall', position: position(15, 7, -5.3), lookAt: position(-4, 4.3, 6), fov: 70 },
+      { id: 'cam-floor3', label: 'Third Floor Aisle', position: position(0, 10.8, -14.1), lookAt: position(0, 8.3, 8), fov: 65 },
     ],
+    monitors: [JAIL_MONITOR],
   },
+  lockers: LOCKERS,
+  doors: DOORS,
+  elevators: ELEVATORS,
+  // Jailed hiders cannot pass the jail's doorways, open or shut.
+  barriers: DOORS.filter(door => door.id.startsWith('jail-')).map(door => doorwayBarrier(door, T)),
   interactions: [
     { id: 'lobby-beacon', label: 'Training beacon', position: position(-2.7, 0.85, 3.6), kind: 'toggle' },
   ],
@@ -292,8 +383,9 @@ export const OFFICE_HUNT_MAP: HuntMap = {
   ...OFFICE_MAP,
   seekerSpawns: [-14, -11, -9, -6].map(x => position(x, 0.06, 9)),
   jailSpawn: position(-8, 0.06, 0.5),
-  rescue: position(-8, 1, 4.7),
-  release: position(-8, 0.06, 5.5),
+  // Beside the jail's south door, clear of its swing: the door opens outward when pushed from inside the jail.
+  rescue: position(-9.3, 1, 5.7),
+  release: position(-8, 0.06, 6.5),
   locker: position(0, 5, 11.5),
   itemSpawns: [
     { id: 'office-pass-1', position: position(-2, 1, 5) },

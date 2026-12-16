@@ -1,5 +1,6 @@
 import { MapSchema, Schema, defineTypes } from '@colyseus/schema';
 import type { MovementMode, PlayerState } from './contracts.js';
+import type { ElevatorPhase, ElevatorState } from './elevators.js';
 
 export class Player extends Schema {
   declare name: string;
@@ -45,11 +46,102 @@ export class Interaction extends Schema {
 }
 defineTypes(Interaction, { active: 'boolean', uses: 'uint32', by: 'string' });
 
+// One locker's shared state. item is an item type ID, or '' when the locker is empty.
+export class LockerSlot extends Schema {
+  declare open: boolean;
+  declare item: string;
+  declare by: string;
+  // The player hiding inside (large lockers only), or ''. One at a time; the server owns it.
+  declare occupant: string;
+
+  constructor() {
+    super();
+    Object.assign(this, { open: false, item: '', by: '', occupant: '' });
+  }
+}
+defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string', occupant: 'string' });
+
+// One door's shared state. open is where the door is heading; angle is where it is now: 0 shut, +90 degrees open into
+// the room, -90 degrees open out of it (room doors open away from whoever pushes them).
+export class DoorSlot extends Schema {
+  declare open: boolean;
+  declare angle: number;
+  declare by: string;
+
+  constructor() {
+    super();
+    Object.assign(this, { open: false, angle: 0, by: '' });
+  }
+}
+defineTypes(DoorSlot, { open: 'boolean', angle: 'float32', by: 'string' });
+
+// One CCTV camera's shared state: how many players watch it (above 0, its red light is on), and how far it is
+// turned from its resting aim in radians (positive yaw turns left, positive pitch tilts up).
+export class CctvSlot extends Schema {
+  declare watchers: number;
+  declare yaw: number;
+  declare pitch: number;
+
+  constructor() {
+    super();
+    Object.assign(this, { watchers: 0, yaw: 0, pitch: 0 });
+  }
+}
+defineTypes(CctvSlot, { watchers: 'uint8', yaw: 'float32', pitch: 'float32' });
+
+// One elevator's shared state: everything its simulation needs (see ElevatorState in elevators.ts), plus whether it
+// has power. Clients copy it to draw the car and predict it between updates.
+export class ElevatorSlot extends Schema {
+  declare y: number;
+  declare speed: number;
+  declare phase: ElevatorPhase;
+  declare door: number;
+  declare timer: number;
+  declare direction: number;
+  declare target: number;
+  declare carCalls: number;
+  declare hallCalls: number;
+  declare powered: boolean;
+
+  constructor() {
+    super();
+    Object.assign(this, {
+      y: 0, speed: 0, phase: 'idle', door: 0, timer: 0, direction: 0, target: -1, carCalls: 0, hallCalls: 0, powered: true,
+    });
+  }
+
+  // A plain copy for the simulation.
+  snapshot(): ElevatorState {
+    const { y, speed, phase, door, timer, direction, target, carCalls, hallCalls } = this;
+    return { y, speed, phase, door, timer, direction: direction as ElevatorState['direction'], target, carCalls, hallCalls };
+  }
+}
+defineTypes(ElevatorSlot, {
+  y: 'float64', speed: 'float32', phase: 'string', door: 'float32', timer: 'float32', direction: 'int8', target: 'int8',
+  carCalls: 'uint32', hallCalls: 'uint32', powered: 'boolean',
+});
+
+// A player's collected items: item type ID -> quantity.
+export class Bag extends Schema {
+  declare items: MapSchema<number>;
+
+  constructor() {
+    super();
+    this.items = new MapSchema<number>();
+  }
+}
+defineTypes(Bag, { items: { map: 'uint16' } });
+
 export class PracticeState extends Schema {
   declare phase: 'practice' | 'hunt';
   declare mapId: string;
   declare players: MapSchema<Player>;
   declare interactions: MapSchema<Interaction>;
+  declare lockers: MapSchema<LockerSlot>;
+  declare bags: MapSchema<Bag>;
+  declare doors: MapSchema<DoorSlot>;
+  declare cctv: MapSchema<CctvSlot>;
+  declare elevators: MapSchema<ElevatorSlot>;
 
   constructor() {
     super();
@@ -57,8 +149,15 @@ export class PracticeState extends Schema {
     this.mapId = '';
     this.players = new MapSchema<Player>();
     this.interactions = new MapSchema<Interaction>();
+    this.lockers = new MapSchema<LockerSlot>();
+    this.bags = new MapSchema<Bag>();
+    this.doors = new MapSchema<DoorSlot>();
+    this.cctv = new MapSchema<CctvSlot>();
+    this.elevators = new MapSchema<ElevatorSlot>();
   }
 }
 defineTypes(PracticeState, {
   phase: 'string', mapId: 'string', players: { map: Player }, interactions: { map: Interaction },
+  lockers: { map: LockerSlot }, bags: { map: Bag }, doors: { map: DoorSlot }, cctv: { map: CctvSlot },
+  elevators: { map: ElevatorSlot },
 });

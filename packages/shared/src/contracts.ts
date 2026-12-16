@@ -1,4 +1,7 @@
+import type { ElevatorSpec } from './elevators.js';
 import type { MapDepth } from './depth.js';
+import type { LockerSpec } from './lockers.js';
+import type { DoorSpec } from './doors.js';
 
 export const ROOM_TYPE = 'practice';
 export const MAX_PLAYERS = 6;
@@ -17,6 +20,12 @@ export type MapDefinition = Readonly<{
   spawns: readonly Vec3[];
   interactions: readonly InteractionPoint[];
   depth?: MapDepth;
+  lockers?: readonly LockerSpec[];
+  doors?: readonly DoorSpec[];
+  // Walls only confined (jailed) players collide with, such as the jail's doorways. Invisible, never block sight.
+  barriers?: readonly Box[];
+  // Working elevators. Their shafts are ordinary solids; the cars and sliding doors move. See elevators.ts.
+  elevators?: readonly ElevatorSpec[];
 }>;
 
 export type MovementMode = 'idle' | 'walk' | 'run' | 'sneak';

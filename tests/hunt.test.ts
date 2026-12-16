@@ -124,11 +124,19 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
     expect(distance(first.state.players.get(captive.id)!, HUNT_FIXTURE.jailSpawn)).toBeLessThan(0.1);
     expect(round().participants.get(captive.id)?.inventory).toHaveLength(0);
     expect(round().items.get(item.id)?.status).toBe('confiscated');
+    // A jailed hider walks around the cell but cannot leave through its open front (z = 2.2).
     const jailed = { x: captive.position().x, z: captive.position().z };
-    const jailedInput = captive.input({ x: 1 });
-    await poll(() => captive.position().ack).toBe(jailedInput);
-    expect(captive.position().x).toBeCloseTo(jailed.x, 3);
-    expect(captive.position().z).toBeCloseTo(jailed.z, 3);
+    const sideStep = captive.input({ x: 1 });
+    await poll(() => captive.position().ack).toBe(sideStep);
+    expect(captive.position().x).toBeGreaterThan(jailed.x + 0.05);
+    let escapeTry = 0;
+    // About half a second of sprinting at the open front: far more than the 0.8 m to it.
+    for (let i = 0; i < 15; i++) {
+      escapeTry = captive.input({ z: -1, sprint: true });
+      await delay(34);
+    }
+    await poll(() => captive.position().ack).toBe(escapeTry);
+    expect(captive.position().z).toBeGreaterThan(2.2 + 0.05 + 0.3);
 
     await walkTo(rescuer, HUNT_FIXTURE.locker);
     rescuer.action({ kind: 'recover', targetId: item.id });

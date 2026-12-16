@@ -148,11 +148,11 @@ form select, .play-screen select, .play-screen input {
   font: inherit;
   min-width: 0;
 }
-.round-hud, .depth-tools, .camera-status, .depth-modal, .depth-notice, .depth-nearby {
+.round-hud, .depth-tools, .depth-modal, .depth-notice, .depth-nearby {
   position: absolute;
   z-index: 2;
 }
-.round-hud, .depth-tools, .camera-status, .depth-modal, .depth-notice {
+.round-hud, .depth-tools, .depth-modal, .depth-notice {
   background: #15241df5;
   border: 1px solid #ffffff42;
   border-radius: 0.65rem;
@@ -205,10 +205,9 @@ form select, .play-screen select, .play-screen input {
 .depth-nearby { bottom: 12%; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; max-width: 88vw; }
 .depth-nearby form { width: auto; background: var(--ink); padding: 0.35rem 0.5rem; border-radius: 0.45rem; }
 .depth-nearby input { width: 4rem; }
-.depth-notice, .camera-status { left: 50%; transform: translateX(-50%); top: 1rem; padding: 0.55rem 0.75rem; margin: 0; }
+.depth-notice { left: 50%; transform: translateX(-50%); top: 1rem; padding: 0.55rem 0.75rem; margin: 0; }
 .depth-notice.alert { border-color: #e99572; }
 .depth-notice.reward { border-color: var(--accent); }
-.camera-status { top: 4rem; display: flex; gap: 0.6rem; align-items: center; }
 .blackout-vignette, .shot-flash { position: absolute; inset: 0; pointer-events: none; }
 .blackout-vignette { background: radial-gradient(ellipse, transparent, #080e13b8); }
 .shot-flash { animation: splash-fade 0.22s ease-out forwards; background: radial-gradient(circle, #a7eaf875, transparent 37%); }
@@ -218,3 +217,139 @@ form select, .play-screen select, .play-screen input {
 
 .speed-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
 .speed-options > label { display: grid; gap: 0.28rem; }
+
+/* Lockers and inventory */
+.crosshair {
+  position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; transform: translate(-50%, -50%);
+  border-radius: 50%; background: #fff8e7cc; box-shadow: 0 0 0 1.5px #10191099; pointer-events: none; z-index: 1;
+}
+.crosshair.targeting { width: 9px; height: 9px; background: var(--accent); }
+/* The prompts under the center dot: E / left click on top, the hide key (H) under it when offered. */
+.interaction-prompts {
+  position: absolute; top: calc(50% + 1.6rem); left: 50%; transform: translateX(-50%); z-index: 2;
+  display: grid; justify-items: center; gap: 0.35rem; pointer-events: none;
+}
+.interaction-prompt {
+  display: grid; justify-items: center; gap: 0.15rem; padding: 0.4rem 0.8rem; pointer-events: none;
+  background: #15241dd9; border: 1px solid #ffffff38; border-radius: 0.55rem; color: var(--text);
+  font-size: 0.9rem; white-space: nowrap;
+}
+.interaction-prompt span { color: var(--soft); font-size: 0.78rem; }
+.interaction-prompt .prompt-line { display: flex; align-items: center; gap: 0.4rem; }
+/* Information only (nothing to do here yet, such as an exit without a pass): greyed out. */
+.interaction-prompt.info { background: #2a2d31d9; color: var(--soft); }
+.pickup-toast {
+  position: absolute; top: 28%; left: 50%; transform: translateX(-50%); z-index: 2; margin: 0;
+  padding: 0.5rem 0.95rem; border-radius: 0.6rem; background: #2c5a34f2; border: 1px solid #a5ed7999;
+  color: #effbe6; font-weight: 700; pointer-events: none; animation: pickup-pop 2.2s ease-out forwards;
+}
+@keyframes pickup-pop {
+  0% { opacity: 0; transform: translate(-50%, 0.6rem); }
+  10%, 75% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -0.4rem); }
+}
+.play-screen .inventory-toggle { position: absolute; z-index: 2; top: 6.2rem; right: clamp(0.6rem, 2.5vw, 2rem); }
+.inventory-toggle kbd { margin-left: 0.3rem; }
+.inventory {
+  position: absolute; z-index: 2; top: 9rem; right: clamp(0.6rem, 2.5vw, 2rem); width: min(19rem, 70vw);
+  max-height: calc(100% - 15rem); overflow: auto; padding: 0.75rem; color: var(--text);
+  background: #15241df5; border: 1px solid #ffffff42; border-radius: 0.65rem; box-shadow: 0 5px 20px #10191030;
+}
+.inventory h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+.inventory p { margin: 0; color: var(--soft); font-size: 0.85rem; }
+.inventory ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.inventory li {
+  display: grid; grid-template-columns: 2.4rem 1fr auto; align-items: center; gap: 0.6rem;
+  padding: 0.4rem; border-radius: 0.45rem; background: #ffffff0d; transition: background 0.4s;
+}
+.inventory li.fresh { background: #a5ed7933; }
+.item-icon { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 0.4rem; background: #ffffff14; font-size: 1.4rem; }
+.item-text { display: grid; gap: 0.1rem; min-width: 0; }
+.item-text small { color: var(--soft); font-size: 0.74rem; }
+.item-count { font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .pickup-toast { animation: none; } }
+
+/* Camera perspective toggle */
+.play-screen .camera-toggle { font-weight: 800; font-variant-numeric: tabular-nums; min-width: 4.2rem; }
+
+/* CCTV: the live feed is the 3D view itself; this frame darkens everything around a large central screen. */
+.cctv {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.7rem;
+  padding: 1.1rem 4vw;
+  pointer-events: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* The screen is a window onto the 3D view, which draws the camera feed: hide the game's own panels behind it. */
+.play-screen:has(> .cctv) > :not(.yard, .cctv, .render-error) { visibility: hidden; }
+.cctv-screen {
+  border: 3px solid #2f3a35;
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax rgba(9, 12, 11, 0.94), inset 0 0 60px rgba(0, 0, 0, 0.55);
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px);
+}
+.cctv-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2rem;
+  color: #d6f5e4;
+  pointer-events: auto;
+}
+.cctv-bar strong { font-size: 1.05rem; letter-spacing: 0.04em; }
+.cctv-bar time, .cctv-bar span { color: #9fc3b0; }
+.cctv-rec { color: #ff4d42 !important; font-weight: 700; }
+.cctv-rec::before {
+  content: '';
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: #ff3b30;
+  animation: cctv-blink 1.2s steps(2, start) infinite;
+}
+@keyframes cctv-blink { to { visibility: hidden; } }
+.cctv-bar button {
+  font: inherit;
+  color: #e6fff0;
+  background: #1b2420;
+  border: 1px solid #3c4d45;
+  border-radius: 6px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+.cctv-bar button:hover:not(:disabled) { background: #26332d; }
+.cctv-bar .cctv-exit { border-color: #8a3b35; background: #3a1916; }
+.cctv-message {
+  position: fixed;
+  left: 50%;
+  bottom: 6rem;
+  transform: translateX(-50%);
+  z-index: 30;
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  border-radius: 6px;
+  background: rgba(20, 24, 22, 0.88);
+  color: #ffd9d4;
+}
+/* Sits over the bottom of the feed; absolutely placed so it takes no grid row. */
+.cctv-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4.4rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.4rem;
+  background: rgba(9, 12, 11, 0.72);
+  color: #d6f5e4;
+  font-size: 0.82rem;
+}
+.cctv-hint kbd { margin-right: 0.2rem; }
