@@ -264,10 +264,12 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (event.code === 'KeyV' && !event.repeat) cameraMode.toggle();
   }
   function keyUp(event: KeyboardEvent) { keys.delete(event.code); }
+  function lockerReady(id: string) {
+    return !yard.lockerMoving(id) && performance.now() - (lockerSentAt.get(id) ?? -Infinity) >= LOCKER_ANIMATION_MS + 50;
+  }
   function useLocker(target: LockerTarget) {
-    const now = performance.now();
-    if (yard.lockerMoving(target.lockerId) || now - (lockerSentAt.get(target.lockerId) ?? -Infinity) < LOCKER_ANIMATION_MS + 50) return;
-    lockerSentAt.set(target.lockerId, now);
+    if (!lockerReady(target.lockerId)) return;
+    lockerSentAt.set(target.lockerId, performance.now());
     const kind = lockerAction(target.open, !!target.item, target.part) === 'pickup' ? 'pickup' : 'toggle';
     const request: LockerRequest = { kind, lockerId: target.lockerId };
     room.send('locker', request);
@@ -298,7 +300,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   }
   function lockerInteraction(target: LockerTarget): Interaction | undefined {
     const spec = lockerSpecs.get(target.lockerId);
-    if (!spec) return;
+    if (!spec || !lockerReady(target.lockerId)) return;
     const prompt = lockerPrompt(spec, target.open, itemType(target.item)?.name, target.part);
     return { key: `locker:${spec.id}:${prompt.action}`, ...prompt, run: () => useLocker(target) };
   }
