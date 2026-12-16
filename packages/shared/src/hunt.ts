@@ -4,7 +4,7 @@ import type { MapDefinition, Vec3 } from './contracts.js';
 
 export const HUNT_ROOM = 'hunt';
 export const OFFICE_HUNT_ROOM = 'office-hunt';
-export const HUNT_PROTOCOL = 1;
+export const HUNT_PROTOCOL = 2;
 export const MIN_HUNT_PLAYERS = 2;
 export const MAX_HUNT_HIDERS = 4;
 export const MAX_HUNT_SEEKERS = 2;

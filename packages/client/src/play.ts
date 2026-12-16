@@ -185,6 +185,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   function receive(state: PracticeState | undefined) {
     if (!state?.players) return;
     if (hunt) round = (state as HuntState).round;
+    seq = Math.max(seq, state.players.get(room.sessionId)?.ack ?? 0);
     roster = Array.from(state.players, ([id, player]) => player.snapshot(id));
     trail.record(performance.now(), roster);
     active = new Set(Array.from(state.interactions).filter(([, value]) => value.active).map(([id]) => id));

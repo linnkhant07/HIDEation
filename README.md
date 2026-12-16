@@ -41,3 +41,5 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 [Elevators](docs/ELEVATORS.md): two elevators in the north-east corner of Office Tower serve all three floors. Look at a call button on any landing and press E, step in, and press a floor button beside the doors. A blackout stops them where they are.
 
 [First- and third-person camera](docs/CAMERA.md): switch with V or the 1P / 3P button. Set the starting view in `packages/client/src/camera.ts`.
+
+[Sprint 3A voice and private playtesting](docs/SPRINT_3A.md) covers proximity chat, radio, reconnects, and HTTPS staging.

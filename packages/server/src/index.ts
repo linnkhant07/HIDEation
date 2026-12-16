@@ -7,6 +7,7 @@ const seekerSetting = process.env.HOP_SEEKERS;
 const lockerSetting = process.env.HOP_LOCKER_ITEM_CHANCE;
 const { server } = await createServer({
   serveClient: process.env.HOP_SERVE_CLIENT === '1',
+  playtestKey: process.env.HOP_PLAYTEST_KEY,
   huntRules: seekerSetting === undefined ? undefined : { seekers: Number(seekerSetting) },
   lockerItemChance: lockerSetting === undefined ? undefined : Number(lockerSetting),
 });
