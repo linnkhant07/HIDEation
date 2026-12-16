@@ -67,6 +67,7 @@ export type DepthRequest =
 
 export type DepthNotice = {
   text: string;
+  durationMs?: number;
   tone?: 'alert' | 'reward';
   pin?: { id: string; position: Vec3 };
 };

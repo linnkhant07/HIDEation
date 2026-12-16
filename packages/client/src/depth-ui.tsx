@@ -147,18 +147,25 @@ export function DepthUi({ room, map, readout, overlay }: {
   const send = (payload: DepthRequest) => room.send('depth', payload);
   const huntAction = (payload: HuntAction) => room.send('hunt', payload);
 
-  function tone(frequency: number, length: number) {
+  function tone(frequency: number, length: number, volume = 0.055, delay = 0, type: OscillatorType = 'sine') {
     const context = audio.current;
     if (!context || context.state !== 'running') return;
     const osc = context.createOscillator();
     const gain = context.createGain();
-    osc.type = 'sine';
+    const start = context.currentTime + delay;
+    osc.type = type;
     osc.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.055, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + length);
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(volume * 0.02, start + length);
     osc.connect(gain).connect(context.destination);
-    osc.start();
-    osc.stop(context.currentTime + length);
+    osc.start(start);
+    osc.stop(start + length);
+  }
+
+  function showNotice(value: DepthNotice) {
+    setNotice(value);
+    window.clearTimeout(notices.current.notice);
+    notices.current.notice = window.setTimeout(() => setNotice(undefined), value.durationMs ?? 4000);
   }
 
   function unlockAudio() {
@@ -173,9 +180,7 @@ export function DepthUi({ room, map, readout, overlay }: {
     });
     const depthOff = room.onMessage<DepthProfile>('depth', setProfile);
     const noticeOff = room.onMessage<DepthNotice>('notice', value => {
-      setNotice(value);
-      window.clearTimeout(notices.current.notice);
-      notices.current.notice = window.setTimeout(() => setNotice(undefined), 4000);
+      showNotice(value);
       if (value.pin) {
         setPin(value.pin);
         window.clearTimeout(notices.current.pin);
@@ -184,13 +189,24 @@ export function DepthUi({ room, map, readout, overlay }: {
       if (value.tone) tone(value.tone === 'alert' ? 180 : 520, 0.24);
     });
     const captureOff = room.onMessage<CaptureEvent>('capture', event => {
-      if (event.hiderId === room.sessionId) tone(130, 0.3);
+      if (event.hiderId === room.sessionId) {
+        tone(200, 0.14);
+        tone(125, 0.24, 0.055, 0.1);
+      } else if (event.seekerId === room.sessionId) {
+        tone(310, 0.1);
+        tone(465, 0.2, 0.055, 0.075);
+      }
+    });
+    const latchOff = room.onMessage<{ volume: number }>('rescue-latch', ({ volume }) => {
+      if (!(volume > 0 && volume <= 1)) return;
+      tone(310, 0.07, 0.02 * volume, 0, 'triangle');
+      tone(480, 0.035, 0.012 * volume, 0.065, 'triangle');
     });
     if (hunt) room.send('depth', { kind: 'sync' });
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
     return () => {
-      puzzleOff(); depthOff(); noticeOff(); captureOff();
+      puzzleOff(); depthOff(); noticeOff(); captureOff(); latchOff();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
       window.clearTimeout(notices.current.notice);
@@ -213,7 +229,12 @@ export function DepthUi({ room, map, readout, overlay }: {
   }
 
   function fire() {
-    if (!captureTarget || roundMode === 'name-tag') return;
+    if (!armed || roundMode === 'name-tag') return;
+    if (!captureTarget) {
+      const text = captureCandidates.length ? 'Aim the water blaster at a hider.' : 'No capture target in reach.';
+      showNotice({ text, durationMs: 1800 });
+      return;
+    }
     if (roundMode === 'water') { setShot(value => value + 1); tone(370, 0.12); }
     send({ kind: 'capture', targetId: captureTarget.id });
   }
@@ -233,7 +254,7 @@ export function DepthUi({ room, map, readout, overlay }: {
       list.push({ key: `pass:${item.id}`, position: item.position, action: 'pickup', aim: PIN,
         title: 'Pick Up', hint: 'Pass', run: () => huntAction({ kind: 'pickup', targetId: item.id }) });
     }
-    // One press recovers or rescues one at a time; the next press takes the next one.
+    // Only the first available pass and prisoner are offered at their shared posts.
     const [held] = confiscated;
     if (held) {
       list.push({ key: `recover:${held[0]}`, position: hunt.locker, action: 'recover', aim: post(hunt.locker),
@@ -242,7 +263,7 @@ export function DepthUi({ room, map, readout, overlay }: {
     const [prisoner] = prisoners;
     if (prisoner) {
       list.push({ key: `rescue:${prisoner.id}`, position: hunt.rescue, action: 'rescue', aim: post(hunt.rescue),
-        title: `Rescue ${prisoner.name}`, run: () => huntAction({ kind: 'rescue', targetId: prisoner.id }) });
+        title: `Rescue ${prisoner.name}`, hint: 'Stay close for 2 seconds', run: () => huntAction({ kind: 'rescue', targetId: prisoner.id }) });
     }
     for (const exit of openExits) {
       const name = `${exit.id.charAt(0).toUpperCase()}${exit.id.slice(1)} Exit`;
