@@ -8,8 +8,8 @@ Every desk in Office Tower is a workstation with a chair, and any player can hid
 - **Under the desk.** You lie on your back along the desk, knees drawn up and head toward the desk's east end (+x). You can't walk, but you can look around. Both camera views stay under the desk. First person looks out from your head, low by the open side. Third person looks from the opposite corner, just under the desktop.
 - **What others see.** Your body lies under the desk in the same pose for everyone, and your name tag is hidden. The chair on the open side screens part of you. The desk's end panels hide you from the sides. From behind, a standing player sees only the back panel, which stops 30 cm above the floor. Seen from the open side or its diagonals, part of your body shows. You are never fully hidden or fully exposed (`tests/desk-layout.test.ts`).
 - **Getting out.** Press H again (`H Leave Desk`), facing any way. You stand up at the first clear spot nearby. The server tries beside the chair first, then further out, then behind the desk, then past its ends. A spot must be on the desk's own floor, so you never end up on a chair or other furniture. If every spot is blocked, you stay under the desk until there is room.
-- **Freed automatically.** The desk is freed when you disconnect, are tagged and sent to jail, are moved by the game (a round start, a release, a fall), or a round starts.
-- **Getting caught.** Seekers can tag a hider under a desk under the normal tag rules. Hiding under a desk never gives full protection, unlike a shut locker. See Known gaps.
+- **Freed automatically.** The desk is freed when you leave the room or fail to reconnect within 25 seconds, are tagged and sent to jail, are moved by the game (a round start, a release, a fall), or a round starts.
+- **Getting caught.** Seekers capture a hider under a desk from the open side. Captures and stuns aim at the hider's torso, head and knees, and at least one must be in range and in clear view. The desktop, panels and chair block them, so a seeker behind the desk or at its ends has to walk round. The same holds for a player trying to capture or stun from under a desk. Unlike a shut locker, a desk never gives full protection.
 - **While hidden** you can't use doors, lockers or elevator buttons. While in a locker, you can't hide under a desk.
 
 ## Layout
@@ -31,6 +31,7 @@ Floor 3 desks are 1.7 m wide, just enough for a hider lying down (the body is 1.
 | Which desks the map has (`desks` on `MapDefinition`) | [contracts.ts](../packages/shared/src/contracts.ts), [office-map.ts](../packages/shared/src/office-map.ts) |
 | Synchronized state: `desks` (desk ID to `occupant`) | [state.ts](../packages/shared/src/state.ts) |
 | Server checks: reach, line of sight, facing, one hider per desk, freeing, exits on the same floor, no movement while hidden | [server desks.ts](../packages/server/src/desks.ts), [practice-room.ts](../packages/server/src/practice-room.ts) |
+| Where captures and stuns aim (`deskBody`) | [desks.ts](../packages/shared/src/desks.ts), [hunt-depth.ts](../packages/server/src/hunt-depth.ts) |
 | The body, the knee joint and the under-desk pose (`DESK_POSE`) | [avatar.ts](../packages/client/src/avatar.ts) |
 | Under-desk camera (`deskPose`) | [camera.ts](../packages/client/src/camera.ts) |
 | Aiming at desks, merged desk and chair drawing, posing every hider, hidden name tags | [aim.ts](../packages/client/src/aim.ts), [yard.ts](../packages/client/src/yard.ts) |
@@ -52,7 +53,7 @@ In a map file, call `workstation({ id, label, x, floor, z, width, depth, facing 
 
 ## Verification
 
-- `tests/desk-layout.test.ts` covers the layout, reach and aim, way out, pose fit and visibility for all 68 desks.
+- `tests/desk-layout.test.ts` covers the layout, reach and aim, way out, pose fit, visibility, and where a tag reaches from for all 68 desks.
 - `tests/desk-room.test.ts` runs hiding with real clients:
   - everyone sees the hider in place;
   - the hider stays still but can look around;
@@ -61,12 +62,12 @@ In a map file, call `workstation({ id, label, x, floor, z, width, depth, facing 
   - two players pressing at once;
   - a disconnect frees the desk;
   - a boxed-in desk keeps its hider;
-  - a seeker tags a desk hider, which jails them and frees the desk;
+  - a tag through the side panel is refused, and one from beside the chair jails the hider and frees the desk;
   - a round start frees the desk;
   - a seeker can hide too.
 - `pnpm test:e2e` walks to a Floor 1 desk, hides with H, checks the player can't walk, switches views, and has a second player look from in front and from behind. It then leaves with H and takes screenshots of each step.
 
 ## Known gaps
 
-- **Tagging aims above the desk.** Capture checks still aim at a point 1 m above the hider's feet, which is above the desktop. Until that changes, the desk and chair don't block a tag. The fix belongs in the capture function in `hunt-depth.ts`, which Linn's `codex/office-gameplay-polish` branch rewrites. It will land on top of that branch once it is merged.
+- **The tag prompt ignores obstacles.** A seeker's screen offers to tag any hider in range, even behind a wall or a desk panel, and the server then refuses. This is how the prompt works everywhere, but near a desk it can give a hider away.
 - **Blocky pose.** The placeholder body has no arms or spine, so the pose is a stiff recline rather than a curved back. The backpack folds away while lying down. A rigged character model would allow a smoother pose.

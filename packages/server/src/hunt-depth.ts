@@ -25,7 +25,9 @@ export class HuntDepth {
     // Reach for using a station: as canReach, and the player must face it.
     private canUseAt: (id: string, target: Vec3, range: number) => boolean = canReach,
     // Whether a player is shut in a closed locker. Nobody can capture or stun them, and they cannot do either.
-    private concealed: (id: string) => boolean = () => false) {}
+    private concealed: (id: string) => boolean = () => false,
+    // Points on the body of a player lying under a desk, chest first. Undefined for anyone standing.
+    private lyingBody: (id: string) => readonly Vec3[] | undefined = () => undefined) {}
 
   get round(): HuntRoundState { return this.state.round; }
 
@@ -102,9 +104,11 @@ export class HuntDepth {
 
     const range = CAPTURE_RANGE[mode];
     if ((this.captureReady.get(id) ?? 0) > this.round.tick) return this.captureMiss(id, 'Capture is cooling down.');
-    if (distance(from, to) > range) return this.captureMiss(id, 'Move closer to capture.');
-    if (this.concealed(id) || this.concealed(target) ||
-        !this.canReach(id, { x: to.x, y: to.y + 1, z: to.z }, range)) {
+    const body = this.body(target, to);
+    const chest = this.body(id, from)[0];
+    if (!body.some(point => distance(chest, point) <= range)) return this.captureMiss(id, 'Move closer to capture.');
+    const exposed = body.filter(point => this.canReach(id, point, range));
+    if (this.concealed(id) || this.concealed(target) || !exposed.length) {
       return this.captureMiss(id, 'Capture blocked. Clear the line of sight.');
     }
     if (hider.protectedUntilTick > this.round.tick) return this.captureMiss(id, 'That hider is briefly protected.');
@@ -113,8 +117,13 @@ export class HuntDepth {
     if (mode === 'name-tag' && (typeof code !== 'string' || code !== this.codes.get(target))) {
       return this.captureMiss(id, 'The name-tag code did not match.');
     }
-    if (mode === 'water' && !waterAim(from.yaw, from, to)) return this.captureMiss(id, 'Water shot missed.');
+    if (mode === 'water' && !exposed.some(point => waterAim(from.yaw, from, point))) return this.captureMiss(id, 'Water shot missed.');
     return true;
+  }
+
+  // Where a player can be hit: the chest when standing, or the points of a body lying under a desk.
+  private body(id: string, feet: Vec3): readonly Vec3[] {
+    return this.lyingBody(id) ?? [{ x: feet.x, y: feet.y + 1, z: feet.z }];
   }
 
   private captureMiss(id: string, text: string): false {
@@ -151,7 +160,7 @@ export class HuntDepth {
       const position = { x: to.x, y: to.y, z: to.z };
       if (power === 'stun') {
         if (other.stunnedUntilTick > this.round.tick || this.concealed(id) || this.concealed(target) ||
-            !this.canReach(id, { ...position, y: position.y + 1 }, 3)) return;
+            !this.body(target, to).some(point => this.canReach(id, point, 3))) return;
         other.stunnedUntilTick = this.round.tick + 2 * SIM_HZ;
         this.cancelPuzzle(target);
         this.notice(target, 'You were stunned for two seconds.', 'alert');
@@ -222,7 +231,7 @@ export class HuntDepth {
         ? Array.from(this.codes).filter(([otherId]) => {
           const other = this.round.participants.get(otherId);
           const to = this.state.players.get(otherId);
-          return other?.status === 'active' && to && this.canReach(id, { x: to.x, y: to.y + 1, z: to.z }, CAPTURE_RANGE['name-tag']);
+          return other?.status === 'active' && to && this.body(otherId, to).some(point => this.canReach(id, point, CAPTURE_RANGE['name-tag']));
         }).map(([otherId, code]) => ({ id: otherId, code })) : [],
     };
     const serialized = JSON.stringify(snapshot);

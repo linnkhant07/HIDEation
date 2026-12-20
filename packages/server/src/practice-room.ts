@@ -231,7 +231,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected canReach(id: string, target: Vec3, range: number, ignoreDoor?: string) {
     const feet = this.sessions.get(id)?.character.pose.position;
     if (!feet) return false;
-    const origin = { x: feet.x, y: feet.y + 1, z: feet.z };
+    // From the chest, which is low down for someone lying under a desk.
+    const origin = this.desks.body(id)?.[0] ?? { x: feet.x, y: feet.y + 1, z: feet.z };
     return distance(origin, target) <= range && this.physics.hasLineOfSight(origin, target, ignoreDoor);
   }
 

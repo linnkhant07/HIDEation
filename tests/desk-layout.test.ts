@@ -1,6 +1,6 @@
 import { beforeAll, expect, it } from 'vitest';
 import {
-  CHAIR_REACH, INTERACT_DISTANCE, OFFICE_MAP, deskCavity, deskExitSpots, deskHidingSpot, deskReach, facesTarget,
+  CAPTURE_RANGE, CHAIR_REACH, INTERACT_DISTANCE, OFFICE_MAP, deskBody, deskCavity, distance, deskExitSpots, deskHidingSpot, deskReach, facesTarget,
 } from '@hop/shared';
 import type { Box, DeskSpec, Vec3 } from '@hop/shared';
 import { LobbyPhysics, initializePhysics } from '@hop/shared/physics';
@@ -109,6 +109,28 @@ it('lays every hider fully under the desktop, between the panels, clear of the c
     // Low: the body lies down, it does not sit or stand.
     expect(Math.max(...body.map(point => point.y)) - desk.center.y).toBeLessThan(0.75);
     expect(Math.max(...body.map(point => point.x)) - Math.min(...body.map(point => point.x))).toBeGreaterThan(1.3);
+  }
+});
+
+it('lets a seeker tag a hider from beside the chair but not through the back or side panels', () => {
+  for (const desk of DESKS) {
+    const points = deskBody(desk);
+    // The points tags aim at are inside the body that is drawn.
+    const mesh = posedBody(desk);
+    for (const point of points) {
+      for (const axis of ['x', 'y', 'z'] as const) {
+        const near = mesh.filter(vertex => distance(vertex, point) < 0.4).map(vertex => vertex[axis]);
+        expect(Math.min(...near), `${desk.id} ${axis}`).toBeLessThan(point[axis]);
+        expect(Math.max(...near), `${desk.id} ${axis}`).toBeGreaterThan(point[axis]);
+      }
+    }
+    const tags = (dx: number, dz: number) => {
+      const chest = { x: desk.center.x + dx, y: desk.center.y + 1, z: desk.center.z + desk.facing * dz };
+      return points.some(point => distance(chest, point) <= CAPTURE_RANGE.tag && physics.hasLineOfSight(chest, point));
+    };
+    expect(tags(-0.6, 1) && tags(0.6, 1), `${desk.id} beside the chair`).toBe(true);
+    for (const dx of [-0.6, 0, 0.6]) expect(tags(dx, -0.9), `${desk.id} from behind`).toBe(false);
+    for (const side of [-1, 1]) expect(tags(side * (desk.width / 2 + 0.4), 0), `${desk.id} from its end`).toBe(false);
   }
 });
 

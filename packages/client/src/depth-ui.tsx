@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {
   CAPTURE_MODES, CAPTURE_RANGE, HUNT_SPEED_MAX, HUNT_SPEED_MIN, INTERACT_DISTANCE, MAX_HUNT_SEEKERS,
-  MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, distance, huntTeamSplit, validHuntSeekerCount, waterAim,
+  MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, deskBody, distance, huntTeamSplit, validHuntSeekerCount, waterAim,
 } from '@hop/shared';
 import type {
   CaptureEvent, DepthNotice, DepthProfile, DepthRequest, HuntAction, HuntMap, MapDefinition,
@@ -134,11 +134,17 @@ export function DepthUi({ room, map, readout, overlay }: {
   const chosen = opponents.find(entry => entry.id === target) ?? opponents[0];
   // Nobody shut in a closed locker can be caught, and nobody inside one can catch: the door must be opened first.
   const shut = (id: string) => Array.from(room.state.lockers?.values() ?? []).some(slot => slot.occupant === id && !slot.open);
+  // Where a player can be hit, as the server judges it: lower down for someone under a desk.
+  const body = (id: string, spot: Vec3) => {
+    const desk = map.desks?.find(spec => room.state.desks?.get(spec.id)?.occupant === id);
+    return desk ? deskBody(desk) : [{ ...spot, y: spot.y + 1 }];
+  };
   const armed = sight && !stunned && !puzzle && !shut(room.sessionId);
   const captureCandidates = armed ? opponents.filter(entry => !shut(entry.id) &&
-    nearby({ ...entry.position, y: entry.position.y + 1 }, CAPTURE_RANGE[roundMode]) &&
+    body(entry.id, entry.position).some(point => nearby(point, CAPTURE_RANGE[roundMode])) &&
     (roundMode !== 'name-tag' || profile.codes.some(record => record.id === entry.id))) : [];
-  const aimed = captureCandidates.find(entry => feet && waterAim(readout?.self?.yaw ?? 0, feet, entry.position));
+  const aimed = captureCandidates.find(entry => feet &&
+    body(entry.id, entry.position).some(point => waterAim(readout?.self?.yaw ?? 0, feet, point)));
   const captureTarget = roundMode === 'water' ? aimed : captureCandidates.find(entry => entry.id === target) ?? captureCandidates[0];
   const openExits = hunt?.exits.filter(exit => round?.openExits.includes(exit.id)) ?? [];
   const passes = hunt?.itemSpawns.filter(item => round?.items.get(item.id)?.status === 'available') ?? [];

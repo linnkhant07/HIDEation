@@ -76,6 +76,13 @@ export function deskHidingSpot(desk: DeskSpec): { feet: Vec3; bodyYaw: number; l
   };
 }
 
+// Points inside the body of a hider lying under a desk: middle of the torso (first), head and knees. Captures and stuns
+// aim at these instead of a standing player's chest, so the desk and chair block them as they block the view.
+export function deskBody(desk: DeskSpec): Vec3[] {
+  const { x, y, z } = desk.center;
+  return [[-0.1, 0.35], [0.53, 0.41], [-0.55, 0.45]].map(([dx, dy]) => ({ x: x + dx, y: y + dy, z }));
+}
+
 // Places to come out to, best first: beside the chair on the open side, further out past it, then behind the desk and
 // past its ends. The server takes the first one with room for the player.
 export function deskExitSpots(desk: DeskSpec): Vec3[] {

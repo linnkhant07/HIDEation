@@ -1,4 +1,4 @@
-import { INTERACT_DISTANCE, deskExitSpots, deskHidingSpot, deskReach, readDeskRequest } from '@hop/shared';
+import { INTERACT_DISTANCE, deskBody, deskExitSpots, deskHidingSpot, deskReach, readDeskRequest } from '@hop/shared';
 import type { DeskSpec, Vec3 } from '@hop/shared';
 import { DeskSlot } from '@hop/shared/state';
 import type { PracticeState } from '@hop/shared/state';
@@ -29,6 +29,12 @@ export class DeskSystem {
 
   // The desk a player is hiding under, if any.
   hidingUnder(playerId: string): string | undefined { return this.hiding.get(playerId); }
+
+  // Where the body of a player under a desk is, or undefined for anyone else.
+  body(playerId: string): Vec3[] | undefined {
+    const spec = this.specs.get(this.hiding.get(playerId) ?? '');
+    return spec && deskBody(spec);
+  }
 
   // Frees whatever desk a player is under, without moving them. Used when they leave, are captured, moved by the game
   // or a new round starts.

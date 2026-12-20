@@ -36,7 +36,7 @@ const PRACTICE_MAP: MapDefinition = {
 const HUNT_DESK = workstation({ id: 'hunt-desk', label: 'Hunt desk', x: -3, floor: 0, z: -1.6, width: 2, depth: 1, facing: 1 });
 const HUNT_MAP = { ...HUNT_FIXTURE, solids: [...HUNT_FIXTURE.solids, ...HUNT_DESK.solids], desks: [HUNT_DESK.desk] };
 
-type Seat = Pick<Room<unknown, PracticeState>, 'sessionId' | 'send' | 'connection' | 'leave' | 'roomId'> & { state: PracticeState };
+type Seat = Pick<Room<unknown, PracticeState>, 'sessionId' | 'send' | 'onMessage' | 'connection' | 'leave' | 'roomId'> & { state: PracticeState };
 const running: Awaited<ReturnType<typeof createServer>>[] = [];
 const rooms: Seat[] = [];
 afterEach(async () => {
@@ -206,9 +206,22 @@ it('lets a seeker tag a hider under a desk, jailing them and freeing the desk, a
   await hide(hider, HUNT_DESK.desk);
   await poll(() => occupant(seeker, HUNT_DESK.desk)).toBe(hiderId);
 
-  // Once the hunt is on, the seeker walks up beside the chair and tags them: jailed, and the desk is free again.
+  // Once the hunt is on, the seeker stands at the end of the desk, close enough to tag but with its side panel in the
+  // way: refused.
+  const notices: string[] = [];
+  seeker.onMessage('notice', (notice: { text: string }) => { notices.push(notice.text); });
+  seeker.send('depth', { kind: 'sync' });
   await poll(() => seeker.state.round.phase, 6000).toBe('hunting');
-  await walk(seeker, { x: -4.2, y: 0, z: -0.4 }, 200);
+  await walk(seeker, { x: -4.6, y: 0, z: -0.4 }, 200);
+  await walk(seeker, { x: -4.6, y: 0, z: -1.7 }, 80);
+  seeker.send('hunt', { kind: 'tag', targetId: hiderId });
+  await poll(() => notices.at(-1)).toBe('Capture blocked. Clear the line of sight.');
+  expect(seeker.state.round.participants.get(hiderId)?.status).toBe('active');
+  expect(occupant(seeker, HUNT_DESK.desk)).toBe(hiderId);
+
+  // From beside the chair, the body is in the open: tagged, jailed, and the desk is free again.
+  await walk(seeker, { x: -4.6, y: 0, z: -0.4 }, 80);
+  await walk(seeker, { x: -3.6, y: 0, z: -0.5 }, 80);
   seeker.send('hunt', { kind: 'tag', targetId: hiderId });
   await poll(() => seeker.state.round.participants.get(hiderId)?.status).toBe('jailed');
   await poll(() => occupant(seeker, HUNT_DESK.desk)).toBe('');
