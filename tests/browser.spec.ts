@@ -107,10 +107,22 @@ test('plays a practice puzzle and can create an Office Tower match room', async 
   await expect(page.getByLabel('Capture mode')).toBeVisible();
 });
 
-test('shows host match settings and lets two players start a duel', async ({ browser, page }, info) => {
+test('shows host match settings and gives both players capture audio in a duel', async ({ browser, page }, info) => {
+  test.setTimeout(65_000);
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
   const guest = await context.newPage();
   try {
+    for (const client of [page, guest]) {
+      await client.addInitScript(() => {
+        const played: number[] = [];
+        Object.assign(window, { hopTones: played });
+        const start = OscillatorNode.prototype.start;
+        OscillatorNode.prototype.start = function (time?: number) {
+          played.push(this.frequency.value);
+          start.call(this, time);
+        };
+      });
+    }
     await page.goto('/');
     await page.getByLabel('Room mode').selectOption('hunt');
     await page.getByRole('button', { name: 'Create private room' }).click();
@@ -147,6 +159,25 @@ test('shows host match settings and lets two players start a duel', async ({ bro
     await late.getByLabel('Room code').fill(code);
     await late.getByRole('button', { name: 'Join', exact: true }).click();
     await expect(late.getByRole('alert')).toHaveText(/room is full or the match has already started/i);
+    await late.close();
+    await expect(page.getByText('Hunt', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await guest.getByRole('button', { name: 'Diagnostics' }).click();
+    const seeker = await page.getByText(/^seeker · active/).count() ? page : guest;
+    const hider = seeker === page ? guest : page;
+    const target = await controls(hider).read();
+    await seeker.bringToFront();
+    await seeker.keyboard.press('KeyF');
+    await expect(seeker.getByRole('status')).toContainText('No capture target in reach.');
+    const { walk } = controls(seeker);
+    await walk('x', target[0]);
+    await walk('z', target[2] + 0.85);
+    await seeker.keyboard.press('KeyF');
+    await expect(hider.getByText(/^hider · jailed/)).toBeVisible();
+    await expect(seeker.getByText('Seekers win')).toBeVisible();
+    for (const [client, notes] of [[seeker, [310, 465]], [hider, [200, 125]]] as const) {
+      await expect.poll(() => client.evaluate(() =>
+        (window as Window & { hopTones?: number[] }).hopTones ?? [])).toEqual(expect.arrayContaining([...notes]));
+    }
   } finally {
     await context.close();
   }

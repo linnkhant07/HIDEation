@@ -6,7 +6,7 @@ Run `./scripts/setup-dev.sh` on a fresh checkout, then `pnpm dev`. Open [localho
 - **Office Tower match** uses the tower layout and match anchors. **Fixture match** exercises the same systems in a small arena. Join with the room code before the host starts the round. The code selects the map and mode. A hunt supports two to six players.
 - Before starting or rematching, the host can set the hider and seeker speed from 75% to 150% of each team's base movement and choose a supported team split. Automatic splits for two through six players are 1v1, 2v1, 3v1, 3v2, and 4v2. The server fills both teams when the round starts.
 - The host selects Tag, Name-tag code, or Water blaster before starting a round. Seekers can press F to tag or fire when the target prompt appears. Name-tag mode reveals a four-digit code only to a seeker in reach and sight of that hider. Enter the visible code to attempt capture.
-- During the hunt, play a station to earn a team-appropriate power. Each player can earn one reward per station per round. Open Match tools for inventory, cooldowns, target selection, and radio peers. Nearby prompts cover pass pickup and recovery, jail rescue, and escape.
+- During the hunt, play a station to earn a team-appropriate power. Each player can earn one reward per station per round. Open Match tools for inventory, cooldowns, target selection, and radio peers. Nearby prompts cover pass pickup and recovery, jail rescue, and escape. Use the jail post and stay within reach for two seconds to release a prisoner. The latch is audible nearby, and the released hider has brief recapture protection.
 
 ## Server rules and client contract
 

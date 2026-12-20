@@ -3,7 +3,7 @@ import { ErrorCode, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
   CAPTURE_MODES, DEFAULT_HUNT_RULES, HUNT_FIXTURE, HUNT_PROTOCOL, INTERACT_DISTANCE, MIN_HUNT_PLAYERS,
-  SIM_HZ, huntMovementSpeeds, huntTeamSplit, validHuntSeekerCount, validHuntSpeed,
+  SIM_HZ, distance, huntMovementSpeeds, huntTeamSplit, validHuntSeekerCount, validHuntSpeed,
 } from '@hop/shared';
 import type { CaptureEvent, CaptureMode, HuntMap, HuntRules, ItemStatus, Power, Station, Team } from '@hop/shared';
 import { HuntItem, HuntParticipant, HuntState } from '@hop/shared/hunt-state';
@@ -12,6 +12,9 @@ import type { CctvAccess } from './cctv.js';
 import { HuntDepth } from './hunt-depth.js';
 import type { Puzzle } from './puzzles.js';
 
+const RESCUE_SECONDS = 2;
+const LATCH_RANGE = 8;
+
 export class HuntRoom extends PracticeRoom {
   protected override map: HuntMap = HUNT_FIXTURE;
   protected rules: HuntRules = DEFAULT_HUNT_RULES;
@@ -19,6 +22,7 @@ export class HuntRoom extends PracticeRoom {
   override state = new HuntState();
   private deadline = 0;
   private depth!: HuntDepth;
+  private rescueAttempt?: { rescuer: string; prisoner: string; completesAt: number };
 
   private get round() { return this.state.round; }
 
@@ -59,6 +63,7 @@ export class HuntRoom extends PracticeRoom {
     }
     super.onLeave(client);
     this.depth.leave(id);
+    this.updateRescue();
     if (this.round.hostId === id) this.round.hostId = this.state.players.keys().next().value ?? '';
     if (this.playing) this.checkWin();
   }
@@ -100,6 +105,7 @@ export class HuntRoom extends PracticeRoom {
       }
     }
     this.round.remainingMs = Math.ceil((this.deadline - this.round.tick) * 1000 / SIM_HZ);
+    this.updateRescue();
     if (this.round.tick % 5 === 0) this.depth.tick();
   }
 
@@ -264,12 +270,47 @@ export class HuntRoom extends PracticeRoom {
   }
 
   private rescue(id: string, targetId: string) {
-    const target = this.round.participants.get(targetId);
-    if (target?.status !== 'jailed' || !this.canUseAt(id, this.map.rescue, INTERACT_DISTANCE)) return;
+    if (this.rescueAttempt || !this.canRescue(id, targetId) || !this.faces(id, this.map.rescue)) return;
+    this.rescueAttempt = { rescuer: id, prisoner: targetId, completesAt: this.round.tick + RESCUE_SECONDS * SIM_HZ };
+    this.clients.getById(id)?.send('notice', { text: 'Opening jail. Stay close for 2 seconds.' });
+    this.clients.getById(targetId)?.send('notice', { text: 'A teammate is opening the jail.' });
+    for (const client of this.clients) {
+      const player = this.state.players.get(client.sessionId);
+      const status = this.round.participants.get(client.sessionId)?.status;
+      if (!player || (status !== 'active' && status !== 'jailed')) continue;
+      const listener = { x: player.x, y: player.y + 1, z: player.z };
+      const gap = distance(listener, this.map.rescue);
+      if (gap >= LATCH_RANGE || Math.abs(listener.y - this.map.rescue.y) > 1.75) continue;
+      const clear = this.canReach(client.sessionId, this.map.rescue, LATCH_RANGE);
+      client.send('rescue-latch', { volume: (1 - gap / LATCH_RANGE) * (clear ? 1 : 0.3) });
+    }
+  }
+
+  private canRescue(rescuer: string, prisoner: string) {
+    const player = this.round.participants.get(rescuer);
+    return this.round.phase === 'hunting' && player?.team === 'hider' && player.status === 'active' &&
+      player.stunnedUntilTick <= this.round.tick && !this.playingPuzzle(rescuer) && !this.cctv.watching(rescuer) &&
+      !this.lockers.hidingIn(rescuer) && this.round.participants.get(prisoner)?.status === 'jailed' &&
+      this.canReach(rescuer, this.map.rescue, INTERACT_DISTANCE);
+  }
+
+  private updateRescue() {
+    const attempt = this.rescueAttempt;
+    if (!attempt) return;
+    const { rescuer, prisoner, completesAt } = attempt;
+    if (!this.canRescue(rescuer, prisoner)) {
+      this.rescueAttempt = undefined;
+      for (const id of [rescuer, prisoner]) this.clients.getById(id)?.send('notice', { text: 'Rescue interrupted.' });
+      return;
+    }
+    if (this.round.tick < completesAt) return;
+    this.rescueAttempt = undefined;
+    const target = this.round.participants.get(prisoner)!;
     target.status = 'active';
     target.protectedUntilTick = this.round.tick + Math.ceil(this.rules.protectionSeconds * SIM_HZ);
-    this.place(targetId, this.map.release);
+    this.place(prisoner, this.map.release);
     this.round.rescues++;
+    for (const id of [rescuer, prisoner]) this.clients.getById(id)?.send('notice', { text: 'Jail opened.' });
     this.depth.publishAll();
   }
 
@@ -311,6 +352,7 @@ export class HuntRoom extends PracticeRoom {
   }
 
   private finish(winner: Team) {
+    this.rescueAttempt = undefined;
     this.round.phase = 'finished';
     this.round.winner = winner;
     this.round.remainingMs = 0;

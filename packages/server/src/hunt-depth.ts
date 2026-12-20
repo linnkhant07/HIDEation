@@ -15,6 +15,7 @@ const CAPTURE_COOLDOWNS: Readonly<Record<CaptureMode, number>> = {
 export class HuntDepth {
   private profiles = new Map<string, Profile>();
   private captureReady = new Map<string, number>();
+  private nextCaptureNotice = new Map<string, number>();
   private codes = new Map<string, string>();
   private nextTool = new Map<string, number>();
 
@@ -35,6 +36,7 @@ export class HuntDepth {
   leave(id: string) {
     this.profiles.delete(id);
     this.captureReady.delete(id);
+    this.nextCaptureNotice.delete(id);
     this.nextTool.delete(id);
     this.codes.delete(id);
     this.publishAll();
@@ -42,6 +44,7 @@ export class HuntDepth {
 
   reset() {
     this.captureReady.clear();
+    this.nextCaptureNotice.clear();
     this.nextTool.clear();
     this.codes.clear();
     let code = randomInt(1_000, 10_000);
@@ -95,14 +98,31 @@ export class HuntDepth {
     const seeker = this.round.participants.get(id);
     const hider = this.round.participants.get(target);
     if (!from || !to || this.round.phase !== 'hunting' || seeker?.team !== 'seeker' || seeker.status !== 'active' ||
-        seeker.stunnedUntilTick > this.round.tick || hider?.team !== 'hider' || hider.status !== 'active' ||
-        hider.protectedUntilTick > this.round.tick || (this.captureReady.get(id) ?? 0) > this.round.tick) return false;
-    // A closed locker door stands between them: the seeker must open it first.
-    if (this.concealed(id) || this.concealed(target)) return false;
-    if (!this.canReach(id, { x: to.x, y: to.y + 1, z: to.z }, CAPTURE_RANGE[mode])) return false;
+        seeker.stunnedUntilTick > this.round.tick || hider?.team !== 'hider' || hider.status !== 'active') return false;
+
+    const range = CAPTURE_RANGE[mode];
+    if ((this.captureReady.get(id) ?? 0) > this.round.tick) return this.captureMiss(id, 'Capture is cooling down.');
+    if (distance(from, to) > range) return this.captureMiss(id, 'Move closer to capture.');
+    if (this.concealed(id) || this.concealed(target) ||
+        !this.canReach(id, { x: to.x, y: to.y + 1, z: to.z }, range)) {
+      return this.captureMiss(id, 'Capture blocked. Clear the line of sight.');
+    }
+    if (hider.protectedUntilTick > this.round.tick) return this.captureMiss(id, 'That hider is briefly protected.');
+
     this.captureReady.set(id, this.round.tick + CAPTURE_COOLDOWNS[mode]);
-    if (mode === 'name-tag') return typeof code === 'string' && code === this.codes.get(target);
-    return mode !== 'water' || waterAim(from.yaw, from, to);
+    if (mode === 'name-tag' && (typeof code !== 'string' || code !== this.codes.get(target))) {
+      return this.captureMiss(id, 'The name-tag code did not match.');
+    }
+    if (mode === 'water' && !waterAim(from.yaw, from, to)) return this.captureMiss(id, 'Water shot missed.');
+    return true;
+  }
+
+  private captureMiss(id: string, text: string): false {
+    if ((this.nextCaptureNotice.get(id) ?? 0) <= this.round.tick) {
+      this.nextCaptureNotice.set(id, this.round.tick + Math.ceil(SIM_HZ / 2));
+      if (this.listening(id)) this.send(id, 'notice', { text, durationMs: 1800 });
+    }
+    return false;
   }
 
   secondLife(id: string): boolean {

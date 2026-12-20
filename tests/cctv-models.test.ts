@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { OFFICE_MAP, cameraDirection, turnLimits } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
-import { createCctvViews } from '../packages/client/src/cctv-models.js';
+import { createCameraModel, createCctvViews } from '../packages/client/src/cctv-models.js';
 
 type Part = { visible: boolean; children: Part[]; material: { emissive: { getHex: () => number }; emissiveIntensity: number };
   updateMatrixWorld: (force?: boolean) => void; matrixWorld: { elements: number[] } };
@@ -106,4 +106,15 @@ it('lights exactly the cameras with at least one watcher, and hides only the cam
   expect(roots.map(visible)).toEqual([true, false, true, true]);
   cctv.viewFrom(undefined);
   expect(roots.every(visible)).toBe(true);
+});
+
+it('places the active status light below the housing where players can see it from the floor', () => {
+  const model = createCameraModel();
+  const [housing, , indicator] = model.body;
+  expect(indicator.position.y).toBeLessThan(housing.position.y - 0.07);
+  expect(model.light.emissiveIntensity).toBe(0);
+  model.setLive(true);
+  expect(model.light.emissiveIntensity).toBeGreaterThan(2);
+  model.setLive(false);
+  expect(model.light.emissiveIntensity).toBe(0);
 });

@@ -4,7 +4,7 @@ import type { CameraAnchor, CameraTurn, CctvMonitor, TurnInput, Vec3 } from '@ho
 
 // Placeholder looks for CCTV hardware. Replace these two functions with final models; nothing else reads them.
 
-// A camera pointing along -z from the origin (the lens), with a small status light on top. The head (lens, body,
+// A camera pointing along -z from the origin (the lens), with a status light under the lens. The head (lens, body,
 // light) turns; the mount arm behind it stays fixed to the wall. The lens sits at the origin, so the feed is drawn
 // from exactly where the lens is.
 export function createCameraModel() {
@@ -20,10 +20,10 @@ export function createCameraModel() {
   lens.position.z = 0.03;
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.22), shell);
   arm.position.set(0, 0.07, 0.42);
-  // Off: a dull dark red. On: a small glowing red dot, like a real recording light.
-  const light = new THREE.MeshStandardMaterial({ color: '#3a0d0d', emissive: '#000000', roughness: 0.4 });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 8), light);
-  led.position.set(0.05, 0.075, 0.06);
+  // The housing would obscure a top light from a player's eye level.
+  const light = new THREE.MeshStandardMaterial({ color: '#3a0d0d', emissive: '#000000', emissiveIntensity: 0, roughness: 0.4 });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 8), light);
+  led.position.set(0, -0.085, 0.065);
   head.add(body, lens, led);
   mount.add(arm);
   root.add(mount, head);
@@ -35,9 +35,9 @@ export function createCameraModel() {
     // Meshes that would sit in front of the feed if drawn from the lens. Hidden while viewing this camera.
     body: [body, lens, led, arm],
     setLive(live: boolean) {
-      light.color.set(live ? '#ff2a1f' : '#3a0d0d');
+      light.color.set(live ? '#ff5741' : '#3a0d0d');
       light.emissive.set(live ? '#ff1a10' : '#000000');
-      light.emissiveIntensity = live ? 1.6 : 0;
+      light.emissiveIntensity = live ? 2.8 : 0;
     },
   };
 }

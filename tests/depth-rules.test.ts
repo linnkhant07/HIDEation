@@ -139,3 +139,23 @@ it('keeps scan coordinates and radio peers private and gates capture attempts', 
   wall();
   expect(depth.captureAllowed('seeker', 'hider', 'water', undefined)).toBe(false);
 });
+
+it('privately distinguishes range, a blocked capture, and a capture cooldown', () => {
+  const { state, depth, messages, wall } = rig();
+  const seeker = state.players.get('seeker')!;
+  const attempt = () => depth.captureAllowed('seeker', 'hider', 'water', undefined);
+  const feedback = () => messages.get('seeker')!.at(-1)?.text;
+  seeker.z = 9;
+  expect(attempt()).toBe(false);
+  expect(feedback()).toBe('Move closer to capture.');
+  seeker.z = 1;
+  state.round.tick += SIM_HZ;
+  expect(attempt()).toBe(true);
+  expect(attempt()).toBe(false);
+  expect(feedback()).toBe('Capture is cooling down.');
+  state.round.tick += SIM_HZ;
+  wall();
+  expect(attempt()).toBe(false);
+  expect(feedback()).toBe('Capture blocked. Clear the line of sight.');
+  expect(messages.get('hider')).toEqual([]);
+});

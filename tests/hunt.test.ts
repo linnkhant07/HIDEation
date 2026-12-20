@@ -4,10 +4,11 @@ import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { expect, it } from 'vitest';
 import {
-  HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAYERS, SEEKER_SPEEDS, distance,
+  HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAYERS, SEEKER_SPEEDS, SIM_HZ, distance,
 } from '@hop/shared';
-import type { HuntAction, Movement, Vec3 } from '@hop/shared';
+import type { DepthNotice, HuntAction, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
+import { yawToward } from './facing.js';
 import { createServer } from '../packages/server/src/server.js';
 
 type Connection = Room<unknown, HuntState>;
@@ -44,7 +45,7 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
   let randomDraws = 0;
   const { server, transport } = await createServer({
     handleSignals: false,
-    huntRules: { headStartSeconds: 1.25, huntSeconds: 19, protectionSeconds: 2 },
+    huntRules: { headStartSeconds: 1.25, huntSeconds: 23, protectionSeconds: 2 },
     huntRandomIndex: max => randomDraws++ < 8 ? max - 1 : 0,
   });
   const connections: Connection[] = [];
@@ -143,9 +144,45 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
     await poll(() => round().items.get(item.id)?.ownerId).toBe(rescuer.id);
     expect(Array.from(round().participants.get(rescuer.id)!.inventory)).toEqual([item.id]);
 
-    await Promise.all([walkTo(rescuer, HUNT_FIXTURE.rescue), walkTo(seeker, HUNT_FIXTURE.release)]);
+    const rescueNotices: string[] = [];
+    const nearbyLatches: number[] = [];
+    const distantLatches: number[] = [];
+    rescuer.room.onMessage<DepthNotice>('notice', notice => rescueNotices.push(notice.text));
+    seeker.room.onMessage<{ volume: number }>('rescue-latch', value => nearbyLatches.push(value.volume));
+    host.room.onMessage<{ volume: number }>('rescue-latch', value => distantLatches.push(value.volume));
+    rescuer.room.onMessage('rescue-latch', () => {});
+    captive.room.onMessage('rescue-latch', () => {});
+    captive.room.onMessage('notice', () => {});
+
+    const startRescue = async () => {
+      const yaw = yawToward(rescuer.position(), HUNT_FIXTURE.rescue);
+      const ack = rescuer.input({ yaw });
+      await poll(() => rescuer.position().ack).toBe(ack);
+      rescuer.action({ kind: 'rescue', targetId: captive.id });
+    };
+
+    await Promise.all([
+      walkTo(rescuer, HUNT_FIXTURE.rescue), walkTo(seeker, HUNT_FIXTURE.release),
+      walkTo(host, { x: -8, y: 0, z: 1 }),
+    ]);
+    await startRescue();
+    await poll(() => nearbyLatches.length).toBe(1);
+    expect(nearbyLatches[0]).toBeGreaterThan(0);
+    expect(distantLatches).toEqual([]);
+    await walkTo(rescuer, { x: 1.3, y: 0, z: HUNT_FIXTURE.rescue.z });
+    await poll(() => rescueNotices.at(-1)).toBe('Rescue interrupted.');
+    expect(round().participants.get(captive.id)?.status).toBe('jailed');
+    expect(round().rescues).toBe(0);
+
+    await walkTo(rescuer, HUNT_FIXTURE.rescue);
+    await startRescue();
+    await poll(() => nearbyLatches.length).toBe(2);
+    const startedAt = round().tick;
     rescuer.action({ kind: 'rescue', targetId: captive.id });
+    await poll(() => round().tick).toBeGreaterThanOrEqual(startedAt + SIM_HZ);
+    expect(round().participants.get(captive.id)?.status).toBe('jailed');
     await poll(() => round().participants.get(captive.id)?.status).toBe('active');
+    expect(nearbyLatches).toHaveLength(2);
     expect(round().rescues).toBe(1);
     expect(round().participants.get(captive.id)!.protectedUntilTick).toBeGreaterThan(round().tick);
     seeker.action({ kind: 'tag', targetId: captive.id });
