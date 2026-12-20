@@ -61,7 +61,7 @@ The aim boxes for objects without a mesh of their own (monitors, buttons, statio
 - If the player cannot move (for example pinned in a corner), the door stops where it is instead of forcing through. It continues once the way is clear, or it can be closed again.
 - Every door closes at the start of each round, after players are placed.
 
-Single doors are 1.0 m wide (desk-room side doors 1.1 m). Open either way, that leaves about 0.92 m to walk through, for a player 0.62 m wide. A wall strip (lintel) fills the doorway above the 2.1 m door. Double doors are supported (`style: 'double'` in `doorway`): both panels open and close together as one door, the same way. No room uses them yet.
+Single doors are 1.0 m wide (desk-room side doors 1.1 m). Open either way, that leaves about 0.92 m to walk through, for a player 0.62 m wide. A wall strip (lintel) fills the doorway from the top of the 2.1 m door to the ceiling. Double doors are supported (`style: 'double'` in `doorway`): both panels open and close together as one door, the same way. No room uses them yet.
 
 ### How a shut door seals its doorway
 

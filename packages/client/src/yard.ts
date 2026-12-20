@@ -119,6 +119,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     scene.add(mesh);
     return mesh;
   });
+  // Left out of the view from above, which would otherwise show nothing but the roof.
+  const roof = solids.filter((_, index) => map.solids[index].id.startsWith('roof'));
   for (const [color, parts] of merged) {
     scene.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ color, roughness: 0.9 })));
     for (const part of parts) part.dispose();
@@ -354,6 +356,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.position.set(24, 20, 25);
       camera.lookAt(0, 0, -1);
     }
+    for (const mesh of roof) mesh.visible = !!feed || !!own;
     aimReady = !fixed && !!own;
     self = localId;
     renderer.render(scene, camera);

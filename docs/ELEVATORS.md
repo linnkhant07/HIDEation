@@ -66,7 +66,7 @@ Every client receives each car's height, speed, door opening, phase and calls, a
 | Looks | [elevator-models.ts](../packages/client/src/elevator-models.ts) | Placeholder boxes |
 | Button layout inside the car | `carButtons` in elevators.ts | One column of up to 8 floors, then Open and Close below |
 
-To add an elevator, add an `ElevatorSpec` to the map's `elevators`, build its shaft with `elevatorShaft`, and cut a hole for it in every floor slab. `validateMap` checks unique IDs, sizes, a facing of ±1, and 2–30 floors at least 3 m apart. Models can be swapped in elevator-models.ts without touching the game rules.
+To add an elevator, add an `ElevatorSpec` to the map's `elevators`, build its shaft with `elevatorShaft`, and cut a hole for it in every floor slab and the roof. `validateMap` checks unique IDs, sizes, a facing of ±1, and 2–30 floors at least 3 m apart. Models can be swapped in elevator-models.ts without touching the game rules.
 
 ## Checks
 

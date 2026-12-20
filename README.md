@@ -32,6 +32,8 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 
 [Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, three capture modes, and blackout on the fixture and Office Tower.
 
+[Office Tower rooms and walls](docs/OFFICE_MAP.md): every room is enclosed from floor to ceiling. Read it before adding a room.
+
 [Lockers, items and inventory](docs/LOCKERS.md): every Office Tower locker can be opened and searched, and players can hide in the tall office lockers with H. Press Tab for the inventory.
 
 [Desks](docs/DESKS.md): every Office Tower desk has a chair, and players can hide under any desk with H. The hider lies under it for everyone to see, partly screened by the chair.
