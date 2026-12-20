@@ -15,7 +15,11 @@ export function validateMap(map: MapDefinition): string[] {
   const doors = map.doors ?? [];
   const elevators = map.elevators ?? [];
   const desks = map.desks ?? [];
-  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
+  const signs = map.signs ?? [];
+  const decor = map.decor ?? [];
+  const pictures = map.pictures ?? [];
+  const floors = map.floors ?? [];
+  const ids = [...map.solids, ...decor, ...signs, ...pictures, ...floors, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -32,6 +36,18 @@ export function validateMap(map: MapDefinition): string[] {
         break;
       }
     }
+  }
+  for (const { id, center, size, color } of decor) {
+    if (!finite(center) || !finite(size) || Math.min(size.x, size.y, size.z) <= 0 || !/^#[0-9a-f]{6}$/i.test(color)) errors.push(`Invalid decor: ${id}`);
+  }
+  if (signs.some(sign => !sign.text || !finite(sign.position) || !(sign.width > 0 && sign.height > 0))) {
+    errors.push('Signs need text, a finite position and a positive size.');
+  }
+  if (pictures.some(({ position, width, height, art }) => !art || !finite(position) || !(width > 0 && height > 0))) {
+    errors.push('Pictures need placeholder art, a finite position and a positive size.');
+  }
+  if (floors.some(({ material, center, width, depth }) => !material || !finite(center) || !(width > 0 && depth > 0))) {
+    errors.push('Floor coverings need a material, a finite position and a positive size.');
   }
   if (map.interactions.some(point => !finite(point.position) || !point.label)) {
     errors.push('Interaction points need a finite position and label.');

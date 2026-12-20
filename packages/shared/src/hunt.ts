@@ -3,7 +3,10 @@ import { MAX_PLAYERS } from './contracts.js';
 import type { MapDefinition, Vec3 } from './contracts.js';
 
 export const HUNT_ROOM = 'hunt';
+// Match and practice rooms: the Office Tower Test Map uses `office-hunt` and `practice`, the main Office Tower these two.
 export const OFFICE_HUNT_ROOM = 'office-hunt';
+export const TOWER_HUNT_ROOM = 'tower-hunt';
+export const TOWER_ROOM = 'tower-practice';
 export const HUNT_PROTOCOL = 2;
 export const MIN_HUNT_PLAYERS = 2;
 export const MAX_HUNT_HIDERS = 4;

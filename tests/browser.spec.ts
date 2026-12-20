@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { DESK_LOOK, FREE_LOOK_YAW, LOOK_PITCH, OFFICE_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
+import { DESK_LOOK, FREE_LOOK_YAW, LOOK_PITCH, OFFICE_MAP, TOWER_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
 import { firstPersonPose } from '../packages/client/src/camera.js';
@@ -650,6 +650,60 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   expect(errors).toEqual([]);
 });
 
+test('opens the main Office Tower separately from the test map, and walks out of the jail to reception', async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  // A new room opens on the test map unless another is chosen.
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await expect(page.getByRole('heading', { name: 'Office Tower Test Map' })).toBeVisible();
+  await page.getByRole('button', { name: 'Leave room' }).click();
+
+  await page.getByLabel('Room mode').selectOption('tower-practice');
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Diagnostics' }).click();
+  const { read, walk, aimAt, title } = controls(page);
+  const gate = TOWER_MAP.doors!.find(door => door.id.startsWith('f1-jail-s'))!;
+  // Every camera on the map can be reached from the jail's monitor, one after another.
+  const { cameras, monitors } = TOWER_MAP.depth!;
+  await walk('z', monitors![0].position.z);
+  await walk('x', monitors![0].position.x + 1.1);
+  await aimAt(monitors![0].position);
+  await expect(title).toHaveText('Access CCTV');
+  await page.keyboard.press('KeyE');
+  for (const [index, camera] of cameras.entries()) {
+    await expect(page.getByTestId('cctv-count')).toHaveText(`${index + 1} / ${cameras.length}`);
+    await expect(page.getByText(camera.label)).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+  }
+  await expect(page.getByTestId('cctv-count')).toHaveText(`1 / ${cameras.length}`);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('cctv-count')).toHaveCount(0);
+  // From a place in the jail to its south door, which opens away from the player.
+  await walk('x', 0);
+  await walk('z', gate.center.z - 1.5);
+  await aimAt({ ...gate.center, x: gate.center.x + 0.4 });
+  await page.screenshot({ path: info.outputPath('tower-jail-door.png') });
+  await expect(title).toHaveText('Open Door');
+  await page.keyboard.press('KeyE');
+  await expect(title).not.toHaveText('Open Door');
+  await walk('z', gate.center.z + 2.4);
+  await page.screenshot({ path: info.outputPath('tower-hall.png') });
+  expect((await read())[2]).toBeGreaterThan(gate.center.z + 2);
+  // Looking around has the mouse. Release it for the buttons, like Escape does.
+  await page.evaluate(() => document.exitPointerLock());
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement === null)).toBe(true);
+  await page.getByRole('button', { name: 'Leave room' }).click();
+
+  await page.getByLabel('Room mode').selectOption('tower-hunt');
+  await page.getByRole('button', { name: 'Create private room' }).click();
+  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 test('calls an elevator by looking at its button, rides it with the buttons inside, and steps out on floor 2', async ({ page }, info) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
@@ -743,12 +797,12 @@ function controls(page: Page) {
       const turn = Math.atan2(Math.sin(yaw - yawGoal), Math.cos(yaw - yawGoal));
       if (Math.abs(turn) < 0.003 && Math.abs(pitchGoal - pitch) < 0.003) return;
       await look(page, turn / 0.0032, (pitchGoal - pitch) / 0.0025);
-      // Wait for the readout to catch up before correcting again: turning on a stale reading overshoots.
-      for (let wait = 0; wait < 20; wait++) {
-        await page.waitForTimeout(100);
+      // Wait for the readout to show the turn before correcting again: turning on a stale reading overshoots. Stay
+      // quick, because an elevator's doors close after 3 seconds.
+      for (let wait = 0; wait < 10; wait++) {
+        await page.waitForTimeout(60);
         const [nowYaw, nowPitch] = await view();
-        if (Math.abs(Math.atan2(Math.sin(nowYaw - yawGoal), Math.cos(nowYaw - yawGoal))) < 0.003 &&
-            Math.abs(pitchGoal - nowPitch) < 0.003) return;
+        if (nowYaw !== yaw || nowPitch !== pitch) break;
       }
     }
   }

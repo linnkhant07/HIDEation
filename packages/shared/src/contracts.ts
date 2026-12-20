@@ -12,12 +12,30 @@ export const ROOM_CODE_PATTERN = /^[A-F0-9]{10}$/;
 export const INTERACT_DISTANCE = 2.4;
 
 export type Vec3 = Readonly<{ x: number; y: number; z: number }>;
-export type Box = Readonly<{ id: string; center: Vec3; size: Vec3; color: string }>;
+// `look` changes only how a box is drawn: glass can be seen through (but still blocks walking, tagging and using things),
+// and glow is drawn at full brightness, for lamps and windows.
+export type Box = Readonly<{ id: string; center: Vec3; size: Vec3; color: string; look?: 'glass' | 'glow' }>;
+// A sign on a wall. `position` is its middle and `facing` the direction it is read from.
+export type MapSign = Readonly<{
+  id: string; text: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number; color: string;
+}>;
+// A poster or painting on a wall. `width` and `height` are the most space it may take: the frame takes the shape of its
+// image. `art` names the placeholder drawn when no image file has the picture's ID.
+export type MapPicture = Readonly<{
+  id: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number; art: string;
+}>;
+// A rectangle of floor covering, only drawn. `material` names its look.
+export type MapFloor = Readonly<{ id: string; material: string; center: Vec3; width: number; depth: number }>;
 export type InteractionPoint = Readonly<{ id: string; label: string; position: Vec3; kind: 'toggle' }>;
 export type MapDefinition = Readonly<{
   id: string;
   name: string;
   solids: readonly Box[];
+  // Boxes that are only drawn: nothing collides with them or is blocked by them.
+  decor?: readonly Box[];
+  signs?: readonly MapSign[];
+  pictures?: readonly MapPicture[];
+  floors?: readonly MapFloor[];
   spawns: readonly Vec3[];
   interactions: readonly InteractionPoint[];
   depth?: MapDepth;

@@ -4,7 +4,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import {
-  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, validateMap,
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM, validateMap,
 } from '@hop/shared';
 import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
@@ -38,7 +38,7 @@ export async function createServer({
 } = {}) {
   const rules: HuntRules = { ...DEFAULT_HUNT_RULES, ...huntRules };
   const errors = [
-    ...validateMap(map), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules),
+    ...validateMap(map), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules), ...validateHunt(TOWER_MAP, rules),
   ];
   if (lockerItemChance !== undefined && !(lockerItemChance >= 0 && lockerItemChance <= 1)) {
     errors.push('The locker item chance must be a number from 0 to 1.');
@@ -61,15 +61,17 @@ export async function createServer({
       if (serveClient) app.use(express.static(fileURLToPath(new URL('../../client/dist/', import.meta.url))));
     },
   });
-  server.define(ROOM_TYPE, class extends PracticeRoom {
-    protected override map = map;
-    protected override puzzleRandom = puzzleRandomIndex;
-    protected override lockerChance = chance;
-    protected override lockerRandom = random;
-    protected override reconnectSeconds = reconnectSeconds;
-    protected override playtestKey = playtestKey;
-  });
-  for (const [name, layout] of [[HUNT_ROOM, huntMap], [OFFICE_HUNT_ROOM, OFFICE_HUNT_MAP]] as const) {
+  for (const [name, layout] of [[ROOM_TYPE, map], [TOWER_ROOM, TOWER_MAP]] as const) {
+    server.define(name, class extends PracticeRoom {
+      protected override map = layout;
+      protected override puzzleRandom = puzzleRandomIndex;
+      protected override lockerChance = chance;
+      protected override lockerRandom = random;
+      protected override reconnectSeconds = reconnectSeconds;
+      protected override playtestKey = playtestKey;
+    });
+  }
+  for (const [name, layout] of [[HUNT_ROOM, huntMap], [OFFICE_HUNT_ROOM, OFFICE_HUNT_MAP], [TOWER_HUNT_ROOM, TOWER_MAP]] as const) {
     server.define(name, class extends HuntRoom {
       protected override map = layout;
       protected override rules = rules;

@@ -1,0 +1,80 @@
+import type { HuntMap } from '../hunt.js';
+import { FLOOR_COUNT, at, buildWalls, floorY, parts } from './build.js';
+import type { RoomPlan } from './build.js';
+import { CORE, TOWER_ELEVATORS, buildShell, dressFloor, floorSigns } from './core.js';
+import { FLOOR_1_CAMERAS, FLOOR_1_MONITORS, FLOOR_1_ROOMS, furnishFloor1 } from './floor-1.js';
+import { coverFloor } from './floors.js';
+import { FLOOR_NAMES } from './names.js';
+import { TOWER_PICTURES } from './pictures.js';
+
+// ---------- Office Tower: the main map ----------
+//
+// Five floors, built one at a time. Each floor has its own file with its plan and furniture. Floors that aren't built yet
+// are empty: just their slab, outer walls, stairs and elevators.
+
+type Floor = { rooms: readonly RoomPlan[]; furnish?: (out: ReturnType<typeof parts>) => void; wall: string; trim: string; door: string };
+const EMPTY: Floor = { rooms: [], wall: '#b9bcbc', trim: '#6d7378', door: '#7b5b3a' };
+const FLOORS: readonly Floor[] = [
+  { rooms: FLOOR_1_ROOMS, furnish: furnishFloor1, wall: '#c9bfa9', trim: '#6b4a32', door: '#7b5b3a' },
+  EMPTY, EMPTY, EMPTY, EMPTY,
+];
+
+// Each floor's rooms with its stairs and elevators: the whole plan.
+export const TOWER_PLANS: readonly (readonly RoomPlan[])[] = FLOORS.map(floor => [...floor.rooms, ...CORE]);
+
+const built = parts();
+buildShell(built);
+FLOORS.forEach((floor, index) => {
+  const number = index + 1;
+  buildWalls(number, TOWER_PLANS[index], floor, built);
+  dressFloor(number, TOWER_PLANS[index], built);
+  floorSigns(number, FLOOR_NAMES[index], built);
+  floor.furnish?.(built);
+});
+
+const ground = (x: number, z: number) => at(x, 0.06, z);
+const spot = (x: number, z: number, floor = 1) => at(x, floorY(floor) + 1, z);
+
+export const TOWER_MAP: HuntMap = {
+  id: 'office-tower',
+  name: 'Office Tower',
+  solids: built.solids,
+  decor: built.decor,
+  signs: built.signs,
+  pictures: TOWER_PICTURES,
+  floors: TOWER_PLANS.flatMap((rooms, index) => coverFloor(index + 1, rooms)),
+  doors: built.doors,
+  desks: built.desks,
+  lockers: built.lockers,
+  // Jailed hiders cannot pass the jail's doorways, open or shut.
+  barriers: built.barriers,
+  elevators: TOWER_ELEVATORS,
+  interactions: [],
+  // Both teams start in the jail, clear of each other and of its doors.
+  spawns: [ground(26.6, 19), ground(33.2, 19), ground(26.6, 23.4), ground(33.2, 23.4), ground(28.3, 24.4), ground(31.7, 24.4)],
+  seekerSpawns: [ground(29.2, 20.4), ground(30.8, 20.4)],
+  jailSpawn: ground(30, 22),
+  // Beside the jail's south door, clear of its swing.
+  rescue: spot(32.4, 26.9),
+  release: ground(27, 28.4),
+  locker: spot(11.2, 17.2),
+  itemSpawns: [
+    { id: 'tower-pass-1', position: spot(59.2, 39) }, { id: 'tower-pass-2', position: spot(14.4, 38.9) },
+    { id: 'tower-pass-3', position: spot(5.6, 13.4) }, { id: 'tower-pass-4', position: spot(52, 4) },
+    { id: 'tower-pass-5', position: spot(56.4, 13) }, { id: 'tower-pass-6', position: spot(12.6, 1) },
+  ],
+  exits: [
+    { id: 'east', position: spot(58.9, 8.5) }, { id: 'west', position: spot(1.1, 31.5) }, { id: 'south', position: spot(30, 38.9) },
+  ],
+  depth: {
+    stations: [
+      { id: 'tower-word', game: 'word', position: spot(23.4, 10.55) },
+      { id: 'tower-mines', game: 'mines', position: spot(42.5, 11) },
+    ],
+    cameras: FLOOR_1_CAMERAS,
+    monitors: FLOOR_1_MONITORS,
+  },
+};
+export { FLOOR_COUNT as TOWER_FLOORS, ROOM_H as TOWER_CEILING_H, PLAN_D, PLAN_W, floorY, planCells } from './build.js';
+export type { RoomPlan } from './build.js';
+export { ROOM_NAMES, FLOOR_NAMES } from './names.js';

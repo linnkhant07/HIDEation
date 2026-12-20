@@ -139,6 +139,7 @@ function createElevatorModel(scene: THREE.Scene, spec: ElevatorSpec) {
   plate.position.set((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2,
     layout[0].position.z - spec.z + spec.facing * 0.004);
   car.add(inside.mesh, plate);
+  car.position.set(spec.x, spec.floors[0].y, spec.z);
   scene.add(car);
 
   // Outside, on every floor: landing doors, a floor display above the doorway, and this elevator's call button.
