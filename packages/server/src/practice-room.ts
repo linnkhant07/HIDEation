@@ -10,6 +10,7 @@ import type { Character } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
 import { Puzzle } from './puzzles.js';
 import { LockerSystem } from './lockers.js';
+import { DeskSystem } from './desks.js';
 import { DoorSystem } from './doors.js';
 import { ElevatorSystem } from './elevators.js';
 import { CctvSystem } from './cctv.js';
@@ -33,6 +34,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected lockerChance = LOCKER_ITEM_CHANCE;
   protected lockerRandom: () => number = () => randomInt(0, 2 ** 32) / 2 ** 32;
   protected lockers!: LockerSystem;
+  protected desks!: DeskSystem;
   protected doors!: DoorSystem;
   protected cctv!: CctvSystem;
   protected elevators!: ElevatorSystem;
@@ -55,14 +57,17 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       canUse: id => this.canUseObjects(id),
       picked: (id, pickup) => this.clients.getById(id)?.send('pickup', pickup),
       move: (id, feet, yaw) => this.teleport(id, feet, yaw),
-      room: (id, feet) => {
-        const spot = this.physics.standAt(feet);
-        const crowded = spot && Array.from(this.state.players).some(([other, player]) => other !== id &&
-          Math.hypot(player.x - spot.x, player.z - spot.z) < 0.65 && Math.abs(player.y - spot.y) < 1.5);
-        return crowded ? undefined : spot;
-      },
+      room: (id, feet) => this.roomAt(id, feet),
     });
     this.lockers.fill();
+    this.desks = new DeskSystem(this.state, this.map.desks ?? [], {
+      canReach: (id, point, range) => this.canUseAt(id, point, range),
+      // In a locker, a hider uses only that locker.
+      canUse: id => this.state.players.has(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) &&
+        !this.lockers.hidingIn(id) && this.canUseWorld(id),
+      move: (id, feet, yaw) => this.teleport(id, feet, yaw),
+      room: (id, feet) => this.roomAt(id, feet),
+    });
     this.doors = new DoorSystem(this.state, this.map.doors ?? [], this.physics, {
       canUse: id => this.canUseObjects(id),
       canReach: (id, point, range, doorId) => this.canUseAt(id, point, range, doorId),
@@ -93,6 +98,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('depth', (client, payload) => this.depthRequest(client, payload));
     this.onMessage<unknown>('interact', (client, payload) => this.interact(client.sessionId, payload));
     this.onMessage<unknown>('locker', (client, payload) => this.lockers.request(client.sessionId, payload));
+    this.onMessage<unknown>('desk', (client, payload) => this.desks.request(client.sessionId, payload));
     this.onMessage<unknown>('door', (client, payload) => this.doors.request(client.sessionId, payload));
     this.onMessage<unknown>('cctv', (client, payload) => this.cctv.request(client.sessionId, payload));
     this.onMessage<unknown>('elevator', (client, payload) => this.elevators.request(client.sessionId, payload));
@@ -155,6 +161,14 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     return { position: { x: player.x, y: player.y, z: player.z }, state: 'free', radio: false };
   }
 
+  // Where a player could stand at `feet`: room for their body there, and nobody else standing in the way.
+  private roomAt(id: string, feet: Vec3) {
+    const spot = this.physics.standAt(feet);
+    const crowded = spot && Array.from(this.state.players).some(([other, player]) => other !== id &&
+      Math.hypot(player.x - spot.x, player.z - spot.z) < 0.65 && Math.abs(player.y - spot.y) < 1.5);
+    return crowded ? undefined : spot;
+  }
+
   onLeave(client: Client) {
     this.voice.leave(client.sessionId);
     const session = this.sessions.get(client.sessionId);
@@ -163,6 +177,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.puzzles.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.lockers.leave(client.sessionId);
+    this.desks.release(client.sessionId);
     this.cctv.leave(client.sessionId);
   }
 
@@ -172,9 +187,11 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
 
   protected canMove(_id: string): boolean { return true; }
 
-  // Whether a player may use lockers, doors and elevator buttons right now. Matches add their own conditions.
+  // Whether a player may use lockers, doors and elevator buttons right now. Matches add their own conditions. Nobody
+  // under a desk can reach them.
   private canUseObjects(id: string) {
-    return this.state.players.has(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) && this.canUseWorld(id);
+    return this.state.players.has(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) &&
+      !this.desks.hidingUnder(id) && this.canUseWorld(id);
   }
 
   // Whether a player may watch CCTV (at a monitor). Matches add their own conditions.
@@ -191,9 +208,10 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected speeds(_id: string): MovementSpeeds | undefined { return undefined; }
 
   protected place(id: string, position: Vec3) {
-    // Being moved by the game (a new round, jail, release, a fall) ends a CCTV session and frees any locker.
+    // Being moved by the game (a new round, jail, release, a fall) ends a CCTV session and frees any locker or desk.
     this.cctv.moved(id);
     this.lockers.release(id);
+    this.desks.release(id);
     this.teleport(id, position);
   }
 
@@ -289,6 +307,13 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     for (const [id, player] of this.state.players) {
       const session = this.sessions.get(id)!;
       const input = session.queue.shift();
+      // A hider under a desk lies still where the server put them, out of the physics: their standing body would
+      // overlap the desktop. They may still look round.
+      if (this.desks.hidingUnder(id)) {
+        Object.assign(player, { speed: 0, movement: 'idle', sneak: false, verticalSpeed: 0, grounded: true });
+        if (input) Object.assign(player, { yaw: input.yaw, ack: input.seq });
+        continue;
+      }
       // Players watching CCTV stand still at the monitor, and hiders stand still in their locker. Both may look round.
       const move = input && this.canMove(id) && !this.playingPuzzle(id) && !this.cctv.watching(id) &&
         !this.lockers.hidingIn(id) ? input : IDLE;

@@ -2,9 +2,10 @@ import {
   CAR_BUTTON_SIZE, FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, callButtonAt, callButtonLabel, carButtonLabel,
   EXIT_PROMPT, HIDE_PROMPT, canHideIn, carButtons, distance, doorPrompt, facesTarget, hidingSpot, huntMovementSpeeds,
   insideCar, itemType, lockerAction, lockerPrompt, lockerReach,
+  DESK_EXIT_PROMPT, DESK_HIDE_PROMPT, deskHidingSpot, deskReach,
 } from '@hop/shared';
 import type {
-  ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
+  DeskRequest, DeskSpec, ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
@@ -26,7 +27,8 @@ export type Readout = {
   locker?: LockerTarget;
   // What the center dot is on and what E and left click will do to it. `usable` is false for information only.
   prompt?: Pick<Interaction, 'title' | 'hint' | 'action'> & { usable: boolean };
-  // What the hide key (H) will do: hide in the aimed large locker, or leave the one the player is in.
+  // What the hide key (H) will do: hide in the aimed large locker or under the aimed desk, or leave the one the player
+  // is in.
   hide?: { title: string };
   // Collected items as [item type ID, quantity].
   bag: readonly (readonly [string, number])[];
@@ -104,6 +106,14 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   const hidingLocker = () => {
     for (const [id, locker] of lockerStates) if (locker.occupant === room.sessionId) return id;
   };
+  // Who lies under each occupied desk, and the desk this player is under, as last seen.
+  let deskOccupants = new Map<string, string>();
+  let underDesk: string | undefined;
+  const deskSpecs = new Map((map.desks ?? []).map(desk => [desk.id, desk]));
+  const deskSentAt = new Map<string, number>();
+  const hidingDesk = () => {
+    for (const [id, occupant] of deskOccupants) if (occupant === room.sessionId) return id;
+  };
   // Elevators: the server's last word on each car, the cars as predicted up to this client's newest input (what is
   // drawn and collided with), and whether each has power.
   let liftsServer = new Map<string, ElevatorState>();
@@ -160,8 +170,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   }
 
   function canMove() {
-    // Hiders stand still in their locker until they leave it; they may still look round.
-    if (overlay().paused || hidingLocker()) return false;
+    // Hiders stay still in their locker or under their desk until they leave it; they may still look round.
+    if (overlay().paused || hidingLocker() || hidingDesk()) return false;
     if (!round || round.phase === 'waiting') return true;
     const self = localHunt();
     if (self?.status === 'jailed') return round.phase === 'hunting';
@@ -189,13 +199,31 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     roster = Array.from(state.players, ([id, player]) => player.snapshot(id));
     trail.record(performance.now(), roster);
     active = new Set(Array.from(state.interactions).filter(([, value]) => value.active).map(([id]) => id));
+    if (state.desks) {
+      deskOccupants = new Map(Array.from(state.desks, ([id, slot]) => [id, slot.occupant] as const).filter(([, who]) => who));
+      const hiders = new Map<string, DeskSpec>();
+      for (const [id, occupant] of deskOccupants) {
+        const spec = deskSpecs.get(id);
+        if (spec) hiders.set(occupant, spec);
+      }
+      const mine = hidingDesk();
+      yard.setDeskHiders(hiders, mine ? deskSpecs.get(mine) : undefined);
+      // Just put under a desk by the server: look out through its open side.
+      if (mine !== underDesk) {
+        underDesk = mine;
+        const spec = mine ? deskSpecs.get(mine) : undefined;
+        if (spec) yaw = deskHidingSpot(spec).lookYaw;
+      }
+    }
     if (state.lockers) {
       lockerStates = new Map(Array.from(state.lockers,
         ([id, slot]) => [id, { open: slot.open, item: slot.item, occupant: slot.occupant }]));
       yard.syncLockers(lockerStates);
-      // Hiders shut in a closed locker show no name tag above it.
-      yard.setConcealed(new Set(Array.from(lockerStates.values())
-        .filter(locker => locker.occupant && !locker.open).map(locker => locker.occupant!)));
+      // Hiders shut in a closed locker, and everyone under a desk, show no name tag above them.
+      yard.setConcealed(new Set([
+        ...Array.from(lockerStates.values()).filter(locker => locker.occupant && !locker.open).map(locker => locker.occupant!),
+        ...deskOccupants.values(),
+      ]));
       // Just put in a locker by the server: face out through its door.
       const inside = hidingLocker();
       if (inside !== hidIn) {
@@ -283,6 +311,21 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const self = localHunt();
     return self?.status === 'active' && self.stunnedUntilTick <= round.tick &&
       (round.phase === 'hunting' || (round.phase === 'head-start' && self.team === 'hider'));
+  }
+  // One desk request at a time.
+  function sendDesk(kind: DeskRequest['kind'], deskId: string) {
+    const now = performance.now();
+    if (now - (deskSentAt.get(deskId) ?? -Infinity) < 250) return;
+    deskSentAt.set(deskId, now);
+    const request: DeskRequest = { kind, deskId };
+    room.send('desk', request);
+  }
+  // A free desk under the center dot, within reach, in front of the player and in sight.
+  function aimDesk(chest: Vec3, yaw: number, hit: ReturnType<typeof yard.aim>): DeskSpec | undefined {
+    if (hit?.kind !== 'desk' || deskOccupants.has(hit.deskId)) return;
+    const spec = deskSpecs.get(hit.deskId);
+    if (!spec || !withinUse(chest, yaw, deskReach(spec), point => !!physics?.hasLineOfSight(chest, point))) return;
+    return spec;
   }
   // One hide or exit request at a time, with the same pause as locker doors.
   function sendHide(kind: 'hide' | 'exit', lockerId: string) {
@@ -435,7 +478,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       pending.push(input);
       if (pending.length > SIM_HZ) pending.shift();
       stepLifts();
-      physics.move(local, input, speeds());
+      // Under a desk the body stays exactly where the server laid it (see the server's tick).
+      if (!hidingDesk()) physics.move(local, input, speeds());
     }
     let players = riding(trail.sample(time, roster, room.sessionId));
     if (previous && local) {
@@ -474,9 +518,13 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     interaction = undefined;
     hideAction = undefined;
     const hiddenIn = hidingLocker();
+    const deskIn = hidingDesk();
     yard.setHiding(hiddenIn ? lockerSpecs.get(hiddenIn) : undefined,
       !!hiddenIn && !lockerStates.get(hiddenIn)?.open && !yard.lockerMoving(hiddenIn));
-    if (local && !fixed && !overlayState.paused && hiddenIn) {
+    if (local && !fixed && !overlayState.paused && deskIn) {
+      // Under a desk: the only thing to do is come out (H), whichever way the player looks.
+      hideAction = { title: DESK_EXIT_PROMPT, run: () => sendDesk('exit', deskIn) };
+    } else if (local && !fixed && !overlayState.paused && hiddenIn) {
       // Inside a locker: the only things to use are its own door (E or left click, while looking out through it) and
       // the way out (H, whichever way the player looks).
       const spec = lockerSpecs.get(hiddenIn)!;
@@ -505,6 +553,11 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
           hideAction = { title: HIDE_PROMPT, run: () => sendHide('hide', target) };
         }
       } else if (doorTarget) interaction = doorInteraction(doorTarget);
+      else if (hit?.kind === 'desk') {
+        // A free desk can be hidden under with H. An occupied one offers nothing, so it gives nobody away.
+        const desk = !jailed() && canAct() ? aimDesk(chest, yaw, hit) : undefined;
+        if (desk) hideAction = { title: DESK_HIDE_PROMPT, run: () => sendDesk('hide', desk.id) };
+      }
       else if (hit?.kind === 'use') {
         const action = actions.find(entry => entry.key === hit.key);
         if (action && withinUse(chest, yaw, action.position, point => !!physics?.hasLineOfSight(chest, point))) interaction = action;

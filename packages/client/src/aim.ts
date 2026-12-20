@@ -9,8 +9,9 @@ import type { UseAction } from './interaction';
 
 type Views = ReturnType<typeof createLockerViews>;
 type Doors = ReturnType<typeof createDoorViews>;
-// What the center dot is on: a locker part, a door, or another object's aim box (by its action key).
-export type AimHit = (LockerHit & { kind: 'locker' }) | (DoorHit & { kind: 'door' }) | { kind: 'use'; key: string };
+// What the center dot is on: a locker part, a door, a desk, or another object's aim box (by its action key).
+export type AimHit = (LockerHit & { kind: 'locker' }) | (DoorHit & { kind: 'door' }) | { kind: 'desk'; deskId: string } |
+  { kind: 'use'; key: string };
 const AIM_RANGE = 12;
 
 // Invisible boxes for everything used by looking at it that has no mesh of its own to aim at: monitors, buttons,
@@ -70,6 +71,8 @@ export function createAim(views: Views, blockers: readonly THREE.Object3D[], doo
     if (!first) return;
     const doorId = doors?.doorOf(first.object);
     if (doorId) return { kind: 'door', doorId };
+    const deskId = first.object.userData.desk as string | undefined;
+    if (deskId) return { kind: 'desk', deskId };
     const key = spots?.keyOf(first.object);
     return key ? { kind: 'use', key } : undefined;
   };
@@ -87,12 +90,21 @@ export function createAim(views: Views, blockers: readonly THREE.Object3D[], doo
   };
 }
 
+// Solid ID to the desk it belongs to, for every desk part (not chairs). The game tags those meshes so the aim can
+// tell which desk the center dot is on.
+export function deskPartIds(map: MapDefinition) {
+  return new Map((map.desks ?? []).flatMap(desk => desk.parts.map(part => [part, desk.id] as const)));
+}
+
 // A renderer-free copy of a map's aim targets, for automated tests of targeting.
 export function createAimWorld(map: MapDefinition) {
   const scene = new THREE.Scene();
-  const blockers = map.solids.map(({ center, size }) => {
+  const deskParts = deskPartIds(map);
+  const blockers = map.solids.map(({ id, center, size }) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z));
     mesh.position.set(center.x, center.y, center.z);
+    const desk = deskParts.get(id);
+    if (desk) mesh.userData.desk = desk;
     scene.add(mesh);
     return mesh;
   });

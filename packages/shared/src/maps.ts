@@ -14,7 +14,8 @@ export function validateMap(map: MapDefinition): string[] {
   const lockers = map.lockers ?? [];
   const doors = map.doors ?? [];
   const elevators = map.elevators ?? [];
-  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators].map(({ id }) => id);
+  const desks = map.desks ?? [];
+  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);

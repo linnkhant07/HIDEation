@@ -34,6 +34,8 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 
 [Lockers, items and inventory](docs/LOCKERS.md): every Office Tower locker can be opened and searched, and players can hide in the tall office lockers with H. Press Tab for the inventory.
 
+[Desks](docs/DESKS.md): every Office Tower desk has a chair, and players can hide under any desk with H. The hider lies under it for everyone to see, partly screened by the chair.
+
 [Doors and interaction](docs/DOORS.md): Office Tower rooms have solid doors that anyone can open and close. E and left click share one interaction system.
 
 [CCTV](docs/CCTV.md): walk up to the monitor in the first-floor jail and press E or left click to watch four live security cameras and turn them with W A S D. Jailed hiders can walk inside the jail but cannot leave it.

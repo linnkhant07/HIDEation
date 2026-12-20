@@ -2,6 +2,7 @@ import type { ElevatorSpec } from './elevators.js';
 import type { MapDepth } from './depth.js';
 import type { LockerSpec } from './lockers.js';
 import type { DoorSpec } from './doors.js';
+import type { DeskSpec } from './desks.js';
 
 export const ROOM_TYPE = 'practice';
 export const MAX_PLAYERS = 6;
@@ -26,6 +27,8 @@ export type MapDefinition = Readonly<{
   barriers?: readonly Box[];
   // Working elevators. Their shafts are ordinary solids; the cars and sliding doors move. See elevators.ts.
   elevators?: readonly ElevatorSpec[];
+  // Desks a player can hide under, each with its chair. Their parts are ordinary solids. See desks.ts.
+  desks?: readonly DeskSpec[];
 }>;
 
 export type MovementMode = 'idle' | 'walk' | 'run' | 'sneak';

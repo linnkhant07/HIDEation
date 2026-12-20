@@ -1,17 +1,21 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
-import type { CameraAnchor, ElevatorState, HuntMap, LockerSpec, MapDefinition, PlayerState, TurnInput, Vec3 } from '@hop/shared';
+import { deskHidingSpot } from '@hop/shared';
+import type { CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
 import { createLockerViews } from './locker-view';
-import { createAim, createUseSpots } from './aim';
+import { createAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
 import type { UseAction } from './interaction';
 import { createDoorViews } from './door-view';
 import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
-import { blendPose, firstPersonPose, lockerPose, thirdPersonPose } from './camera';
+import { blendPose, deskPose, firstPersonPose, lockerPose, thirdPersonPose } from './camera';
+import { createAvatar, poseUnderDesk } from './avatar';
+import type { Avatar } from './avatar';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
 const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
@@ -51,35 +55,17 @@ function release(object: THREE.Object3D) {
   });
 }
 
-function avatar(player: PlayerState, local: boolean) {
-  const actor = new THREE.Group();
-  const suit = new THREE.MeshStandardMaterial({ color: COLORS[player.slot] });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x212b22 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.31, 0.54, 4, 8), suit);
-  body.position.y = 0.84;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), suit);
-  head.position.y = 1.46;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.13, 0.14), dark);
-  visor.position.set(0, 1.46, -0.21);
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.36, 0.19), dark);
-  pack.position.set(0, 0.95, 0.28);
-  const upper = new THREE.Group();
-  const legs = [-1, 1].map(side => {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.15, 0.49, 0);
-    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.32, 0.19), suit);
-    shin.position.y = -0.15;
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.29, 0.31), dark);
-    boot.position.set(0, -0.36, -0.05);
-    pivot.add(shin, boot);
-    actor.add(pivot);
-    return pivot;
-  });
-  upper.add(body, head, visor, pack);
-  actor.add(upper);
-  if (!local) actor.add(nameplate(player.name));
-  actor.position.set(player.position.x, player.position.y, player.position.z);
-  return { root: actor, upper, legs, phase: 0, stride: 0 };
+function avatar(player: PlayerState, local: boolean): Avatar {
+  const actor = createAvatar(COLORS[player.slot]);
+  if (!local) actor.root.add(nameplate(player.name));
+  actor.root.position.set(player.position.x, player.position.y, player.position.z);
+  return actor;
+}
+
+// Every solid that belongs to a desk or its chair.
+function furnitureIds(map: MapDefinition) {
+  const prefixes = (map.desks ?? []).map(desk => `${desk.id}-`);
+  return new Set(map.solids.filter(solid => prefixes.some(prefix => solid.id.startsWith(prefix))).map(solid => solid.id));
 }
 
 const PLAYER_FOV = 58;
@@ -104,16 +90,43 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   sun.position.set(-7, 14, 10);
   scene.add(sun);
 
-  const solids = map.solids.map(({ center, size, color }) => {
+  // Desk parts are aimed at to hide under the desk.
+  const deskParts = deskPartIds(map);
+  // Desks and chairs (hundreds of small boxes) are drawn as one mesh per color plus one set of edges, so they cost a
+  // few draw calls. Each part keeps an invisible box of its own for aiming and the camera's wall check.
+  const furniture = furnitureIds(map);
+  const hidden = new THREE.MeshBasicMaterial();
+  const merged = new Map<string, THREE.BufferGeometry[]>();
+  const mergedEdges: THREE.BufferGeometry[] = [];
+  const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x172b22, transparent: true, opacity: 0.32 });
+  const solids = map.solids.map(({ id, center, size, color }) => {
     const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
+    if (furniture.has(id)) {
+      const mesh = new THREE.Mesh(geometry, hidden);
+      mesh.position.set(center.x, center.y, center.z);
+      mesh.visible = false;
+      const desk = deskParts.get(id);
+      if (desk) mesh.userData.desk = desk;
+      scene.add(mesh);
+      const placed = geometry.clone().translate(center.x, center.y, center.z);
+      merged.set(color, [...(merged.get(color) ?? []), placed]);
+      mergedEdges.push(new THREE.EdgesGeometry(placed));
+      return mesh;
+    }
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
     mesh.position.set(center.x, center.y, center.z);
-    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geometry),
-      new THREE.LineBasicMaterial({ color: 0x172b22, transparent: true, opacity: 0.32 }));
-    mesh.add(edge);
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edgeMaterial.clone()));
     scene.add(mesh);
     return mesh;
   });
+  for (const [color, parts] of merged) {
+    scene.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ color, roughness: 0.9 })));
+    for (const part of parts) part.dispose();
+  }
+  if (mergedEdges.length) {
+    scene.add(new THREE.LineSegments(mergeGeometries(mergedEdges), edgeMaterial));
+    for (const part of mergedEdges) part.dispose();
+  }
 
   const lockers = createLockerViews(scene, map.lockers ?? [], (text, width) => {
     const canvas = document.createElement('canvas');
@@ -233,6 +246,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   let concealed: ReadonlySet<string> = new Set();
   let hiding: LockerSpec | undefined;
   let enclosed = false;
+  // Everyone lying under a desk, and the desk this player lies under.
+  let underDesks: ReadonlyMap<string, DeskSpec> = new Map();
+  let underDesk: DeskSpec | undefined;
 
   function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
     active: ReadonlySet<string>, dt: number, fixed?: CameraAnchor,
@@ -282,9 +298,20 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const jumped = root.position.distanceToSquared(direction) > TELEPORT_DISTANCE ** 2;
       if (jumped) root.position.copy(direction);
       else root.position.lerp(direction, blend);
-      const angle = player.yaw - root.rotation.y;
-      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * blend;
-      root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak ? 0.77 : 1, blend);
+      // Under a desk the body lies along it, whichever way the hider looks.
+      const desk = underDesks.get(player.id);
+      const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
+      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk && jumped ? 1 : blend);
+      root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak && !desk ? 0.77 : 1, blend);
+      if (poseUnderDesk(actor, !!desk, dt)) {
+        actor.stride = 0;
+        if (isLocal) {
+          local = root.position;
+          localRoot = root;
+          snapCamera = jumped;
+        }
+        continue;
+      }
 
       const travel = jumped ? 0 : Math.hypot(root.position.x - x, root.position.z - z);
       const speed = dt > 0 ? travel / dt : 0;
@@ -294,8 +321,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       actor.stride = jumped ? 0 : THREE.MathUtils.lerp(actor.stride, swing, 1 - Math.exp(-13 * dt));
       actor.phase = (actor.phase + travel * 2 * Math.PI / cycle) % (2 * Math.PI);
       const step = Math.sin(actor.phase) * actor.stride;
-      actor.legs[0].rotation.x = step;
-      actor.legs[1].rotation.x = -step;
+      actor.legs[0].hip.rotation.x = step;
+      actor.legs[1].hip.rotation.x = -step;
       actor.upper.position.y = Math.abs(step) * 0.075;
       if (isLocal) {
         local = root.position;
@@ -327,10 +354,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const crouch = localRoot?.scale.y ?? 1;
       const third = thirdPersonPose(local, yaw, pitch);
       // Hidden in a locker, third person looks out over the hider's head from inside it (no wall check needed).
-      const pose = blendPose(firstPersonPose(local, yaw, pitch, crouch), hiding ? lockerPose(hiding, yaw, pitch) : third, cameraBlend);
+      const pose = underDesk
+        ? blendPose(deskPose(underDesk, yaw, pitch, 'first'), deskPose(underDesk, yaw, pitch, 'third'), cameraBlend)
+        : blendPose(firstPersonPose(local, yaw, pitch, crouch), hiding ? lockerPose(hiding, yaw, pitch) : third, cameraBlend);
       eye.set(pose.eye.x, pose.eye.y, pose.eye.z);
       let hit: THREE.Intersection | undefined;
-      if (cameraBlend > 0 && !hiding) {
+      if (cameraBlend > 0 && !hiding && !underDesk) {
         // Keep the camera in front of walls, shelves, locker doors and room doors between the player and the camera.
         follow.set(third.pivot.x, third.pivot.y, third.pivot.z);
         direction.copy(eye).sub(follow);
@@ -371,6 +400,11 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     setHiding: (locker: LockerSpec | undefined, shut: boolean) => {
       hiding = locker;
       enclosed = !!locker && shut;
+    },
+    // Who lies under which desk (their bodies are posed there), and the desk this player is under, if any.
+    setDeskHiders: (hiders: ReadonlyMap<string, DeskSpec>, own: DeskSpec | undefined) => {
+      underDesks = hiders;
+      underDesk = own;
     },
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
     highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),

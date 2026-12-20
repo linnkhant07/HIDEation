@@ -1,4 +1,5 @@
-import type { LockerSpec, Vec3 } from '@hop/shared';
+import { deskCavity, deskHidingSpot } from '@hop/shared';
+import type { DeskSpec, LockerSpec, Vec3 } from '@hop/shared';
 
 export type CameraMode = 'first' | 'third';
 
@@ -68,6 +69,27 @@ export function lockerPose(locker: LockerSpec, yaw: number, pitch: number): Came
     y: floor + locker.opening.height - 0.08,
     z: locker.front.z - locker.facing * (locker.opening.depth - 0.1),
   };
+  const flat = Math.cos(pitch);
+  return {
+    eye,
+    target: {
+      x: eye.x - Math.sin(yaw) * flat * LOOK_DISTANCE,
+      y: eye.y - Math.sin(pitch) * LOOK_DISTANCE,
+      z: eye.z - Math.cos(yaw) * flat * LOOK_DISTANCE,
+    },
+  };
+}
+
+// Lying under a desk, looking out the way the hider looks. First person sees from the head, low by the open side.
+// Third person sits in the corner of the cavity at the feet end, just under the desktop, and looks past the body.
+// Neither leaves the desk.
+export function deskPose(desk: DeskSpec, yaw: number, pitch: number, mode: CameraMode): CameraPose {
+  const { center, size } = deskCavity(desk);
+  const { feet } = deskHidingSpot(desk);
+  const open = center.z + desk.facing * (size.z / 2 - 0.12);
+  const eye = mode === 'first'
+    ? { x: feet.x + 0.95, y: feet.y + 0.5, z: open }
+    : { x: center.x - size.x / 2 + 0.1, y: desk.center.y + size.y - 0.06, z: open };
   const flat = Math.cos(pitch);
   return {
     eye,

@@ -5,6 +5,8 @@ import type { LockerSpec } from './lockers.js';
 import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
 import type { DoorSpec } from './doors.js';
 import { monitorDesk } from './cctv.js';
+import { workstation } from './desks.js';
+import type { DeskSpec } from './desks.js';
 import type { CctvMonitor } from './cctv.js';
 import { elevatorShaft } from './elevators.js';
 import type { ElevatorSpec } from './elevators.js';
@@ -92,10 +94,10 @@ const OFFICE_SPECS: OfficeSpec[] = [
 ];
 
 // Floor 3: four big desk rooms in the middle. Both stair strips (|x| > 12.2) stay empty.
-type DeskSpec = { number: number; cx: number; cz: number; doors: Partial<Record<Side, Door>>; signSouth: boolean };
+type DeskRoomSpec = { number: number; cx: number; cz: number; doors: Partial<Record<Side, Door>>; signSouth: boolean };
 const DESK_W = 10.8;
 const DESK_D = 11.6;
-const DESK_SPECS: DeskSpec[] = [
+const DESK_SPECS: DeskRoomSpec[] = [
   { number: 301, cx: -6.6, cz: -7.9, doors: { s: DOOR, e: SIDE_DOOR }, signSouth: true },
   { number: 302, cx: 6.6, cz: -7.9, doors: { s: DOOR, w: SIDE_DOOR }, signSouth: true },
   { number: 303, cx: -6.6, cz: 6.1, doors: { n: DOOR, e: SIDE_DOOR }, signSouth: false },
@@ -118,6 +120,15 @@ export const ROOMS: RoomInfo[] = [
   ...DESK_SPECS.map(s => roomInfo(s.number, s.cx, s.cz, DESK_D, s.signSouth)),
 ];
 
+// Every desk in the tower is a workstation a player can hide under, with its chair pulled up on the open side. Filled
+// in as rooms are built below.
+const DESKS: DeskSpec[] = [];
+function station(...args: Parameters<typeof workstation>): Box[] {
+  const { desk, solids } = workstation(...args);
+  DESKS.push(desk);
+  return solids;
+}
+
 // Each office has one tall locker against its back wall, facing the door.
 function officeLocker({ number, cx, w, locker }: OfficeSpec) {
   const y0 = FLOOR_Y[Math.floor(number / 100)];
@@ -138,30 +149,44 @@ function officeRoom(spec: OfficeSpec): Box[] {
   const inset = w / 2 - 1;
   return [
     ...room(id, cx, OFFICE_CZ, w, OFFICE_D, y0, '#b9a98a', { s: { ...DOOR, label: `Room ${number}` } }),
-    box(`${id}-desk`, cx, y0 + 0.4, OFFICE_CZ - 1.5, 2, 0.8, 1, '#8b5a2b'),
+    // The desk faces the door with its chair behind it, toward the back wall, leaving the way in from the door clear.
+    // Under it, a hider is screened from the door by the desk's front panel.
+    ...station({ id: `${id}-desk`, label: `Room ${number} Desk`, x: cx, floor: y0, z: OFFICE_CZ - 1.5, width: 2, depth: 1, facing: -1 }),
     ...OFFICE_LOCKERS[OFFICE_SPECS.indexOf(spec)].solids,
     box(`${id}-cabinet`, cx + inset, y0 + 0.9, OFFICE_CZ - 3.3, 1, 1.8, 0.6, '#6d7b8a'),
   ];
 }
 
-// A big room with 20 desks (4 columns x 5 rows). Aisles are 1.1 wide between columns and 1.2 between rows.
-function deskRoom({ number, cx, cz, doors }: DeskSpec): Box[] {
+// A big room with 12 workstations (4 columns x 3 rows), every chair on the south side of its desk. Desks are 1.7 m
+// wide, room for a hider lying under one, with 0.9 m aisles between columns; the middle aisle lines up with the main
+// door. The first row stays clear of a north door swinging in (it reaches 1 m into the room), each row's chairs leave
+// at least 1.6 m to the next row, and the side door opens into the aisle between the second row's chairs and the third
+// row (z from cz + 0.55 to cz + 1.65).
+const DESK_ROWS = [-4.0, -0.7, 2.9];
+function deskRoom({ number, cx, cz, doors }: DeskRoomSpec): Box[] {
   const id = `r${number}`;
   const y0 = FLOOR_Y[Math.floor(number / 100)];
   const desks: Box[] = [];
-  for (let col = 0; col < 4; col++) {
-    for (let row = 0; row < 5; row++) {
-      desks.push(box(`${id}-desk-${row * 4 + col + 1}`,
-        cx + (col - 1.5) * 2.6, y0 + 0.4, cz + (row - 2) * 2.2, 1.5, 0.8, 1, '#8b5a2b'));
+  DESK_ROWS.forEach((dz, row) => {
+    for (let col = 0; col < 4; col++) {
+      const n = row * 4 + col + 1;
+      desks.push(...station({
+        id: `${id}-desk-${n}`, label: `Room ${number} Desk ${n}`,
+        x: cx + (col - 1.5) * 2.6, floor: y0, z: cz + dz, width: 1.7, depth: 1, facing: 1,
+      }));
     }
-  }
+  });
   const labelled = Object.fromEntries(Object.entries(doors).map(([side, door]) =>
     [side, { ...door, label: door === SIDE_DOOR ? `Room ${number} (side)` : `Room ${number}` }]));
   return [...room(id, cx, cz, DESK_W, DESK_D, y0, '#a9b98a', labelled), ...desks];
 }
 
-const deskGrid = (prefix: string, y0: number, xs: number[], zs: number[]): Box[] =>
-  xs.flatMap((x, i) => zs.map((z, j) => box(`${prefix}-${i + 1}-${j + 1}`, x, y0 + 0.4, z, 2, 0.8, 1, '#8b5a2b')));
+// Open-plan desks in a grid, each with its chair on the south side.
+const deskGrid = (prefix: string, floor: number, y0: number, xs: number[], zs: number[]): Box[] =>
+  xs.flatMap((x, i) => zs.flatMap((z, j) => station({
+    id: `${prefix}-${i + 1}-${j + 1}`, label: `Floor ${floor} Desk ${j * xs.length + i + 1}`,
+    x, floor: y0, z, width: 2, depth: 1, facing: 1,
+  })));
 
 // ---------- Stairs, floors, railings ----------
 //
@@ -328,7 +353,7 @@ export const OFFICE_MAP: MapDefinition = {
     box('jail-rack', -12.95, 0.9, -2.2, 0.6, 1.8, 0.6, '#30343a'),
 
     // Floor 1: open-plan desks
-    ...deskGrid('f1-desk', 0, [6, 9.5], [-1.5, 1.5]),
+    ...deskGrid('f1-desk', 1, 0, [6, 9.5], [-1.5, 1.5]),
 
     // Floor 1: three exit doors (east, west, south)
     box('exit-a-door', 19.2, 1.2, -4.2, 0.2, 2.4, 2.6, '#2ecc71'),
@@ -339,13 +364,13 @@ export const OFFICE_MAP: MapDefinition = {
     ...OFFICE_SPECS.slice(4).flatMap(officeRoom),
 
     // Floor 2: open-plan desks and the colored locker room
-    ...deskGrid('f2-desk', 4, [-6, -2, 2, 6], [-1.5, 2]),
+    ...deskGrid('f2-desk', 2, 4, [-6, -2, 2, 6], [-1.5, 2]),
     ...room('locker-room', 0, 10, 16, 7, 4, '#9aa5b1', {
       n: { ...DOOR, label: 'Locker Room (north)' }, e: { ...DOOR, label: 'Locker Room (east)' },
     }),
     ...LOCKER_WALL.solids,
 
-    // Floor 3: four big rooms (301-304), 20 desks each
+    // Floor 3: four big rooms (301-304), 12 workstations each
     ...DESK_SPECS.flatMap(deskRoom),
 
     // The elevator bank: two shafts with landing walls and doorways on every floor
@@ -372,6 +397,7 @@ export const OFFICE_MAP: MapDefinition = {
   lockers: LOCKERS,
   doors: DOORS,
   elevators: ELEVATORS,
+  desks: DESKS,
   // Jailed hiders cannot pass the jail's doorways, open or shut.
   barriers: DOORS.filter(door => door.id.startsWith('jail-')).map(door => doorwayBarrier(door, T)),
   interactions: [
