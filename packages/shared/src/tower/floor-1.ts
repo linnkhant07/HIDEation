@@ -72,7 +72,7 @@ export function furnishFloor1(out: Parts) {
   f.plant(16.4, 6.4);
   f.plant(7.4, 6.5);
   f.copier(14.6, 6.4);
-  f.board(0.05, 2.6, 'w', 2.4);
+  f.board(6, 6.85, 's', 2.4);
 
   // Staff room: a kitchen along the west wall, a table, and a sofa corner.
   f.solid('counter', 0.35, 11.6, 0.7, 4.6, 0.9, '#b7a68d');
@@ -110,7 +110,7 @@ export function furnishFloor1(out: Parts) {
 
   // Conference room: one long table behind glass.
   f.meeting(47, 2.5, 4, 1.3, 4, '#6b4a32');
-  f.board(47, 0.06, 'n', 2.8, '#8fb9c9', 'glow');
+  f.board(47, 0, 'n', 1.8, '#8fb9c9', 'glow');
   f.cabinet(44.6, 6.5, 1.8, 0.45, 0.8, '#6b4a32');
   f.plant(50.5, 6.4);
   f.plant(43.5, 0.4);
@@ -179,7 +179,7 @@ export function furnishFloor1(out: Parts) {
   // Training room: desks facing a board at the south end.
   desk(NAMES.training, 10, 37.4, 1);
   desk(NAMES.training, 13, 37.4, 1);
-  f.board(11.5, 39.95, 's', 3);
+  f.board(9.4, 33.15, 'n', 2.3);
   locker(13.3, 33.15, 1);
   f.table(9.4, 34.9, 1.4, 0.6, '#c2a06c');
   f.chair(8.5, 39.4, 'w');
@@ -262,11 +262,11 @@ export function furnishFloor1(out: Parts) {
 
   // Small fittings: extinguishers by the stairs, the exits and the stores, and clocks where people wait or work.
   f.extinguisher(33.85, 4.2, 'e');
-  f.extinguisher(8.15, 22.6, 'w');
-  f.extinguisher(51.85, 16.9, 'e');
+  f.extinguisher(8.15, 21.45, 'w');
+  f.extinguisher(51.85, 17.55, 'e');
   f.extinguisher(2.6, 32.85, 's');
   f.extinguisher(52.15, 14.6, 'w');
-  f.extinguisher(37.4, 30.15, 's');
+  f.extinguisher(27.6, 30.15, 'n');
   f.clock(24.8, 30.15, 'n');
   f.clock(6, 6.85, 's');
   f.clock(6.85, 12.4, 'e');

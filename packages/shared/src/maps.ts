@@ -18,8 +18,10 @@ export function validateMap(map: MapDefinition): string[] {
   const signs = map.signs ?? [];
   const decor = map.decor ?? [];
   const pictures = map.pictures ?? [];
-  const floors = map.floors ?? [];
-  const ids = [...map.solids, ...decor, ...signs, ...pictures, ...floors, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
+  const floors = [...map.floors ?? [], ...map.ceilings ?? []];
+  const walls = map.walls ?? [];
+  const slopes = map.slopes ?? [];
+  const ids = [...map.solids, ...decor, ...signs, ...pictures, ...floors, ...walls, ...slopes, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -47,7 +49,13 @@ export function validateMap(map: MapDefinition): string[] {
     errors.push('Pictures need placeholder art, a finite position and a positive size.');
   }
   if (floors.some(({ material, center, width, depth }) => !material || !finite(center) || !(width > 0 && depth > 0))) {
-    errors.push('Floor coverings need a material, a finite position and a positive size.');
+    errors.push('Floor and ceiling coverings need a material, a finite position and a positive size.');
+  }
+  if (walls.some(({ material, center, width, height, up }) => !material || !finite(center) || !Number.isFinite(up) || !(width > 0 && height > 0))) {
+    errors.push('Wall finishes need a material, a finite position and a positive size.');
+  }
+  if (slopes.some(({ from, to, width }) => !finite(from) || !finite(to) || !(width > 0) || Math.hypot(to.x - from.x, to.z - from.z) < 0.01)) {
+    errors.push('Slopes need two finite ends apart from each other and a positive width.');
   }
   if (map.interactions.some(point => !finite(point.position) || !point.label)) {
     errors.push('Interaction points need a finite position and label.');

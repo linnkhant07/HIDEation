@@ -1,4 +1,4 @@
-import type { Vec3 } from './contracts.js';
+import type { Box, Vec3 } from './contracts.js';
 import type { MatchAnchor, Team } from './hunt.js';
 import type { CctvMonitor } from './cctv.js';
 
@@ -78,4 +78,19 @@ export function waterAim(yaw: number, from: Vec3, to: Vec3): boolean {
   const dz = to.z - from.z;
   const length = Math.hypot(dx, dz);
   return length < 0.1 || (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / length >= 0.98;
+}
+
+// The rod and plate that hold a camera up to the ceiling at height `ceiling`, only drawn. The rod meets the camera's arm,
+// as drawn by packages/client/src/cctv-models.ts, 0.36 behind the lens and 0.07 above it, so it is never in the camera's
+// own view.
+export function cameraMount({ id, position, lookAt }: CameraAnchor, ceiling: number): Box[] {
+  const [dx, dy, dz] = [lookAt.x - position.x, lookAt.y - position.y, lookAt.z - position.z];
+  const [flat, length] = [Math.hypot(dx, dz), Math.hypot(dx, dy, dz)];
+  const [cos, sin] = [flat / length, -dy / length];
+  const back = (0.07 * sin - 0.36 * cos) / flat;
+  const [x, z, low] = [position.x + dx * back, position.z + dz * back, position.y + 0.36 * sin + 0.07 * cos];
+  return [
+    { id: `${id}-rod`, center: { x, y: (low + ceiling) / 2, z }, size: { x: 0.04, y: ceiling - low, z: 0.04 }, color: '#e4e2dc' },
+    { id: `${id}-plate`, center: { x, y: ceiling - 0.015, z }, size: { x: 0.14, y: 0.03, z: 0.14 }, color: '#c9c7c0' },
+  ];
 }

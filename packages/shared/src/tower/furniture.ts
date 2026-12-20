@@ -1,7 +1,7 @@
 import { workstation } from '../desks.js';
 import { doorway } from '../doors.js';
 import { lockerCabinet, lockerGrid } from '../lockers.js';
-import { PLAN_D, PLAN_W, at, box, floorY } from './build.js';
+import { PLAN_D, PLAN_W, ROOM_H, at, box, floorY, hangSign } from './build.js';
 import type { Parts } from './build.js';
 
 // ---------- Furniture for one floor, in plan coordinates ----------
@@ -43,11 +43,12 @@ export function furnish(floor: number, out: Parts) {
       const id = name('desk');
       const n = counts.get(`desk in ${room}`) ?? 0;
       counts.set(`desk in ${room}`, n + 1);
-      const { desk, solids } = workstation({
+      const { desk, solids, drawn: parts } = workstation({
         id, label: `${room} Desk ${n + 1}`, x: x - PLAN_W / 2, z: z - PLAN_D / 2, floor: y0, width: o.width ?? 1.7, depth: 1, facing, color: o.color,
       });
       out.desks.push(desk);
       out.solids.push(...solids);
+      out.decor.push(...parts);
       const screens = o.screens ?? 1;
       for (let i = 0; i < screens; i++) {
         const sx = x + (i - (screens - 1) / 2) * 0.62;
@@ -65,7 +66,7 @@ export function furnish(floor: number, out: Parts) {
         drawn(`${id}-${part}`, lx + dx, lz + dz, w, d, 0.8 + from, 0.8 + until, color, look);
       const bright = ['#b5483c', '#2f6f9f', '#3d8a57', '#c79a2b'][nth % 4];
       if (nth % 5 === 0) { put('lamp-foot', 0, 0, 0.16, 0.16, 0, 0.02, '#2c3237'); put('lamp-arm', 0, 0, 0.025, 0.025, 0.02, 0.38, '#2c3237'); put('lamp-head', 0.06, 0, 0.22, 0.12, 0.36, 0.43, '#f3d98a', 'glow'); }
-      else if (nth % 5 === 1) for (let i = 0; i < 4; i++) put(`folder-${i}`, (i % 2) * 0.02, 0, 0.24, 0.31, i * 0.035, i * 0.035 + 0.03, ['#2f6f9f', '#e8e2d2', '#b5483c', '#5d666e'][i]);
+      else if (nth % 5 === 1) for (let i = 0; i < 4; i++) put(`folder-${i}`, (i % 2) * 0.02, 0, 0.24, 0.31, i * 0.035, i * 0.035 + 0.035, ['#2f6f9f', '#e8e2d2', '#b5483c', '#5d666e'][i]);
       else if (nth % 5 === 2) { put('phone', 0, 0, 0.2, 0.2, 0, 0.05, '#2c3237'); put('receiver', -0.07, 0, 0.05, 0.2, 0.05, 0.085, '#14181b'); }
       else if (nth % 5 === 3) { put('pot', 0, 0, 0.12, 0.12, 0, 0.1, '#e7e2d6'); put('sprout', 0, 0, 0.17, 0.17, 0.1, 0.27, '#4f864b'); }
       else { put('frame', 0, 0, 0.16, 0.03, 0, 0.2, '#6b4a32'); put('photo', 0, facing * 0.017, 0.12, 0.006, 0.03, 0.17, '#a9c8d6'); }
@@ -231,14 +232,41 @@ export function furnish(floor: number, out: Parts) {
       pieces.forEach(([along, width, bottom, top, deep, color, look], i) => side === 'n' || side === 's'
         ? drawn(`${id}-${i}`, x + along, z + into * deep / 2, width, deep, bottom, top, color, look) : drawn(`${id}-${i}`, x + into * deep / 2, z + along, deep, width, bottom, top, color, look));
     },
+    // A fire extinguisher held by two straps on a plate that is flat against the wall. (x, z) must be on a solid wall's face:
+    // tests/tower-map.test.ts checks every one.
     extinguisher: (x: number, z: number, side: 'n' | 's' | 'e' | 'w') => kit.fitting('extinguisher', x, z, side, [
+      [0, 0.24, 0.5, 1.14, 0.02, '#8d959b'], [0, 0.19, 0.66, 0.69, 0.18, '#3a4046'], [0, 0.19, 0.9, 0.93, 0.18, '#3a4046'], [0, 0.2, 0.52, 0.55, 0.15, '#3a4046'],
       [0, 0.17, 0.55, 1.02, 0.17, '#c0281f'], [0, 0.07, 1.02, 1.12, 0.1, '#22262a'], [0.08, 0.04, 0.72, 1.06, 0.14, '#22262a'], [0, 0.2, 1.4, 1.6, 0.012, '#c0281f'], [0, 0.07, 1.44, 1.56, 0.016, '#ffffff'],
     ]),
     clock: (x: number, z: number, side: 'n' | 's' | 'e' | 'w') => kit.fitting('clock', x, z, side, [
       [0, 0.38, 2.3, 2.68, 0.04, '#22262a'], [0, 0.32, 2.33, 2.65, 0.045, '#f7f6f0'], [0, 0.018, 2.48, 2.62, 0.05, '#22262a'], [0.045, 0.1, 2.482, 2.498, 0.05, '#22262a'],
     ]),
+    // Sticky notes on a board hung at the same place.
+    notes: (x: number, z: number, side: 'n' | 's' | 'e' | 'w') => kit.fitting('notes', x, z, side,
+      [[-0.7, 1.85], [-0.5, 1.83], [-0.7, 1.62], [-0.1, 1.86], [-0.1, 1.64], [0.12, 1.6], [0.5, 1.84], [0.5, 1.4], [0.7, 1.62]].map(([along, y], i) =>
+        [along, 0.14, y - 0.07, y + 0.07, 0.052, ['#f3d54e', '#f08a6b', '#8fd08a', '#86c3e8'][i * 7 % 4]] as const)),
+    // Three recycling bins in a row. `along` is the way the row runs.
+    bins(x: number, z: number, along: Along) {
+      const id = name('bins');
+      ['#3d6f9f', '#4f864b', '#5d666e'].forEach((color, i) => {
+        const [bx, bz] = along === 'x' ? [x + (i - 1) * 0.42, z] : [x, z + (i - 1) * 0.42];
+        solid(`${id}-${i}`, bx, bz, 0.38, 0.38, 0, 0.72, color);
+        drawn(`${id}-slot${i}`, bx, bz, 0.2, 0.2, 0.72, 0.73, '#1c2126');
+      });
+    },
+    // A sign hanging from the ceiling on two rods, read from both sides. `along` is the way the board runs.
+    hanging(x: number, z: number, text: string, along: Along, width = 1.5) {
+      const id = name('hanging');
+      const [w, d] = turned(along, width, 0.05);
+      drawn(id, x, z, w, d, 2.62, 2.96, '#24313c');
+      for (const s of [-1, 1]) drawn(`${id}-rod${s}`, along === 'x' ? x + s * width * 0.4 : x, along === 'x' ? z : z + s * width * 0.4, 0.02, 0.02, 2.96, ROOM_H, '#8b949c');
+      for (const s of [-1, 1]) {
+        const facing = along === 'x' ? { x: 0, z: s } : { x: s, z: 0 };
+        out.signs.push({ id: `${id}-face${s}`, text, position: at(x + facing.x * 0.032, y0 + 2.79, z + facing.z * 0.032), facing, width, height: 0.34, color: '#24313c' });
+      }
+    },
     // Painted lines on the floor.
-    stripe: (x: number, z: number, w: number, d: number, color = '#e0b52e') => drawn(name('stripe'), x, z, w, d, 0.014, 0.018, color),
+    stripe: (x: number, z: number, w: number, d: number, color = '#e0b52e') => drawn(name('stripe'), x, z, w, d, 0, 0.018, color),
     // An exit: a pair of push-bar doors with a lit sign above. `x`, `z` is the middle of the outside wall there.
     exit(x: number, z: number, side: 'n' | 's' | 'e' | 'w') {
       kit.fitting('exit', x, z, side, [
@@ -247,9 +275,9 @@ export function furnish(floor: number, out: Parts) {
         [-0.62, 0.95, 0.98, 1.06, 0.16, '#d5d8d9'], [0.62, 0.95, 0.98, 1.06, 0.16, '#d5d8d9'],
       ]);
       const facing = { n: { x: 0, z: 1 }, s: { x: 0, z: -1 }, w: { x: 1, z: 0 }, e: { x: -1, z: 0 } }[side];
-      out.signs.push({ id: `${name('exit-sign')}`, text: 'EXIT', position: at(x + facing.x * 0.06, y0 + 2.75, z + facing.z * 0.06), facing, width: 1, height: 0.36, color: '#1c8a45' });
+      hangSign(out, { id: name('exit-sign'), text: 'EXIT', x, y: y0 + 2.75, z, facing, width: 1, height: 0.36, color: '#1c8a45' }, 0.055);
     },
-    rug: (x: number, z: number, w: number, d: number, color: string) => drawn(name('rug'), x, z, w, d, 0.014, 0.026, color),
+    rug: (x: number, z: number, w: number, d: number, color: string) => drawn(name('rug'), x, z, w, d, 0, 0.026, color),
 
     // ---------- Washrooms ----------
     // A row of toilet cubicles against a wall, just big enough to step in and shut the door: the player is then clear of
@@ -276,7 +304,7 @@ export function furnish(floor: number, out: Parts) {
         solid(`${id}-bowl`, mid, back + facing * 0.42, 0.4, 0.5, 0, 0.42, '#f7f8f7');
         solid(`${id}-tank`, mid, back + facing * 0.1, 0.44, 0.2, 0, 0.85, '#f7f8f7');
         drawn(`${id}-seat`, mid, back + facing * 0.42, 0.42, 0.5, 0.42, 0.45, '#e2e5e4');
-        drawn(`${id}-paper`, mid + width / 2 - 0.12, back + facing * 0.7, 0.1, 0.14, 0.7, 0.84, '#ffffff');
+        drawn(`${id}-paper`, mid + width / 2 - 0.1, back + facing * 0.7, 0.1, 0.14, 0.7, 0.84, '#ffffff');
       }
     },
     // A counter with basins, taps, soap and mirrors. `back` is the z of the wall behind it.
@@ -290,7 +318,7 @@ export function furnish(floor: number, out: Parts) {
         const sx = x + (i - (n - 1) / 2) * 0.85;
         drawn(`${id}-basin-${i}`, sx, back + facing * 0.3, 0.46, 0.32, 0.87, 0.89, '#9fb2b6');
         drawn(`${id}-tap-${i}`, sx, back + facing * 0.1, 0.05, 0.16, 0.88, 1.06, '#7d868b');
-        drawn(`${id}-soap-${i}`, sx + 0.33, back + facing * 0.06, 0.1, 0.1, 1.0, 1.12, '#f3f3ef');
+        drawn(`${id}-soap-${i}`, sx + 0.33, back + facing * 0.05, 0.1, 0.1, 1.0, 1.12, '#f3f3ef');
       }
     },
     urinals(x: number, back: number, facing: Facing, n: number) {

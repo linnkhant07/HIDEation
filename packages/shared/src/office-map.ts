@@ -6,6 +6,8 @@ import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
 import type { DoorSpec } from './doors.js';
 import { monitorDesk } from './cctv.js';
 import { workstation } from './desks.js';
+import { cameraMount } from './depth.js';
+import type { CameraAnchor } from './depth.js';
 import type { DeskSpec } from './desks.js';
 import type { CctvMonitor } from './cctv.js';
 import { elevatorShaft } from './elevators.js';
@@ -140,9 +142,12 @@ export const ROOMS: RoomInfo[] = [
 // Every desk in the tower is a workstation a player can hide under, with its chair pulled up on the open side. Filled
 // in as rooms are built below.
 const DESKS: DeskSpec[] = [];
+// Only drawn: the joints between each chair's seat and backrest.
+const DESK_PARTS: Box[] = [];
 function station(...args: Parameters<typeof workstation>): Box[] {
-  const { desk, solids } = workstation(...args);
+  const { desk, solids, drawn } = workstation(...args);
   DESKS.push(desk);
+  DESK_PARTS.push(...drawn);
   return solids;
 }
 
@@ -336,6 +341,14 @@ export const LOCKERS: readonly LockerSpec[] = [...LOCKER_WALL.lockers, ...OFFICE
 
 // ---------- The map ----------
 
+// In switching order: Camera 01 to Camera 04. Each hangs from the ceiling, just below it.
+const CAMERAS: CameraAnchor[] = [
+  { id: 'cam-lobby', label: 'Ground Floor Lobby', position: position(9, 3.1, 14.1), lookAt: position(-3, 0.5, 6.5), fov: 75 },
+  { id: 'cam-corridor', label: 'Ground Floor Corridor', position: position(19.1, 3, -4.5), lookAt: position(-12, 0.8, -4.5), fov: 60 },
+  { id: 'cam-floor2', label: 'Second Floor Hall', position: position(15, 7, -5.3), lookAt: position(-4, 4.3, 6), fov: 70 },
+  { id: 'cam-floor3', label: 'Third Floor Aisle', position: position(0, 10.8, -14.1), lookAt: position(0, 8.3, 8), fov: 65 },
+];
+
 export const OFFICE_MAP: MapDefinition = {
   // The original tower, kept for testing features. The main map is in tower/.
   id: 'office-tower-test',
@@ -407,15 +420,11 @@ export const OFFICE_MAP: MapDefinition = {
       { id: 'office-word', game: 'word', position: position(-2.7, 1, 8.4) },
       { id: 'office-mines', game: 'mines', position: position(1.9, 1, 8.4) },
     ],
-    // In switching order: Camera 01 to Camera 04. Each hangs just below a ceiling or high on a wall.
-    cameras: [
-      { id: 'cam-lobby', label: 'Ground Floor Lobby', position: position(9, 3.1, 14.1), lookAt: position(-3, 0.5, 6.5), fov: 75 },
-      { id: 'cam-corridor', label: 'Ground Floor Corridor', position: position(19.1, 3, -4.5), lookAt: position(-12, 0.8, -4.5), fov: 60 },
-      { id: 'cam-floor2', label: 'Second Floor Hall', position: position(15, 7, -5.3), lookAt: position(-4, 4.3, 6), fov: 70 },
-      { id: 'cam-floor3', label: 'Third Floor Aisle', position: position(0, 10.8, -14.1), lookAt: position(0, 8.3, 8), fov: 65 },
-    ],
+    cameras: CAMERAS,
     monitors: [JAIL_MONITOR],
   },
+  // After the solids, which fill DESK_PARTS.
+  decor: [...DESK_PARTS, ...CAMERAS.flatMap(camera => cameraMount(camera, FLOOR_Y[Math.floor(camera.position.y / STOREY) + 1] + CEILING_H))],
   lockers: LOCKERS,
   doors: DOORS,
   elevators: ELEVATORS,

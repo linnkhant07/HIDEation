@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterEach, expect, it } from 'vitest';
-import { HUNT_PROTOCOL, IDLE, OFFICE_HUNT_ROOM, PLAN_D, PLAN_W, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_PLANS } from '@hop/shared';
+import { HUNT_PROTOCOL, IDLE, OFFICE_HUNT_ROOM, PLAN_D, PLAN_W, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_PLANS, INTERACT_DISTANCE, deskExitSpots, deskReach, distance, floorY } from '@hop/shared';
 import type { CctvStatus, MapDefinition, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
@@ -139,3 +139,34 @@ it('works in a real room: shut in a cubicle, lockers by their full ID, and every
     await poll(() => a.state.cctv.get(id)?.watchers).toBe(1);
   }
 }, 40000);
+
+it('works on floor 2 in a real room: a desk to hide under, and a small locker whose number repeats on floor 1', async () => {
+  const desk = TOWER_MAP.desks!.find(entry => entry.id.startsWith('f2-') && entry.label.startsWith('Cubicle hall'))!;
+  const first = TOWER_MAP.lockers!.find(locker => locker.id === '2A01')!;
+  const reach = deskReach(desk);
+  // Beside the desk, where a hider comes out, clear of its chair.
+  const beside = deskExitSpots(desk).find(p => distance({ ...p, y: p.y + 1 }, reach) < INTERACT_DISTANCE && !TOWER_MAP.solids.some(({ center, size }) =>
+    Math.abs(center.x - p.x) < size.x / 2 + 0.35 && Math.abs(center.z - p.z) < size.z / 2 + 0.35 && Math.abs(center.y - p.y - 1) < size.y / 2 + 0.8))!;
+  const map: MapDefinition = { ...TOWER_MAP, spawns: [
+    { ...beside, y: floorY(2) + 0.06 }, { x: first.front.x, y: floorY(2) + 0.06, z: first.front.z + first.facing },
+    ...TOWER_MAP.spawns.slice(2),
+  ] };
+  const instance = await createServer({ handleSignals: false, map, lockerItemChance: 1 });
+  running.push(instance);
+  await instance.server.listen(0, '127.0.0.1');
+  const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  rooms.push(...[a, b] as unknown as Seat[]);
+  await poll(() => b.state.players.size).toBe(2);
+  await poll(() => Math.abs(at(a).y - floorY(2)) < 0.2).toBe(true);
+
+  await face(a, reach);
+  a.send('desk', { kind: 'hide', deskId: desk.id });
+  await poll(() => b.state.desks.get(desk.id)?.occupant).toBe(a.sessionId);
+
+  await face(b, first.front);
+  b.send('locker', { kind: 'toggle', lockerId: '2A01' });
+  await poll(() => a.state.lockers.get('2A01')?.open).toBe(true);
+  expect(a.state.lockers.get('1A01')?.open).toBe(false);
+}, 30000);

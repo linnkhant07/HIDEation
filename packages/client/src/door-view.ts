@@ -41,6 +41,7 @@ export function createDoorViews(scene: THREE.Scene, doors: readonly DoorSpec[], 
     }
     for (const leaf of spec.leaves) {
       const { root, panels: parts } = model(leaf, spec.color);
+      root.userData.storey = true;
       for (const panel of parts) panel.userData.door = spec.id;
       scene.add(root);
       view.leaves.push(root);

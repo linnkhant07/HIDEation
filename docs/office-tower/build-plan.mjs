@@ -9,6 +9,8 @@ const [NX, NZ] = [W / G, D / G];
 const CORE = [['Main stairs', 34, 0, 40, 10, 'stair', 'S', [0, 0, 0, 0]], ['West stairs', 0, 18, 8, 23, 'stair', 'E', [0, 0, 0, 0]],
   ['East stairs', 52, 16, 60, 21, 'stair', 'W', [0, 0, 0, 0]], ['Elevators', 27, 0, 34, 3, 'lift', 'S', [0, 0, 0, 0]]];
 const SMALL = 56;
+// Floors finished so far, which are read from the map instead of the plan.
+const BUILT = TOWER_PLANS.filter(rooms => rooms.length > CORE.length).length;
 const problems = [];
 const esc = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -126,21 +128,22 @@ for (const f of F) {
     if (kind === 'wash' && cubicles * 1.4 + 0.1 > x1 - x0 - (f.n === 1 ? 1.2 : 2.3) + 0.01) note(`${name} is too short for ${cubicles} cubicles`);
   });
 
-  if (f.n === 1) {
-    // Floor 1 as built.
-    const built = TOWER_PLANS[0];
+  if (f.n <= BUILT) {
+    const built = TOWER_PLANS[f.n - 1];
     for (const [name, x0, z0, x1, z1] of f.rooms) if (!built.some(room => room.rect.join() === [x0, z0, x1, z1].join())) note(`${name} differs from the finished map`);
-    const here = y => y < 4;
-    f.cams = TOWER_MAP.depth.cameras.filter(c => here(c.position.y)).map(c => [c.position.x + 30, c.position.z + 20, c.lookAt.x + 30, c.lookAt.z + 20, c.label.replace('Floor 1 ', '')]);
-    f.mon = TOWER_MAP.depth.monitors.map(m => [m.position.x + 30, m.position.z + 20]);
+    const here = y => y > (f.n - 1) * 4 && y < f.n * 4;
+    f.cams = TOWER_MAP.depth.cameras.filter(c => here(c.position.y)).map(c => [c.position.x + 30, c.position.z + 20, c.lookAt.x + 30, c.lookAt.z + 20, c.label.replace(/^Floor \d /, '')]);
+    f.mon = TOWER_MAP.depth.monitors.filter(m => here(m.position.y)).map(m => [m.position.x + 30, m.position.z + 20]);
     f.tall = TOWER_MAP.lockers.filter(l => l.hideable && here(l.front.y)).map(l => [l.front.x + 30, l.front.z - l.facing * 0.4 + 20]);
     f.art2 = TOWER_MAP.pictures.filter(p => here(p.position.y)).map(p => [p.position.x + 30, p.position.z + 20, p.facing.x !== 0]);
-    f.small = f.rooms.filter(room => room[5] === 'locker').map(([name, x0, z0, x1, z1]) => [name, TOWER_MAP.lockers.filter(l => !l.hideable &&
+    f.small = f.rooms.filter(room => room[5] === 'locker').map(([name, x0, z0, x1, z1]) => [name, TOWER_MAP.lockers.filter(l => !l.hideable && here(l.front.y) &&
       l.front.x + 30 > x0 && l.front.x + 30 < x1 && l.front.z + 20 > z0 && l.front.z + 20 < z1).length]);
     for (const [name, , , , , , , counts] of f.rooms) {
       const [, x0, z0, x1, z1] = all[index(name)];
       const real = f.tall.filter(([x, z]) => x > x0 && x < x1 && z > z0 && z < z1).length;
       if (real !== counts[1]) note(`${name} has ${real} tall lockers, not ${counts[1]}`);
+      const desks = TOWER_MAP.desks.filter(({ center: c }) => here(c.y + 0.1) && c.x + 30 > x0 && c.x + 30 < x1 && c.z + 20 > z0 && c.z + 20 < z1).length;
+      if (desks !== counts[0]) note(`${name} has ${desks} desks, not ${counts[0]}`);
     }
   } else {
     f.tall = f.rooms.flatMap(([name, , , , , , , [, tall]], i) => {
@@ -232,7 +235,7 @@ function facts(f) {
     ['Locker rooms', f.small.map(([n, c]) => `${n}: ${c} small lockers`).join('. ') + '. No big lockers.'],
     ['Big lockers', `${f.tall.length}: ${list(tally(f.rooms.flatMap(r => Array(r[7][1]).fill(r[0]))))}`],
     ['Washrooms', f.rooms.filter(r => r[5] === 'wash').map(r => `${r[0]}: ${r[7][2]} cubicles`).join('. ') + ', all in the new larger size.'],
-    ['Hiding places', f.hiding], ['Posters and paintings', `${f.art2.length}. ${f.art}`], ['Flooring', f.flooring],
+    ['Hiding places', f.hiding], ['Posters and paintings', `${f.art2.length}. ${f.art}`], ['Flooring', f.flooring], ['Walls and ceilings', f.finish],
     ['CCTV', `${f.cams.length} cameras. Halls, exits and stairs: ${list(halls)}. Rooms: ${list(inRooms)}.${f.mon.length ? ` CCTV monitors: ${f.mon.length}.` : ''}`],
     ['No CCTV on purpose', `${Object.values(PRIVATE).join(' and ')} (private), and the smaller rooms, so hiders still have places nobody is watching.`],
   ];
@@ -243,10 +246,10 @@ const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
 section{margin:44px 0}svg{display:block;width:100%;height:auto;background:#fff}nav a{margin-right:16px}.key{margin:.5em 0;font-size:.92em}.key span{display:inline-block;margin:0 14px 6px 0}.key i{display:inline-block;width:14px;height:14px;border:1px solid #444;margin-right:5px;vertical-align:-2px}
 .below{display:grid;grid-template-columns:3fr 2fr;gap:28px;margin-top:16px}@media(max-width:900px){.below{grid-template-columns:1fr}}dl{margin:0}dl div{display:grid;grid-template-columns:10em 1fr;gap:12px;padding:6px 0;border-bottom:1px solid #ddd9d0}@media(max-width:600px){dl div{grid-template-columns:1fr;gap:0}}dt{font-weight:600}dd{margin:0}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #ccc;padding:6px 9px;text-align:right}td:first-child,th:first-child{text-align:left}h3{margin:0 0 .4em;font-size:1em}</style>
-<h1>Office Tower: five-floor plan</h1><p>Floor 1 is drawn from the finished map. Floors 2 to 5 are a proposal and are not built yet. North is up, and every floor is 60 × 40 m.</p>
+<h1>Office Tower: five-floor plan</h1><p>Floors 1 to ${BUILT} are drawn from the finished map. The others are the approved plan and are not built yet. North is up, and every floor is 60 × 40 m.</p>
 <nav>${F.map(f => `<a href="#floor-${f.n}">Floor ${f.n}</a>`).join('')}<a href="#building">Whole building</a></nav>
 <p class="key">${Object.values(KINDS).map(([c, t]) => swatch(c, t)).join('')}${[['#fff', 'Corridor or open doorway'], ['#b4521e', 'Door'], ['#1f9d4d', 'Exit'], ['#2b6cb0', 'Big locker'], ['#c2188b', 'CCTV camera and direction'], ['#111', 'CCTV monitor'], ['#7a3fb0', 'Poster or painting']].map(([c, t]) => swatch(c, t)).join('')}</p>
-${F.map(f => `<section id="floor-${f.n}"><h2>Floor ${f.n}: ${esc(f.t)}${f.n === 1 ? ' (built)' : ''}</h2>${draw(f)}<div class="below">${facts(f)}<div><h3>Flooring</h3>${draw(f, true)}<p class="key">${[...new Set(['corridor', ...f.rooms.map(r => flooring(f, r))])].map(k => swatch(...FLOORING[k])).join('')}</p></div></div></section>`).join('')}
+${F.map(f => `<section id="floor-${f.n}"><h2>Floor ${f.n}: ${esc(f.t)}${f.n <= BUILT && !f.t.includes('(built)') ? ' (built)' : ''}</h2>${draw(f)}<div class="below">${facts(f)}<div><h3>Flooring</h3>${draw(f, true)}<p class="key">${[...new Set(['corridor', ...f.rooms.map(r => flooring(f, r))])].map(k => swatch(...FLOORING[k])).join('')}</p></div></div></section>`).join('')}
 <section id="building"><h2>The whole building</h2><div class="scroll"><table><tr><th>Floor</th><th>Rooms</th><th>Walkable m²</th><th>Desks</th><th>Big lockers</th><th>Small lockers</th><th>Cubicles</th><th>Other cover</th><th>Cameras</th><th>Pictures</th></tr>
 ${F.map(f => `<tr><td>Floor ${f.n}</td>${[f.s.rooms, f.s.area, f.s.desks, f.s.tall, smallOf(f), f.s.cubicles, f.s.cover, f.cams.length, f.art2.length].map(n => `<td>${n}</td>`).join('')}</tr>`).join('')}
 <tr><th>Total</th>${[sums.rooms, sums.area, sums.desks, sums.tall, sums.small, sums.cubicles, sums.cover, sums.cameras, sums.pictures].map(n => `<th>${n}</th>`).join('')}</tr></table></div>

@@ -4,7 +4,7 @@
 // [desks, tall lockers, toilet cubicles, places to crouch]. cams: position x, z, aimed at x, z, name. mon: CCTV monitors.
 // pics: room and wall. Floor 1's cameras, tall lockers and pictures are read from the finished map instead.
 export const F = [
- { n: 1, t: 'Ring hall: reception around the jail', shape: 'A wide ring hall circles the jail, with side corridors running out to the exits.',
+ { n: 1, finish: 'Wood slats in reception, sage and patterned wallpaper in the offices, panelling in the deputy office, red block in the jail, brick in the staff room and archive. Coffered, slatted and tiled ceilings, with open ducts over the stores.', t: 'Ring hall: reception around the jail', shape: 'A wide ring hall circles the jail, with side corridors running out to the exits.',
   theme: 'Arrivals, administration and the jail', art: 'Company artwork and large landscapes in reception and the lobby, notices in the corridors, casual posters in the staff room, safety posters in the stores.',
   flooring: 'Polished stone in reception, stone tile in the corridors, parquet in the deputy office and conference room, slate in the jail.',
   hiding: 'Cubicles, 34 desks, crates in the loading bay, shelf aisles in the archive and goods store, planters round the ring hall.', rooms: [
@@ -18,7 +18,7 @@ export const F = [
   ['Mail and print',40,21,46,30,'tech','W N E',[1,1,0,3]], ['Reception office',37,33,46,40,'office','N E',[3,1,0,1]],
   ['Accounts',49,21,60,28,'office','W 22',[6,1,0,2]], ['Locker room 1B',49,28,60,34,'locker','W 23',[0,0,0,3]], ['Archive',49,34,60,40,'store','W',[0,2,0,5]] ],
   exits: [['W',31.5],['E',8.5],['S',30]], cams: [[30,39.6,30,27,'Entrance'],[33.5,3.6,30,15,'Elevator lobby'],[20.4,29.6,36,28,'Ring hall south'],[39.6,12.4,20,14,'Ring hall north']], mon: [[24.4,18],[17,22.5]] },
- { n: 2, t: 'Open field: big open halls with islands', shape: 'Large open work halls, with a block of meeting rooms and a block of washrooms standing as islands you can circle.',
+ { n: 2, finish: 'Large colour blocks in the open halls, felt panels in the meeting rooms, red brick in the lounge, wood panelling for the manager, blue tile in the washrooms. Beams and hanging signs over the halls, slats over the sales floor and lounges.', t: 'Open field: big open halls with islands', shape: 'Large open work halls, with a block of meeting rooms and a block of washrooms standing as islands you can circle.',
   theme: 'Everyday open-plan work', art: 'Team photos, sales targets and whiteboard-style prints, with a few large abstract pieces to break up the open halls.',
   flooring: 'Carpet tiles across the open halls, a finer carpet in the meeting islands, vinyl planks in the lounge and kitchen.',
   hiding: 'The most desks of any floor: 16 in the cubicle hall and 12 in open plan north. The two islands let a hider circle away.',
@@ -31,7 +31,7 @@ export const F = [
   ['Female washroom',28,30,37,35,'wash','W E',[0,0,4,0]], ['Male washroom',28,35,37,40,'wash','W E',[0,0,3,0]],
   ['Open plan south',40,28,49,40,'open','N W 20',[10,0,0,3]], ['Records archive',49,28,60,40,'store','N 21',[0,3,0,7]], ['HR and payroll',52,21,60,28,'office','W',[4,1,0,1]] ],
   cams: [[33.5,3.6,30,13,'Elevator lobby'],[24.4,39.5,25.5,24,'South street'],[51.6,27.6,47,18,'East stairs'],[8.5,18.4,22,20.5,'West stairs and hall'],[0.5,0.5,14,6,'Open plan north'],[8.5,31.5,20,25,'Cubicle hall']], mon: [] },
- { n: 3, t: 'Grand gallery: executive floor', shape: 'A broad gallery leads to a large glass boardroom, with a quiet private wing on either side.',
+ { n: 3, finish: 'Dark wainscot and damask paper along the gallery, framed panelling in the offices, marble tile in the washrooms, coffered ceilings.', t: 'Grand gallery: executive floor', shape: 'A broad gallery leads to a large glass boardroom, with a quiet private wing on either side.',
   theme: 'Directors, partners and the boardroom', art: 'Large framed paintings, well spaced. No posters outside the pantry.',
   flooring: 'Parquet in the director, partner and meeting rooms, stone tile along the gallery, concrete tile in document storage.',
   hiding: 'Private offices with desks and tall lockers, the law library aisles, and the two quiet side wings.',
@@ -45,7 +45,7 @@ export const F = [
   ['Waiting lounge',13,35,22,40,'open','N W',[0,0,0,4]], ['Office support',22,35,30,40,'office','N 17',[4,1,0,0]], ['Pantry',30,32,38,40,'lounge','W E 18 20',[0,1,0,2]], ['Private office',38,35,47,40,'office','N E',[3,1,0,1]],
   ['Guest suite',51,21,60,31,'lounge','W 22',[1,1,0,4]], ['Locker room 3B',51,31,60,40,'locker','W',[0,0,0,3]] ],
   cams: [[33.5,3.6,30,14,'Elevator lobby'],[17.3,15,40,12,'Gallery'],[47.4,39.5,49.5,24,'East wing'],[12.6,39.5,11.5,25,'West wing'],[21.5,23.5,34,30,'Boardroom'],[59.5,0.5,47,5,'Conference suite']], mon: [] },
- { n: 4, t: 'Technical grid: server hall and service corridors', shape: 'Blocks on a grid of streets, around a huge server hall with its own service loop.',
+ { n: 4, finish: 'Hazard stripes along the corridors, metal panels in the technical rooms, grid paper in the offices. Open metal ceilings with ducts and pipes.', t: 'Technical grid: server hall and service corridors', shape: 'Blocks on a grid of streets, around a huge server hall with its own service loop.',
   theme: 'Technology and operations', art: 'Network diagrams, safety notices and equipment posters. Casual posters only in the break room.',
   flooring: 'Access floor panels in the technical rooms and workshop, concrete tile in the stores, carpet tiles in the offices.',
   hiding: 'Fourteen places between server racks, the plant room, storage aisles, and a grid of streets with many turnings.',
@@ -58,7 +58,7 @@ export const F = [
   ['Network lab',33,24,46,32,'tech','W E 16',[4,1,0,1]], ['IT support office',33,32,46,40,'office','W E',[6,1,0,1]],
   ['Hardware store',49,21,60,28,'store','W 18',[0,2,0,5]], ['Locker room 4B',49,28,60,33,'locker','W 19',[0,0,0,3]], ['Staff workstations',49,33,60,40,'open','W',[7,0,0,2]] ],
   cams: [[33.5,3.6,30,13,'Elevator lobby'],[46.4,39.5,48,24,'East service corridor'],[12.4,39.5,14,24,'West service corridor'],[15.4,35.6,26,25,'Server hall'],[21.5,13.5,32,19,'Operations control room'],[59.5,0.5,47,5,'Development office']], mon: [[44.6,21.8]] },
- { n: 5, t: 'Stepped promenade: garden and creative floor', shape: 'No square ring: a wide walkway steps diagonally across the floor, from the west stairs past the garden to the south-east.',
+ { n: 5, finish: 'A flowing painted mural along the walkway, light wood slats, red brick lounges and plants on the garden walls. Wooden slatted ceilings.', t: 'Stepped promenade: garden and creative floor', shape: 'No square ring: a wide walkway steps diagonally across the floor, from the west stairs past the garden to the south-east.',
   theme: 'Creative work and staff facilities', art: 'The most colourful floor: music, games and design posters, plant prints by the garden, menu boards in the cafeteria.',
   flooring: 'Garden stone in the indoor garden, vinyl planks in the cafeteria and lounges, carpet in the breakout rooms.',
   hiding: 'Garden hedges, cafeteria tables, the props store and the stepped walkway, which breaks up every long view.',

@@ -61,6 +61,7 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
     const hinge = lockerHinge(spec);
     const pivot = new THREE.Group();
     pivot.position.set(hinge.x, hinge.y, hinge.z);
+    pivot.userData.storey = true;
     const door = new THREE.MeshStandardMaterial({ color: spec.door.color, roughness: 0.6, metalness: 0.15 });
     const panel = new THREE.Mesh(new THREE.BoxGeometry(spec.door.width, spec.door.height, LOCKER_DOOR_THICKNESS), door);
     panel.position.set(spec.facing * spec.door.width / 2, 0, -spec.facing * LOCKER_DOOR_THICKNESS / 2);
@@ -136,7 +137,12 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
       }
     },
     update(now: number) {
-      for (const view of views.values()) view.pivot.rotation.y = -angle(view, now);
+      for (const view of views.values()) {
+        const turned = angle(view, now);
+        view.pivot.rotation.y = -turned;
+        // Nobody can see into a shut locker.
+        if (view.item) view.item.visible = turned > 0;
+      }
     },
     moving(id: string, now: number) {
       const view = views.get(id);

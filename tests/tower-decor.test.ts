@@ -1,12 +1,16 @@
 import { expect, it } from 'vitest';
 import { TOWER_MAP } from '@hop/shared';
+import { CEILING_MATERIALS } from '../packages/client/src/ceilings.js';
 import { FLOOR_MATERIALS } from '../packages/client/src/floors.js';
 import { ART_NAMES } from '../packages/client/src/picture-art.js';
 import { fitInside } from '../packages/client/src/pictures.js';
+import { WALL_MATERIALS } from '../packages/client/src/walls.js';
 import { imagesByName } from '../packages/client/src/images.js';
 
-it('has a look for every floor material and every placeholder picture the map asks for', () => {
+it('has a look for every floor, wall and ceiling material and every placeholder picture the map asks for', () => {
   expect([...new Set(TOWER_MAP.floors!.map(floor => floor.material))].filter(name => !FLOOR_MATERIALS.has(name))).toEqual([]);
+  expect([...new Set(TOWER_MAP.ceilings!.map(cover => cover.material))].filter(name => !CEILING_MATERIALS.has(name))).toEqual([]);
+  expect([...new Set(TOWER_MAP.walls!.map(wall => wall.material))].filter(name => !WALL_MATERIALS.has(name))).toEqual([]);
   expect([...new Set(TOWER_MAP.pictures!.map(picture => picture.art))].filter(name => !ART_NAMES.has(name))).toEqual([]);
 });
 

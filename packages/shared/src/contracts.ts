@@ -26,6 +26,14 @@ export type MapPicture = Readonly<{
 }>;
 // A rectangle of floor covering, only drawn. `material` names its look.
 export type MapFloor = Readonly<{ id: string; material: string; center: Vec3; width: number; depth: number }>;
+// A rectangle of wall finish, only drawn. `facing` is the side it is seen from, and `up` how far its bottom edge is above
+// the floor, so a pattern meant for the whole wall lines up around doors and windows.
+export type MapWall = Readonly<{
+  id: string; material: string; center: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number; up: number;
+}>;
+// A flat or sloped surface seen from below, only drawn, such as the smooth underside of a staircase. `from` and `to` are the
+// middles of its two ends, and `width` is measured across.
+export type MapSlope = Readonly<{ id: string; from: Vec3; to: Vec3; width: number }>;
 export type InteractionPoint = Readonly<{ id: string; label: string; position: Vec3; kind: 'toggle' }>;
 export type MapDefinition = Readonly<{
   id: string;
@@ -36,6 +44,9 @@ export type MapDefinition = Readonly<{
   signs?: readonly MapSign[];
   pictures?: readonly MapPicture[];
   floors?: readonly MapFloor[];
+  ceilings?: readonly MapFloor[];
+  walls?: readonly MapWall[];
+  slopes?: readonly MapSlope[];
   spawns: readonly Vec3[];
   interactions: readonly InteractionPoint[];
   depth?: MapDepth;

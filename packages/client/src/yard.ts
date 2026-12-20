@@ -5,9 +5,11 @@ import { deskHidingSpot, deskLook } from '@hop/shared';
 import type { Box, CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, MapSign, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
+import { createCeilings, createSlopes } from './ceilings';
 import { createFloors } from './floors';
 import { drawnTexture } from './images';
 import { createPictures } from './pictures';
+import { createWalls } from './walls';
 import { createLockerViews } from './locker-view';
 import { createAim, createPlayerAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
@@ -126,10 +128,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x172b22, transparent: true, opacity: 0.32 });
   const merged = new Map<string, { look: Box['look']; roof: boolean; parts: THREE.BufferGeometry[] }>();
   const outlines = new Map<string, { roof: boolean; parts: THREE.BufferGeometry[] }>();
+  const storeyOf = (y: number) => Math.floor((y + 0.5) / 4);
   const draw = (box: Box, geometry: THREE.BufferGeometry, outlined: boolean) => {
     const { center } = box;
     const roof = box.id.startsWith('roof');
-    const square = `${roof} ${Math.floor((center.y + 0.5) / 4)} ${Math.floor(center.x / 20)} ${Math.floor(center.z / 20)}`;
+    // Whatever runs through several storeys, such as an outer wall, is kept apart: it shows from every floor.
+    const square = `${roof} ${box.size.y > 4.5 ? 'tall' : storeyOf(center.y)} ${Math.floor(center.x / 20)} ${Math.floor(center.z / 20)}`;
     const placed = geometry.clone().translate(center.x, center.y, center.z);
     const { r, g, b } = new THREE.Color(box.color);
     placed.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: placed.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
@@ -168,17 +172,29 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     scene.add(object);
     if (onRoof) roof.push(object);
   };
-  for (const { look, roof: onRoof, parts } of merged.values()) {
-    add(new THREE.Mesh(mergeGeometries(parts), materials[look ?? 'plain']), onRoof);
+  // Walls, slabs and furniture of one storey, hidden from two floors away.
+  const blocks: { object: THREE.Object3D; storey: number }[] = [];
+  const block = (object: THREE.Object3D, key: string, onRoof: boolean) => {
+    add(object, onRoof);
+    const storey = Number(key.split(' ')[1]);
+    if (!onRoof && Number.isFinite(storey)) blocks.push({ object, storey });
+  };
+  for (const [key, { look, roof: onRoof, parts }] of merged) {
+    block(new THREE.Mesh(mergeGeometries(parts), materials[look ?? 'plain']), key, onRoof);
     for (const part of parts) part.dispose();
   }
-  for (const { roof: onRoof, parts } of outlines.values()) {
-    add(new THREE.LineSegments(mergeGeometries(parts), edgeMaterial), onRoof);
+  for (const [key, { roof: onRoof, parts }] of outlines) {
+    block(new THREE.LineSegments(mergeGeometries(parts), edgeMaterial), key, onRoof);
     for (const part of parts) part.dispose();
   }
   for (const sign of map.signs ?? []) add(wallSign(sign), false);
   const sharp = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  for (const floor of createFloors(map.floors ?? [], sharp)) add(floor, false);
+  for (const cover of [...createFloors(map.floors ?? [], sharp), ...createCeilings(map.ceilings ?? [], sharp), ...createWalls(map.walls ?? [], sharp)]) {
+    add(cover, false);
+    // The stairwells can be seen into from the floors above and below.
+    if (cover.name !== 'stairwell') cover.userData.storey = true;
+  }
+  for (const slope of createSlopes(map.slopes ?? [], sharp)) add(slope, false);
   for (const picture of createPictures(map.pictures ?? [], sharp)) scene.add(picture);
   // Locker numbers repeat from room to room, so each number is drawn once and shared.
   const numbers = new Map<string, THREE.Material>();
@@ -235,7 +251,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   }
 
   // Maps without floor finishes of their own get a grid and a ring at each starting place.
-  if (!map.decor) {
+  if (!map.floors) {
     const grid = new THREE.GridHelper(32, 32, 0xb3ae83, 0x66786a);
     grid.position.y = 0.013;
     grid.scale.z = 0.84;
@@ -308,12 +324,23 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
 
   // `yaw` and `pitch` are where this player looks, which free look can turn away from where their body faces.
   // Small things that can't be made out from far off (locker numbers, door handles, signs, pictures) say how far they can
-  // be seen, in metres, as `userData.reach`. Beyond that, or two floors away, they are not drawn.
-  const details: { object: THREE.Object3D; at: THREE.Vector3; reach: number }[] = [];
+  // be seen, in metres, as `userData.reach`. Beyond that, or on another floor, they are not drawn. Doors, lockers
+  // and finishes have `userData.storey` instead: they are drawn at any distance, but not from another floor. From halfway up the stairs both
+  // floors count as near.
+  const details: { object: THREE.Object3D; at: THREE.Vector3; reach: number; storey: number }[] = [];
+  const storeyParts: { object: THREE.Object3D; storey: number }[] = [];
+  // How far a storey's middle is above the camera. CCTV cameras hang near the ceiling, so for them a little above is already
+  // the next floor.
+  const above = (storey: number) => storey * 4 + 1 - camera.position.y;
+  const near = (storey: number, feed: boolean) => above(storey) > -3.35 && above(storey) < (feed ? 1.2 : 3.35);
   scene.updateMatrixWorld();
   scene.traverse(object => {
     const reach = object.userData.reach as number | undefined;
-    if (reach) details.push({ object, at: object.getWorldPosition(new THREE.Vector3()), reach });
+    if (!reach && !object.userData.storey) return;
+    // A finish is one mesh for its whole storey, placed by its shape.
+    const at = object instanceof THREE.Mesh && object.userData.storey ? new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3()) : object.getWorldPosition(new THREE.Vector3());
+    if (reach) details.push({ object, at, reach, storey: storeyOf(at.y) });
+    else storeyParts.push({ object, storey: storeyOf(at.y) });
   });
 
   function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
@@ -394,7 +421,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     }
     cctv.update(dt);
     // Before joining, a building with ceilings is shown from its entrance camera: from above there is only its roof.
-    if (!own && map.decor) fixed ??= map.depth?.cameras[0];
+    if (!own && map.ceilings) fixed ??= map.depth?.cameras[0];
     cctv.viewFrom(fixed?.id);
     // A CCTV feed uses its camera's own field of view; the player's view uses the default.
     const fov = fixed ? fixed.fov ?? CCTV_FOV : PLAYER_FOV;
@@ -424,9 +451,13 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.lookAt(0, 0, -1);
     }
     for (const mesh of roof) mesh.visible = !!feed || !!own;
-    for (const { object, at, reach } of details) {
-      object.visible = Math.abs(at.y - camera.position.y) < 5 && Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < reach;
+    for (const { object, at, reach, storey } of details) {
+      object.visible = near(storey, !!feed) && Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < reach;
     }
+    // From outside, before joining, everything shows.
+    const outside = !feed && !own;
+    for (const { object, storey } of storeyParts) object.visible = outside || near(storey, !!feed);
+    for (const { object, storey } of blocks) object.visible = outside || (above(storey) > -6.5 && above(storey) < 5.9);
     aimReady = !fixed && !!own;
     self = localId;
     renderer.render(scene, camera);

@@ -130,8 +130,9 @@ export type WorkstationOptions = {
 const block = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
   ({ id, center: { x, y, z }, size: { x: w, y: h, z: d }, color });
 
-// A desk with its chair pulled up to the open side, facing the desk. Returns the desk and every solid to add to the map.
-export function workstation(o: WorkstationOptions): { desk: DeskSpec; solids: Box[] } {
+// A desk with its chair pulled up to the open side, facing the desk. Returns the desk, every solid to add to the map, and
+// the small parts that are only drawn.
+export function workstation(o: WorkstationOptions): { desk: DeskSpec; solids: Box[]; drawn: Box[] } {
   const color = o.color ?? '#8b5a2b';
   const chair = o.chairColor ?? '#2f343b';
   const { id, x, z, floor: y0, width, depth, facing } = o;
@@ -159,6 +160,8 @@ export function workstation(o: WorkstationOptions): { desk: DeskSpec; solids: Bo
       parts: desk.map(part => part.id),
     },
     solids: [...desk, ...seats],
+    // Joins the backrest to the seat, across the gap left between them.
+    drawn: [block(`${id}-chair-joint`, x, y0 + (SEAT.top + BACKREST.bottom) / 2, backZ, 0.3, 0.06, 0.03, chair)],
   };
 }
 

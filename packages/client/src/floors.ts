@@ -9,13 +9,13 @@ import { drawnTexture, imagesByName, seeded } from './images';
 // sides. An image in floor-textures named after the material is used instead. tower/floors.ts chooses the material for
 // each room.
 
-type Pen = CanvasRenderingContext2D;
-type Material = { size: number; roughness: number; draw: (pen: Pen, random: () => number) => void };
+export type Pen = CanvasRenderingContext2D;
+export type Material = { size: number; roughness: number; draw: (pen: Pen, random: () => number) => void };
 const PIXELS = 512;
 
 // `n` by `n` tiles, each a slightly different shade, with joints between them. The joints are drawn half on each edge of
 // the pattern, so they line up where two copies meet.
-const tiles = (n: number, color: string, joint: string, o: { gap?: number; vary?: number; second?: string; detail?: (pen: Pen, x: number, y: number, size: number, random: () => number) => void } = {}) =>
+export const tiles = (n: number, color: string, joint: string, o: { gap?: number; vary?: number; second?: string; detail?: (pen: Pen, x: number, y: number, size: number, random: () => number) => void } = {}) =>
   (pen: Pen, random: () => number) => {
     const size = PIXELS / n;
     const gap = o.gap ?? 2;
@@ -35,11 +35,11 @@ const tiles = (n: number, color: string, joint: string, o: { gap?: number; vary?
     }
   };
 // Lightens (above 0) or darkens an area a little.
-function shade(pen: Pen, x: number, y: number, w: number, h: number, amount: number) {
+export function shade(pen: Pen, x: number, y: number, w: number, h: number, amount: number) {
   pen.fillStyle = amount > 0 ? `rgba(255,255,255,${amount})` : `rgba(0,0,0,${-amount})`;
   pen.fillRect(x, y, w, h);
 }
-const specks = (count: number, strength: number) => (pen: Pen, x: number, y: number, size: number, random: () => number) => {
+export const specks = (count: number, strength: number) => (pen: Pen, x: number, y: number, size: number, random: () => number) => {
   for (let i = 0; i < count; i++) shade(pen, x + random() * size, y + random() * size, 1 + random() * 2.5, 1 + random() * 2.5, (random() - 0.5) * strength);
 };
 // Faint wandering lines, as in marble.
@@ -132,39 +132,60 @@ export const FLOOR_MATERIALS: ReadonlySet<string> = new Set(Object.keys(MATERIAL
 
 const supplied = imagesByName(import.meta.glob<string>('./floor-textures/*.{jpg,jpeg,png,webp,avif}', { eager: true, query: '?url', import: 'default' }));
 
+export const createFloors = (floors: readonly MapFloor[], anisotropy: number) => layFlat(floors, MATERIALS, 'corridor-tile', supplied, anisotropy, 'floor');
+
 // One mesh per material and storey. The pattern is placed by position in the building rather than per room, so tiles keep
-// their real size everywhere and run on without a seam from one rectangle to the next.
-export function createFloors(floors: readonly MapFloor[], anisotropy: number): THREE.Mesh[] {
-  const groups = new Map<string, MapFloor[]>();
-  for (const floor of floors) {
-    const key = `${floor.material} ${floor.center.y}`;
-    groups.set(key, [...groups.get(key) ?? [], floor]);
-  }
-  const looks = new Map<string, THREE.Material>();
-  const lookOf = (name: string) => {
-    const known = looks.get(name);
-    if (known) return known;
-    const { draw, roughness } = MATERIALS[name] ?? MATERIALS['corridor-tile'];
-    const url = supplied.get(name);
-    const map = url ? new THREE.TextureLoader().load(url) : drawnTexture(PIXELS, PIXELS, pen => draw(pen, seeded(name.length * 7919 + name.charCodeAt(0))));
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.anisotropy = anisotropy;
-    const look = new THREE.MeshStandardMaterial({ map, roughness });
-    looks.set(name, look);
-    return look;
-  };
-  return Array.from(groups.values(), group => {
-    const { size } = MATERIALS[group[0].material] ?? MATERIALS['corridor-tile'];
-    const parts = group.map(({ center, width, depth }) => {
-      const part = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(center.x, center.y, center.z);
+// their real size everywhere and run on without a seam from one rectangle to the next. Ceilings face down, where no
+// light reaches, so they are drawn at full brightness.
+export function layFlat(covers: readonly MapFloor[], materials: Readonly<Record<string, Material>>, fallback: string, images: ReadonlyMap<string, string>, anisotropy: number, as: 'floor' | 'ceiling'): THREE.Mesh[] {
+  const of = (name: string) => materials[name] ?? materials[fallback];
+  const lookOf = looks(name => {
+    const { draw, roughness } = of(name);
+    const map = patternTexture(images.get(name), PIXELS, PIXELS, pen => draw(pen, seeded(name.length * 7919 + name.charCodeAt(0))), anisotropy);
+    return as === 'floor' ? new THREE.MeshStandardMaterial({ map, roughness }) : new THREE.MeshBasicMaterial({ map });
+  });
+  return Array.from(groupBy(covers, ({ material, center }) => `${material} ${center.y}`), group => {
+    const { size } = of(group[0].material);
+    return joined(group.map(({ center, width, depth }) => {
+      const part = new THREE.PlaneGeometry(width, depth).rotateX(as === 'floor' ? -Math.PI / 2 : Math.PI / 2).translate(center.x, center.y, center.z);
       const at = part.getAttribute('position');
       const uv = part.getAttribute('uv');
       for (let i = 0; i < at.count; i++) uv.setXY(i, at.getX(i) / size, -at.getZ(i) / size);
       return part;
-    });
-    const mesh = new THREE.Mesh(mergeGeometries(parts), lookOf(group[0].material));
-    for (const part of parts) part.dispose();
-    return mesh;
+    }), lookOf(group[0].material), group[0].material);
   });
+}
+
+// ---------- Shared with walls.ts ----------
+export function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Iterable<T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group) group.push(item); else groups.set(key, [item]);
+  }
+  return groups.values();
+}
+// Makes each named material once.
+export function looks(make: (name: string) => THREE.Material) {
+  const known = new Map<string, THREE.Material>();
+  return (name: string) => {
+    const look = known.get(name) ?? make(name);
+    known.set(name, look);
+    return look;
+  };
+}
+// A repeating texture from an image file, or drawn when there is none.
+export function patternTexture(url: string | undefined, width: number, height: number, draw: (pen: Pen) => void, anisotropy: number) {
+  const map = url ? new THREE.TextureLoader().load(url) : drawnTexture(width, height, draw);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = anisotropy;
+  return map;
+}
+export function joined(parts: readonly THREE.BufferGeometry[], look: THREE.Material, name: string) {
+  const mesh = new THREE.Mesh(mergeGeometries([...parts]), look);
+  mesh.name = name;
+  for (const part of parts) part.dispose();
+  return mesh;
 }

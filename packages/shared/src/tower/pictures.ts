@@ -42,8 +42,29 @@ const FLOOR_1: readonly Hung[] = [
   { id: 'locker-room-b', wall: 's', x: 51.6, z: 33.85, width: 0.9, height: 1.2, art: 'stairs' },
 ];
 
+const FLOOR_2: readonly Hung[] = [
+  // The open halls: large abstract pieces, targets and team photos.
+  { id: 'open-north', wall: 'n', x: 10, z: 0, width: 0.8, height: 1.1, art: 'waves' },
+  { id: 'cubicle-hall-north', wall: 'n', x: 12.2, z: 22.15, width: 2, height: 1.2, art: 'shapes-blue' },
+  { id: 'cubicle-hall-south', wall: 's', x: 12.2, z: 31.85, width: 1.5, height: 1, art: 'team' },
+  { id: 'sales-targets', wall: 's', x: 14.4, z: 40, width: 0.8, height: 1.1, art: 'targets' },
+  { id: 'open-south', wall: 's', x: 43, z: 40, width: 0.8, height: 1.1, art: 'ideas' },
+  // Meeting rooms, offices and the print hub.
+  { id: 'meeting-2a', wall: 's', x: 28.4, z: 20.85, width: 1.4, height: 0.95, art: 'kanban' },
+  { id: 'meeting-2b', wall: 'n', x: 32.1, z: 21.15, width: 1.2, height: 0.85, art: 'teamwork' },
+  { id: 'print-hub', wall: 'e', x: 26.85, z: 10.6, width: 0.8, height: 1.1, art: 'paper' },
+  { id: 'manager', wall: 'n', x: 56, z: 0, width: 1.5, height: 1, art: 'mountains' },
+  { id: 'team-room', wall: 's', x: 39.6, z: 18.85, width: 1.4, height: 0.95, art: 'team' },
+  { id: 'payroll', wall: 's', x: 54, z: 27.85, width: 1.2, height: 0.8, art: 'growth' },
+  // Staff areas.
+  { id: 'breakout-north', wall: 'n', x: 46, z: 0, width: 0.8, height: 1.1, art: 'coffee' },
+  { id: 'breakout-east', wall: 'e', x: 51.85, z: 7, width: 1.5, height: 1, art: 'shapes-warm' },
+  { id: 'break-kitchen', wall: 'w', x: 0, z: 37, width: 0.7, height: 1, art: 'hands' },
+  { id: 'locker-room-b', wall: 'e', x: 60, z: 11.6, width: 0.9, height: 1.2, art: 'stairs' },
+];
+
 const FACING = { n: { x: 0, z: 1 }, s: { x: 0, z: -1 }, w: { x: 1, z: 0 }, e: { x: -1, z: 0 } } as const;
 // The middle of every picture is at about eye height.
 const HEIGHT = 1.65;
-export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
+export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1, FLOOR_2].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
   ({ id: `f${index + 1}-${id}`, position: at(x, floorY(index + 1) + HEIGHT, z), facing: FACING[wall], ...rest })));

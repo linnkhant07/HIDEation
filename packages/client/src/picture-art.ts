@@ -99,6 +99,40 @@ const ART: Readonly<Record<string, Art>> = {
   'skyline-wide': skyline(1.6, 29),
   shapes: shapes('#ece6d8', ['#2f5d62', '#d98f4e', '#c9b458', '#7c9aa0'], 5),
   'shapes-warm': shapes('#f1e4d0', ['#a8483a', '#d98f4e', '#3a3f58', '#d9b88c'], 17),
+  'shapes-blue': shapes('#e6ebee', ['#2c5a86', '#5f93b8', '#e0a33e', '#24364d'], 41),
+  waves: { shape: 0.73, draw(pen, w, h) {
+    sky(pen, w, h, '#f2e9d6', '#e9c79b');
+    disc(pen, '#d9694a', w * 0.62, h * 0.26, w * 0.17);
+    ['#9cc0c4', '#5f97a3', '#357085', '#1f4f66', '#173a50'].forEach((color, i) => ridge(pen, w, h, color, t => 0.42 + i * 0.12 + 0.045 * Math.sin(t * 7 + i * 1.4)));
+  } },
+  // A team photo: a row of people in front of a window.
+  team: { shape: 1.5, draw(pen, w, h) {
+    sky(pen, w, h, '#b9d3de', '#e8e3d6');
+    for (let i = 0; i < 5; i++) fill(pen, '#f4f1ea', w * (0.2 * i + 0.19), 0, w * 0.012, h * 0.7);
+    fill(pen, '#a58a68', 0, h * 0.86, w, h * 0.14);
+    for (const [x, tall, skin, shirt, hair] of [[0.13, 0.5, '#e0b08c', '#2f6f9f', '#3a2a20'], [0.28, 0.56, '#8d5a3c', '#c79a2b', '#1c1512'], [0.43, 0.48, '#f0c7a4', '#b5483c', '#a5632f'], [0.58, 0.58, '#c58f66', '#3d8a57', '#2a1d16'], [0.73, 0.52, '#6f4630', '#e9e4d6', '#17110e'], [0.87, 0.5, '#ecc09a', '#73508f', '#8a8580']] as const) {
+      const top = h * (0.95 - tall);
+      pen.fillStyle = shirt; pen.beginPath(); pen.roundRect(w * x - w * 0.06, top + h * 0.16, w * 0.12, h, w * 0.03); pen.fill();
+      disc(pen, hair, w * x, top + h * 0.06, h * 0.078);
+      disc(pen, skin, w * x, top + h * 0.085, h * 0.068);
+    }
+  } },
+  targets: poster('#22394d', '#f0c24b', 'HIT THE TARGET', 'Ten calls before lunch', (pen, x, y, r) => {
+    ['#f2efe6', '#c8483a', '#f2efe6', '#c8483a'].forEach((color, i) => disc(pen, color, x, y, r * (1 - i * 0.25)));
+  }),
+  paper: poster('#e3ead8', '#3f6b3f', 'PRINT LESS', 'Both sides, please', (pen, x, y, r, ink) => {
+    for (const [dx, dy, color] of [[0.25, -0.2, '#b9ccab'], [0, 0, '#fbfaf4']] as const) fill(pen, color, x + r * (dx - 0.65), y + r * (dy - 0.75), r * 1.2, r * 1.6);
+    for (let i = 0; i < 5; i++) fill(pen, ink, x - r * 0.48, y - r * 0.5 + i * r * 0.26, r * (i === 4 ? 0.5 : 0.86), r * 0.07);
+  }),
+  kanban: { shape: 1.45, draw(pen, w, h) {
+    fill(pen, '#f7f8f5', 0, 0, w, h);
+    const random = seeded(8);
+    ['TO DO', 'DOING', 'DONE'].forEach((title, col) => {
+      words(pen, title, w * (0.18 + col * 0.32), h * 0.09, h * 0.075, w * 0.26, '#2b3a44', 800);
+      if (col) fill(pen, '#9aa5aa', w * (0.02 + col * 0.32), h * 0.04, w * 0.004, h * 0.92);
+      for (let i = 0; i < [4, 3, 5][col]; i++) fill(pen, ['#f6df6b', '#f3a586', '#a6dba0', '#9ccbe8'][Math.floor(random() * 4)], w * (0.055 + col * 0.32 + (i % 2) * 0.135), h * (0.18 + (i >> 1) * 0.27), w * 0.11, h * 0.22);
+    });
+  } },
   leaves: { shape: 0.75, draw(pen, w, h) {
     fill(pen, '#efe9db', 0, 0, w, h);
     pen.strokeStyle = '#4b6b4a';

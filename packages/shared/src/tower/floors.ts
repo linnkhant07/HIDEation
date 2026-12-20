@@ -12,17 +12,25 @@ const BY_KIND: Partial<Record<RoomKind, string>> = {
   technical: 'access-floor', lounge: 'vinyl-plank', garden: 'garden-stone', jail: 'slate-tile',
 };
 // Rooms that differ from the others of their kind, by room ID.
-const BY_ROOM: Readonly<Record<string, string>> = { deputy: 'parquet', conference: 'parquet' };
+const BY_ROOM: Readonly<Record<string, string>> = {
+  deputy: 'parquet', conference: 'parquet',
+  openNorth: 'carpet-tile', cubicleHall: 'carpet-tile', sales: 'carpet-tile', openSouth: 'carpet-tile',
+};
 const CORRIDOR = 'corridor-tile';
 
-export function coverFloor(floor: number, rooms: readonly RoomPlan[]): MapFloor[] {
-  const y = floorY(floor) + 0.01;
+export const coverFloor = (floor: number, rooms: readonly RoomPlan[]): MapFloor[] =>
+  coverPlan(`f${floor}-cover`, floorY(floor) + 0.01, rooms, room => room ? BY_ROOM[room.id] ?? BY_KIND[room.kind] : CORRIDOR);
+
+// Covers a whole storey at height `y` with the material each room asks for. Called without a room for the corridors.
+export function coverPlan(prefix: string, y: number, rooms: readonly RoomPlan[], materialOf: (room?: RoomPlan) => string | undefined): MapFloor[] {
   const cover = (id: string, material: string, x0: number, z0: number, x1: number, z1: number): MapFloor =>
-    ({ id: `f${floor}-cover-${id}`, material, center: at((x0 + x1) / 2, y, (z0 + z1) / 2), width: x1 - x0, depth: z1 - z0 });
-  const covers = rooms.flatMap(({ id, kind, rect }) => {
-    const material = BY_ROOM[id] ?? BY_KIND[kind];
-    return material ? [cover(id, material, ...rect)] : [];
+    ({ id: `${prefix}-${id}`, material, center: at((x0 + x1) / 2, y, (z0 + z1) / 2), width: x1 - x0, depth: z1 - z0 });
+  const covers = rooms.flatMap(room => {
+    const material = materialOf(room);
+    return material ? [cover(room.id, material, ...room.rect)] : [];
   });
+  const corridor = materialOf();
+  if (!corridor) return covers;
   // The corridors are whatever no room covers, split into as few rectangles as come easily.
   const cells = planCells(rooms);
   const [nx, nz] = [PLAN_W * 2, PLAN_D * 2];
@@ -32,7 +40,7 @@ export function coverFloor(floor: number, rooms: readonly RoomPlan[]): MapFloor[
     while (x1 < nx && cells[z * nx + x1] === -1) x1++;
     while (z1 < nz && cells.subarray(z1 * nx + x, z1 * nx + x1).every(cell => cell === -1)) z1++;
     for (let row = z; row < z1; row++) cells.fill(-2, row * nx + x, row * nx + x1);
-    covers.push(cover(`hall-${x / 2}-${z / 2}`, CORRIDOR, x / 2, z / 2, x1 / 2, z1 / 2));
+    covers.push(cover(`hall-${x / 2}-${z / 2}`, corridor, x / 2, z / 2, x1 / 2, z1 / 2));
   }
   return covers;
 }

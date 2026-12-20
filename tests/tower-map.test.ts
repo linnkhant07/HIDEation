@@ -254,6 +254,49 @@ describe.each(BUILT)('floor %i', floor => {
     }
   });
 
+  it('finishes both sides of every wall once, and every ceiling, without covering a window', () => {
+    const ceilings = TOWER_MAP.ceilings!.filter(cover => here(cover.center.y));
+    const walls = TOWER_MAP.walls!.filter(wall => here(wall.center.y));
+    const cells = planCells(rooms);
+    const roomAt = (x: number, z: number) => rooms[cells[z * PLAN_W * 2 + x]];
+    const on = (x: number, z: number, facing: { x: number; z: number }) => {
+      const p = at(x, y0 + 3, z);
+      return walls.filter(wall => wall.facing.x === facing.x && wall.facing.z === facing.z && Math.abs(p.y - wall.center.y) < wall.height / 2 &&
+        (facing.x ? Math.abs(p.x - wall.center.x) < 0.01 && Math.abs(p.z - wall.center.z) < wall.width / 2 : Math.abs(p.z - wall.center.z) < 0.01 && Math.abs(p.x - wall.center.x) < wall.width / 2)).length;
+    };
+    const bad: string[] = [];
+    for (let z = 0; z < PLAN_D * 2; z++) for (let x = 0; x < PLAN_W * 2; x++) {
+      const room = roomAt(x, z);
+      const p = at(x / 2 + 0.25, 0, z / 2 + 0.25);
+      const above = ceilings.filter(({ center, width, depth }) => Math.abs(p.x - center.x) < width / 2 && Math.abs(p.z - center.z) < depth / 2).length;
+      if (above !== (room?.kind === 'stairs' || room?.kind === 'lift' ? 0 : 1)) bad.push(`ceiling at ${x / 2}, ${z / 2}`);
+      if (room?.kind === 'lift') continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const [nx, nz] = [x + dx, z + dz];
+        const edge = nx < 0 || nz < 0 || nx >= PLAN_W * 2 || nz >= PLAN_D * 2;
+        if (!edge && (roomAt(nx, nz) === room || roomAt(nx, nz)?.kind === 'lift')) continue;
+        // The face of the wall on that side of this half metre, near its middle.
+        const back = edge ? 0.004 : 0.154;
+        // Off the quarter metres, where doorways begin and end.
+        const spot = [x / 2 + (dx ? 0.25 + dx * (0.25 - back) : 0.2), z / 2 + (dz ? 0.25 + dz * (0.25 - back) : 0.2)] as const;
+        if (on(...spot, { x: -dx || 0, z: -dz || 0 }) !== 1) bad.push(`wall at ${spot} facing ${-dx}, ${-dz}`);
+      }
+    }
+    expect(bad).toEqual([]);
+    const glass = floorSolids.filter(solid => solid.look === 'glass');
+    for (const { id, center, facing, width, height } of walls) {
+      // The end of a wall, where it turns a corner, has its solid post behind it.
+      if (Math.abs(width - 0.3) < 1e-6) continue;
+      const sheet: Box = { id, color: '', center: { x: center.x - facing.x * 0.15, y: center.y, z: center.z - facing.z * 0.15 }, size: facing.x ? { x: 0.2, y: height, z: width } : { x: width, y: height, z: 0.2 } };
+      expect(glass.filter(pane => overlap(sheet, pane, 0.001)).map(pane => pane.id), id).toEqual([]);
+    }
+  });
+
+  it('keeps beams, ducts and hanging signs above a jumping player', () => {
+    const low = TOWER_MAP.decor!.filter(({ id }) => /-(beam|duct|pipe|cornice|cove|hanging)/.test(id)).filter(({ center, size }) => here(center.y) && center.y - size.y / 2 < y0 + 2.6);
+    expect(low.map(box => box.id)).toEqual([]);
+  });
+
   it('keeps things that are only drawn against something solid, so nobody walks through them', () => {
     const drawn = TOWER_MAP.decor!.filter(({ center, size }) => here(center.y) && center.y + size.y / 2 > y0 + 0.2 && center.y - size.y / 2 < y0 + 1.8);
     const loose = drawn.filter(({ center, size }) => {
@@ -261,6 +304,41 @@ describe.each(BUILT)('floor %i', floor => {
       return !solids.some(solid => Math.abs(solid.center.x - center.x) < solid.size.x / 2 + reach.x && Math.abs(solid.center.z - center.z) < solid.size.z / 2 + reach.z);
     });
     expect(loose.map(box => box.id)).toEqual([]);
+  });
+
+  it('mounts every fire extinguisher flat on a solid wall, at one height, clear of doors, signs and furniture', () => {
+    const groups = new Map<string, Box[]>();
+    for (const box of TOWER_MAP.decor!) {
+      const id = /^f\d-extinguisher-\d+/.exec(box.id)?.[0];
+      if (id && here(box.center.y)) groups.set(id, [...groups.get(id) ?? [], box]);
+    }
+    expect(groups.size).toBeGreaterThanOrEqual(5);
+    for (const [id, pieces] of groups) {
+      const low = (axis: 'x' | 'y' | 'z') => Math.min(...pieces.map(({ center, size }) => center[axis] - size[axis] / 2));
+      const high = (axis: 'x' | 'y' | 'z') => Math.max(...pieces.map(({ center, size }) => center[axis] + size[axis] / 2));
+      expect(low('y') - y0, id).toBeCloseTo(0.5, 6);
+      // The plate is the flattest piece. Every piece starts on the same wall face as its back.
+      const plate = pieces[0];
+      const out = plate.size.x < plate.size.z ? 'x' : 'z';
+      const side = Math.abs(low(out) - (plate.center[out] - plate.size[out] / 2)) < 1e-6 ? -1 : 1;
+      const back = side < 0 ? low(out) : high(out);
+      for (const { id: piece, center, size } of pieces) expect(center[out] + side * size[out] / 2, piece).toBeCloseTo(back, 6);
+      const along = out === 'x' ? 'z' : 'x';
+      for (const u of [low(along), (low(along) + high(along)) / 2, high(along)]) for (const y of [low('y'), high('y')]) {
+        const behind = { [along]: u, y, [out]: back + side * 0.01 } as unknown as Vec3;
+        expect(solids.some(solid => solid.look !== 'glass' && holds(solid, behind)), `${id} has wall behind`).toBe(true);
+      }
+      const middle = (axis: 'x' | 'y' | 'z') => (low(axis) + high(axis)) / 2;
+      const body: Box = { id, color: '', center: { x: middle('x'), y: middle('y'), z: middle('z') }, size: { x: high('x') - low('x'), y: high('y') - low('y'), z: high('z') - low('z') } };
+      expect(solids.filter(solid => overlap(body, solid, 0.001)).map(solid => solid.id), id).toEqual([]);
+      expect(TOWER_MAP.pictures!.filter(({ position: center, width, height, facing }) => overlap(body, { id: '', color: '', center, size: facing.x ? { x: 0.1, y: height, z: width } : { x: width, y: height, z: 0.1 } }, 0)).map(picture => picture.id), id).toEqual([]);
+      expect(TOWER_MAP.signs!.filter(({ position: center, width, height, facing }) => overlap(body, { id: '', color: '', center, size: facing.x ? { x: 0.05, y: height, z: width } : { x: width, y: height, z: 0.05 } }, 0)).map(sign => sign.id), id).toEqual([]);
+      for (const door of floorDoors) for (const leaf of door.leaves) for (const angle of [DOOR_OPEN_ANGLE, -DOOR_OPEN_ANGLE]) {
+        const pose = leafPose(leaf, angle);
+        const size = Math.abs(Math.cos(pose.yaw)) > 0.5 ? { x: leaf.width, y: leaf.height, z: 0.06 } : { x: 0.06, y: leaf.height, z: leaf.width };
+        expect(overlap(body, { id: '', color: '', center: pose.center, size }, 0), `${id} / ${door.id}`).toBe(false);
+      }
+    }
   });
 
   it('hangs every picture flat on a solid wall, clear of doors, signs, windows, cameras and furniture', () => {
@@ -321,7 +399,7 @@ it('starts both teams in the jail and keeps every match spot clear of walls, fur
     ...[...TOWER_MAP.itemSpawns, ...TOWER_MAP.exits, ...TOWER_MAP.depth!.stations].map(spot => [spot.id, spot.position] as [string, Vec3]),
   ];
   for (const [id, p] of anchors) {
-    const body: Box = { id, color: '', center: { x: p.x, y: 0.95, z: p.z }, size: { x: 0.62, y: 1.5, z: 0.62 } };
+    const body: Box = { id, color: '', center: { x: p.x, y: Math.floor(p.y / 4) * 4 + 0.95, z: p.z }, size: { x: 0.62, y: 1.5, z: 0.62 } };
     expect(solids.filter(solid => overlap(body, solid, 0.001)).map(solid => solid.id), id).toEqual([]);
     for (const door of doors) for (const leaf of door.leaves) for (let k = -6; k <= 6; k++) {
       const pose = leafPose(leaf, DOOR_OPEN_ANGLE * k / 6);
@@ -344,6 +422,38 @@ it('hangs every camera in open air with a clear view, and puts each monitor with
     expect(physics.hasLineOfSight(stand, monitor.position), monitor.id).toBe(true);
   }
   physics.dispose();
+});
+
+it('hides the steps from below with one smooth slope per flight, flush with the landings and high above the stairs beneath', () => {
+  const slopes = TOWER_MAP.slopes!;
+  // Two flights and a landing, on three staircases, for floors 2 to 4: every flight with another one under it.
+  expect(slopes).toHaveLength(27);
+  const steps = solids.filter(solid => /^stairs-(main|west|east)-\d-(up|on|half)/.test(solid.id));
+  for (const stairs of ['main', 'west', 'east']) for (const floor of [2, 3, 4]) {
+    const of = (part: string) => slopes.find(slope => slope.id === `stairs-${stairs}-${floor}-under-${part}`)!;
+    expect(of('up').from.y).toBeCloseTo(floorY(floor) - 0.42, 6);
+    expect(of('up').to.y).toBeCloseTo(of('half').from.y, 6);
+    expect(of('half').to.y).toBeCloseTo(of('on').from.y, 6);
+    expect(of('on').to.y).toBeCloseTo(floorY(floor + 1) - 0.42, 6);
+    for (const part of ['up', 'half', 'on']) {
+      const { from, to, width } = of(part);
+      const length = Math.hypot(to.x - from.x, to.z - from.z);
+      const own = steps.filter(step => step.id.startsWith(`stairs-${stairs}-${floor}-${part}`));
+      const below = steps.filter(step => step.id.startsWith(`stairs-${stairs}-${floor - 1}-${part}`));
+      expect(own).toHaveLength(part === 'half' ? 1 : 10);
+      for (let t = 0.005; t < 1; t += 0.01) for (const side of [-0.499, 0, 0.499]) {
+        const p = { x: from.x + (to.x - from.x) * t - (to.z - from.z) / length * width * side, y: from.y + (to.y - from.y) * t, z: from.z + (to.z - from.z) * t + (to.x - from.x) / length * width * side };
+        const over = (step: Box) => Math.abs(p.x - step.center.x) <= step.size.x / 2 + 1e-6 && Math.abs(p.z - step.center.z) <= step.size.z / 2 + 1e-6;
+        const step = own.find(over)!;
+        // Below that step's own underside, so no step shows through, and inside the stairwell's width.
+        expect(step, `${stairs} ${floor} ${part} at ${t}`).toBeDefined();
+        expect(step.center.y - step.size.y / 2 - p.y).toBeGreaterThan(0.01);
+        // Room to stand and jump on the stairs underneath.
+        const under = below.find(over)!;
+        expect(p.y - (under.center.y + under.size.y / 2)).toBeGreaterThan(3.3);
+      }
+    }
+  }
 });
 
 describe('moving between all five floors', () => {
@@ -419,5 +529,5 @@ it('seals the building: no way out through the shell, and a solid floor and roof
 
 it('names every room from the one list of names', () => {
   for (const room of TOWER_PLANS.flat()) if (room.id in ROOM_NAMES) expect(room.name).toBe(ROOM_NAMES[room.id as keyof typeof ROOM_NAMES]);
-  for (const door of doors.filter(entry => entry.id.startsWith('f1-') && !entry.id.includes('cubicle'))) expect(Object.values(ROOM_NAMES)).toContain(door.label);
+  for (const door of doors.filter(entry => /^f\d-/.test(entry.id) && !entry.id.includes('cubicle') && !entry.id.includes('stairs'))) expect(Object.values(ROOM_NAMES)).toContain(door.label);
 });

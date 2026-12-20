@@ -1,7 +1,9 @@
-import type { Box } from '../contracts.js';
+import type { Box, MapSlope } from '../contracts.js';
+import { cameraMount } from '../depth.js';
+import type { CameraAnchor } from '../depth.js';
 import { elevatorShaft } from '../elevators.js';
 import type { ElevatorSpec } from '../elevators.js';
-import { FLOOR_COUNT, PLAN_D, PLAN_W, ROOM_H, SLAB, STOREY_H, WALL, at, box, corridorAt, cutHole, floorY, planCells } from './build.js';
+import { FLOOR_COUNT, PLAN_D, PLAN_W, ROOM_H, SLAB, STOREY_H, WALL, at, box, corridorAt, cutHole, floorY, hangSign, planCells } from './build.js';
 import type { Parts, Rect, RoomKind, RoomPlan } from './build.js';
 
 // ---------- What every floor shares: the shell, slabs, stairs and elevators ----------
@@ -36,6 +38,8 @@ const STAIRS: readonly Stairs[] = [
   { id: 'east', rect: [52, 16, 60, 21], entry: 'w', landing: 2, tread: 0.4 },
 ];
 const STEPS = STOREY_H / 2 / 0.2;
+// The solid wall between the two flights.
+const SPINE = 0.2;
 
 // Turns a stretch measured from the entry (u) and across it (v) into a plan rectangle inside the stairwell's walls.
 function stairRect({ rect: [x0, z0, x1, z1], entry }: Stairs, u0: number, u1: number, v0: number, v1: number): Rect {
@@ -49,7 +53,6 @@ const stairHole = (s: Stairs): Rect => { const { v0, v1, end } = inside(s); retu
 function buildStairs(s: Stairs): Box[] {
   const { v0, v1, end } = inside(s);
   const { width } = stairSize(s);
-  const SPINE = 0.2;
   const [a, b] = [s.landing, s.landing + STEPS * s.tread];
   const solids: Box[] = [];
   const add = (id: string, u0: number, u1: number, w0: number, w1: number, bottom: number, top: number, color = STEP) => {
@@ -74,6 +77,24 @@ function buildStairs(s: Stairs): Box[] {
   return solids;
 }
 
+// The smooth underside of every flight and landing that can be seen from the floor below: one slope under each flight,
+// meeting a flat piece under the landing. It runs just below the lowest corner of every step, so it hides them all and
+// never sits above anything a player could bump into. The first floor's flights are solid to the ground.
+function stairUndersides(s: Stairs): MapSlope[] {
+  const { v0, v1, end } = inside(s);
+  const half = stairSize(s).width / 2;
+  const [a, b] = [s.landing, s.landing + STEPS * s.tread];
+  const UNDER = 0.42;
+  return FLOORS.slice(1, -1).flatMap(floor => {
+    const y = floorY(floor);
+    const slope = (part: string, u0: number, y0: number, u1: number, y1: number, w0: number, w1: number): MapSlope => {
+      const end2 = (u: number, height: number) => { const [x0, z0, x1, z1] = stairRect(s, u, u, w0, w1); return at((x0 + x1) / 2, height - UNDER, (z0 + z1) / 2); };
+      return { id: `stairs-${s.id}-${floor}-under-${part}`, from: end2(u0, y0), to: end2(u1, y1), width: w1 - w0 };
+    };
+    return [slope('up', a, y, b, y + 2, half + SPINE / 2, v1), slope('half', b, y + 2, end, y + 2, v0, v1), slope('on', b, y + 2, a, y + 4, v0, half - SPINE / 2)];
+  });
+}
+
 export function buildShell(out: Parts) {
   const ground = box('ground', PLAN_W / 2, -SLAB / 2, PLAN_D / 2, PLAN_W, SLAB, PLAN_D, CONCRETE);
   const holes = STAIRS.map(stairHole);
@@ -91,7 +112,10 @@ export function buildShell(out: Parts) {
     box('outer-west', -out6 / 2, y, PLAN_D / 2, out6, h, PLAN_D, '#8a8f98'),
     box('outer-east', PLAN_W + out6 / 2, y, PLAN_D / 2, out6, h, PLAN_D, '#8a8f98'),
   );
-  for (const stairs of STAIRS) out.solids.push(...buildStairs(stairs));
+  for (const stairs of STAIRS) {
+    out.solids.push(...buildStairs(stairs));
+    out.slopes.push(...stairUndersides(stairs));
+  }
   for (const spec of TOWER_ELEVATORS) out.solids.push(...elevatorShaft(spec, -SLAB, TOP));
   // Solid piers beside the shafts fill the rest of the elevator bank.
   for (const [id, x0, x1] of [['west', SHAFTS[0], 27.8], ['east', 33.2, SHAFTS[2]]] as const) {
@@ -102,7 +126,7 @@ export function buildShell(out: Parts) {
 const NO_WINDOWS: readonly RoomKind[] = ['washroom', 'lift', 'stairs', 'locker', 'store', 'jail'];
 
 // Ceilings, lamps and outside windows for one floor. All of it is only drawn.
-export function dressFloor(floor: number, rooms: readonly RoomPlan[], out: Parts, ceiling = '#9aa09f') {
+export function dressFloor(floor: number, rooms: readonly RoomPlan[], out: Parts, trim: string, ceiling = '#9aa09f') {
   const y0 = floorY(floor);
   const add = (id: string, ...args: [number, number, number, number, number, number, string, Box['look']?]) => out.decor.push(box(`f${floor}-${id}`, ...args));
   const cover = box(`f${floor}-ceiling-`, PLAN_W / 2, y0 + ROOM_H - 0.005, PLAN_D / 2, PLAN_W, 0.01, PLAN_D, ceiling, 'glow');
@@ -114,11 +138,48 @@ export function dressFloor(floor: number, rooms: readonly RoomPlan[], out: Parts
     if (kind === 'lift' || kind === 'stairs') continue;
     const [nx, nz] = [Math.max(1, Math.round((x1 - x0) / 4)), Math.max(1, Math.round((z1 - z0) / 3.5))];
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) lamp(`${id}-${i}-${j}`, x0 + (x1 - x0) * (i + 0.5) / nx, z0 + (z1 - z0) * (j + 0.5) / nz);
-    // An air vent and a smoke detector.
+    // Shapes on the ceiling, by kind of room. All of it hangs well above a jumping player.
+    const [w, d, mx, mz] = [x1 - x0, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2];
+    const high = y0 + ROOM_H;
+    const ducts = kind === 'store' || kind === 'technical' || kind === 'jail';
+    // A frame `inset` from the walls, `wide` across and `drop` deep.
+    const frame = (part: string, inset: number, wide: number, drop: number, color: string, look?: Box['look']) => {
+      for (const s of [-1, 1]) {
+        add(`${part}-${id}-x${s}`, mx, high - drop / 2, mz + s * (d / 2 - inset), w - 2 * inset + wide, drop, wide, color, look);
+        add(`${part}-${id}-z${s}`, mx + s * (w / 2 - inset), high - drop / 2, mz, wide, drop, d - 2 * inset - wide, color, look);
+      }
+    };
+    if (kind === 'office' || kind === 'meeting' || kind === 'lounge') frame('cornice', WALL / 2 + 0.04, 0.08, 0.1, trim);
+    if (kind === 'meeting') frame('cove', 0.62, 0.1, 0.07, '#fff3cf', 'glow');
+    if (kind === 'open' || kind === 'garden' || kind === 'lounge') {
+      // No light reaches a face that points down, so each has a plate of its own color below.
+      const [color, under] = kind === 'lounge' || floor === 1 ? ['#6b4a32', '#4d3524'] : [trim, '#4a5a68'];
+      for (let i = 1; i < nx; i++) {
+        add(`beam-${id}-${i}`, x0 + w * i / nx, high - 0.1, mz, 0.24, 0.2, d - WALL, color);
+        add(`beam-${id}-${i}-under`, x0 + w * i / nx, high - 0.203, mz, 0.24, 0.006, d - WALL, under, 'glow');
+      }
+    }
+    if (ducts) {
+      // A metal duct between the rows of lamps, with joints, and two pipes beside it.
+      const along = w >= d;
+      const [rows, deep, length] = along ? [nz, d, w - WALL] : [nx, w, d - WALL];
+      const off = (along ? z0 : x0) + deep * (rows > 1 ? 1 / rows : 0.2);
+      const pipe = (part: string, shift: number, wide: number, drop: number, tall: number, color: string, at2 = along ? mx : mz, long = length, look?: Box['look']) =>
+        add(`${part}-${id}`, along ? at2 : off + shift, high - drop - tall / 2, along ? off + shift : at2, along ? long : wide, tall, along ? wide : long, color, look);
+      pipe('duct', 0, 0.45, 0.06, 0.28, '#a3abb0');
+      pipe('duct-under', 0, 0.45, 0.34, 0.006, '#6f777c', undefined, undefined, 'glow');
+      const joints = Math.floor(length / 1.6);
+      for (let i = 1; i <= joints; i++) pipe(`duct-joint${i}`, 0, 0.5, 0.04, 0.32, '#858e94', (along ? mx : mz) - length / 2 + i * length / (joints + 1), 0.06);
+      pipe('pipe-red', 0.4, 0.06, 0.1, 0.06, '#b23a2e');
+      pipe('pipe-blue', 0.52, 0.05, 0.1, 0.05, '#3f6f93');
+    }
+    // An air vent, where there is no duct, and a smoke detector.
     const [vx, vz] = [x0 + 1, z0 + 1];
-    add(`vent-${id}`, vx, y0 + ROOM_H - 0.02, vz, 0.6, 0.02, 0.6, '#7d8484', 'glow');
-    for (let i = 0; i < 4; i++) add(`vent-${id}-${i}`, vx, y0 + ROOM_H - 0.034, vz - 0.21 + i * 0.14, 0.52, 0.012, 0.05, '#aeb4b3', 'glow');
-    add(`smoke-${id}`, (x0 + x1) / 2 + 0.95, y0 + ROOM_H - 0.035, (z0 + z1) / 2, 0.14, 0.05, 0.14, '#f3f3ee', 'glow');
+    if (!ducts) {
+      add(`vent-${id}`, vx, y0 + ROOM_H - 0.02, vz, 0.6, 0.02, 0.6, '#7d8484', 'glow');
+      for (let i = 0; i < 4; i++) add(`vent-${id}-${i}`, vx, y0 + ROOM_H - 0.034, vz - 0.21 + i * 0.14, 0.52, 0.012, 0.05, '#aeb4b3', 'glow');
+    }
+    add(`smoke-${id}`, ducts ? x0 + 0.6 : mx + 0.95, high - 0.035, ducts ? z0 + 0.5 : mz, 0.14, 0.05, 0.14, '#f3f3ee', 'glow');
     if (NO_WINDOWS.includes(kind)) continue;
     const pane = (side: string, alongX: boolean, line: number, from: number, until: number) => {
       const n = Math.floor((until - from) / 3);
@@ -139,13 +200,18 @@ export function dressFloor(floor: number, rooms: readonly RoomPlan[], out: Parts
   }
 }
 
+// Hangs a floor's camera from the ceiling.
+export function mountCamera(floor: number, camera: CameraAnchor, out: Parts) {
+  out.decor.push(...cameraMount(camera, floorY(floor) + ROOM_H));
+}
+
 // The floor's number, in the elevator lobby and beside each side staircase.
 export function floorSigns(floor: number, name: string, out: Parts) {
   const y = floorY(floor) + 2;
   const sign = (id: string, text: string, x: number, z: number, facing: { x: number; z: number }, width: number) =>
-    out.signs.push({ id: `f${floor}-floor-${id}`, text, position: at(x, y, z), facing, width, height: 0.6, color: '#1b2330' });
-  sign('lobby', `${floor}  ${name}`, 34 - WALL / 2 - 0.012, 6, { x: -1, z: 0 }, 2.6);
-  for (const [id, x0] of [['west', 8 + WALL / 2 + 0.012], ['east', 52 - WALL / 2 - 0.012]] as const) {
-    sign(id, `Floor ${floor}`, x0, id === 'west' ? 18.55 : 20.5, { x: id === 'west' ? 1 : -1, z: 0 }, 0.75);
+    hangSign(out, { id: `f${floor}-floor-${id}`, text, x, y, z, facing, width, height: 0.6, color: '#1b2330' });
+  sign('lobby', `${floor}  ${name}`, 34 - WALL / 2, 6, { x: -1, z: 0 }, 2.6);
+  for (const [id, x0] of [['west', 8 + WALL / 2], ['east', 52 - WALL / 2]] as const) {
+    sign(id, `Floor ${floor}`, x0, id === 'west' ? 18.55 : 20.42, { x: id === 'west' ? 1 : -1, z: 0 }, 0.75);
   }
 }

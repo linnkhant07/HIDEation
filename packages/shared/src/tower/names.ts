@@ -25,6 +25,28 @@ export const ROOM_NAMES = {
   accounts: 'Accounts',
   locker1B: 'Locker room 1B',
   archive: 'Archive',
+  // Floor 2
+  openNorth: 'Open plan north',
+  filing: 'Filing room',
+  printHub: 'Print and copy hub',
+  quiet: 'Quiet office',
+  locker2A: 'Locker room 2A',
+  meeting2A: 'Meeting room 2A',
+  meeting2B: 'Meeting room 2B',
+  breakout: 'Breakout lounge',
+  manager: 'Manager office',
+  locker2B: 'Locker room 2B',
+  team: 'Team room',
+  project: 'Project room',
+  privateOffice: 'Private office',
+  cubicleHall: 'Cubicle hall',
+  breakKitchen: 'Break kitchen',
+  sales: 'Sales floor',
+  female2: 'Female washroom',
+  male2: 'Male washroom',
+  openSouth: 'Open plan south',
+  records: 'Records archive',
+  payroll: 'HR and payroll',
 } as const;
 
 // What each floor is called on its signs.
