@@ -305,6 +305,22 @@ test('uses office lockers in third and first person, switching views without mov
   const there = await read();
   // Release the mouse first, like Escape does: while it is grabbed, moving it to the button would turn the view.
   await page.evaluate(() => document.exitPointerLock());
+  // Chrome refuses the mouse for a moment after Escape. A click in that time still gets the player back in.
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    canvas.requestPointerLock = () => {
+      Reflect.deleteProperty(canvas, 'requestPointerLock');
+      return Promise.reject(new DOMException('Too soon after Escape', 'SecurityError'));
+    };
+  });
+  const captured = () => page.evaluate(() => document.pointerLockElement !== null);
+  const offered = await promptText(page);
+  const view3d = (await page.locator('canvas').boundingBox())!;
+  await page.mouse.click(view3d.x + view3d.width / 2, view3d.y + view3d.height / 2);
+  expect(await captured()).toBe(false);
+  await expect.poll(captured, { timeout: 4000 }).toBe(true);
+  expect(await promptText(page)).toBe(offered);
+  await page.evaluate(() => document.exitPointerLock());
   await camera.click();
   await expect(camera).toHaveAttribute('data-camera', 'third');
   await page.waitForTimeout(600);

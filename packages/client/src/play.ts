@@ -13,6 +13,7 @@ import type { PracticeState } from '@hop/shared/state';
 import { isHunt, roomMap } from './network';
 import type { PracticeConnection } from './network';
 import { createYard } from './yard';
+import { createMouseGrab } from './mouse-grab';
 import { PlayerTrail } from './player-trail';
 import type { LockerSnapshot } from './locker-view';
 import { cameraMode, clampPitch, modeBlend, stepBlend } from './camera';
@@ -418,6 +419,11 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       return list;
     });
   }
+  const mouse = createMouseGrab({
+    request: canvas.requestPointerLock && (() => canvas.requestPointerLock()),
+    held: () => document.pointerLockElement === canvas,
+    wanted: () => !disposed && !overlay().paused,
+  });
   function resetKeys() { keys.clear(); dragging = false; }
   function rotate(dx: number, dy: number) {
     yaw = Math.atan2(Math.sin(yaw - dx), Math.cos(yaw - dx));
@@ -425,32 +431,26 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   }
   // Right click does nothing in the game and never opens the browser menu over it.
   function contextMenu(event: Event) { event.preventDefault(); }
-  // Set once the browser refuses to lock the mouse: from then on every left click is a use, and dragging turns.
-  let lockRefused = false;
   // Left click is the second use button. While the mouse is free, the first click only grabs it for looking
   // around, so clicking into the game never opens a door by accident.
   function pointerDown(event: PointerEvent) {
     if (event.button !== 0 || overlay().paused) return;
     dragging = true;
-    if (document.pointerLockElement === canvas || lockRefused || !canvas.requestPointerLock) {
-      use();
-      return;
-    }
-    try {
-      void Promise.resolve(canvas.requestPointerLock()).catch(() => { lockRefused = true; });
-    } catch { lockRefused = true; }
+    if (mouse.click()) use();
   }
   function pointerMove(event: PointerEvent) {
     if (!overlay().paused && (dragging || document.pointerLockElement === canvas)) rotate(event.movementX * 0.0032, event.movementY * 0.0025);
   }
   function pointerUp() { dragging = false; }
   function lockChange() {
+    mouse.changed();
     if (!document.pointerLockElement) resetKeys();
   }
 
   window.addEventListener('keydown', keyDown);
   window.addEventListener('keyup', keyUp);
   window.addEventListener('blur', resetKeys);
+  window.addEventListener('blur', mouse.cancel);
   canvas.addEventListener('pointerdown', pointerDown);
   canvas.addEventListener('contextmenu', contextMenu);
   window.addEventListener('pointerup', pointerUp);
@@ -605,6 +605,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
     window.removeEventListener('blur', resetKeys);
+    window.removeEventListener('blur', mouse.cancel);
+    mouse.cancel();
     canvas.removeEventListener('pointerdown', pointerDown);
     canvas.removeEventListener('contextmenu', contextMenu);
     window.removeEventListener('pointerup', pointerUp);
