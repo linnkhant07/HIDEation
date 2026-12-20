@@ -67,13 +67,29 @@ export const deskReach = (desk: DeskSpec): Vec3 =>
 // `feet` is the avatar's origin on the floor, under the hips; HIP_SHIFT puts the
 // figure in the middle of the cavity. `lookYaw` is where the view starts: straight out through the open side.
 // The client's pose (avatar.ts) and its test keep the figure inside deskCavity.
-export const HIP_SHIFT = 0.44;
+export const HIP_SHIFT = 0.45;
 export function deskHidingSpot(desk: DeskSpec): { feet: Vec3; bodyYaw: number; lookYaw: number } {
   return {
     feet: { x: desk.center.x - HIP_SHIFT, y: desk.center.y + 0.02, z: desk.center.z },
     bodyYaw: Math.PI / 2,
     // Yaw 0 looks toward -z; an open side toward +z is looked out of at yaw pi.
     lookYaw: desk.facing === 1 ? Math.PI : 0,
+  };
+}
+
+// How far a hider's head turns from straight out through the open side, in radians: to either side, and up or down. The
+// hider's own view, the head everyone sees and the server all keep to this.
+export const DESK_LOOK = { yaw: Math.PI / 3, pitch: 70 * Math.PI / 180 } as const;
+
+// Turns a hider's look by `turn` and keeps it within DESK_LOOK of the desk's open side. A turn stops at the limit, however
+// large it is; a look that starts beyond it comes back to the nearer side.
+export function deskLook(desk: DeskSpec, look: { yaw: number; pitch: number }, turn = { yaw: 0, pitch: 0 }) {
+  const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+  const limit = (angle: number, max: number) => Math.min(max, Math.max(-max, angle));
+  const { lookYaw } = deskHidingSpot(desk);
+  return {
+    yaw: wrap(lookYaw + limit(wrap(look.yaw - lookYaw) + turn.yaw, DESK_LOOK.yaw)),
+    pitch: limit(look.pitch + turn.pitch, DESK_LOOK.pitch),
   };
 }
 

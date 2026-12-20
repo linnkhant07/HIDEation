@@ -4,7 +4,7 @@ import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterEach, expect, it } from 'vitest';
 import {
-  HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAYERS, ROOM_TYPE, deskExitSpots, deskHidingSpot, deskReach,
+  HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAYERS, ROOM_TYPE, DESK_LOOK, deskExitSpots, deskHidingSpot, deskReach,
   workstation,
 } from '@hop/shared';
 import type { Box, DeskRequest, DeskSpec, MapDefinition, Movement, Vec3 } from '@hop/shared';
@@ -107,15 +107,20 @@ it('lays a player under a desk, shows them there to everyone, keeps them still, 
   // Walking does nothing while under the desk, and nothing sinks or drifts, but looking round still turns the view.
   const before = { ...feet(host) };
   for (let i = 0; i < 20; i++) {
-    host.send('input', { ...IDLE, z: -1, x: 1, yaw: 0.5, pitch: 0.4, seq: nextSeq(host) });
+    host.send('input', { ...IDLE, z: -1, x: 1, yaw: spot.lookYaw - 0.5, pitch: 0.4, seq: nextSeq(host) });
     await delay(34);
   }
   await delay(150);
   expect(near(feet(host), before, 0.001)).toBe(true);
   expect(feet(host).y).toBeCloseTo(before.y, 3);
-  expect(feet(host).yaw).toBeCloseTo(0.5, 2);
+  expect(feet(host).yaw).toBeCloseTo(spot.lookYaw - 0.5, 2);
   // Others see where the hider looks, up and down too.
   expect(feet(guest, host.sessionId).pitch).toBeCloseTo(0.4, 2);
+
+  // A client that asks to look behind itself is stopped at the neck's limits, for everyone.
+  host.send('input', { ...IDLE, yaw: spot.lookYaw - 3, pitch: 1.5, seq: nextSeq(host) });
+  await poll(() => Math.abs(feet(guest, host.sessionId).yaw - (spot.lookYaw - DESK_LOOK.yaw)) < 0.01).toBe(true);
+  expect(feet(guest, host.sessionId).pitch).toBeCloseTo(DESK_LOOK.pitch, 2);
 
   // The guest cannot squeeze under the same desk, and the hider cannot take a second one.
   await hide(guest, A.desk);

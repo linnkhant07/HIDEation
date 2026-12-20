@@ -2,7 +2,7 @@ import {
   CAR_BUTTON_SIZE, FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, callButtonAt, callButtonLabel, carButtonLabel,
   EXIT_PROMPT, HIDE_PROMPT, canHideIn, carButtons, distance, doorPrompt, facesTarget, hidingSpot, huntMovementSpeeds,
   insideCar, itemType, lockerAction, lockerPrompt, lockerReach,
-  DESK_EXIT_PROMPT, DESK_HIDE_PROMPT, deskHidingSpot, deskReach,
+  DESK_EXIT_PROMPT, DESK_HIDE_PROMPT, deskHidingSpot, deskLook, deskReach,
 } from '@hop/shared';
 import type {
   DeskRequest, DeskSpec, ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
@@ -215,7 +215,10 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       if (mine !== underDesk) {
         underDesk = mine;
         const spec = mine ? deskSpecs.get(mine) : undefined;
-        if (spec) yaw = deskHidingSpot(spec).lookYaw;
+        if (spec) {
+          yaw = deskHidingSpot(spec).lookYaw;
+          pitch = 0;
+        }
       }
     }
     if (state.lockers) {
@@ -426,6 +429,12 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   });
   function resetKeys() { keys.clear(); dragging = false; }
   function rotate(dx: number, dy: number) {
+    // Under a desk only the head turns, in either perspective, and it stops where a neck does.
+    const desk = underDesk && deskSpecs.get(underDesk);
+    if (desk) {
+      ({ yaw, pitch } = deskLook(desk, { yaw, pitch }, { yaw: -dx, pitch: dy }));
+      return;
+    }
     yaw = Math.atan2(Math.sin(yaw - dx), Math.cos(yaw - dx));
     pitch = clampPitch(cameraMode.get(), pitch + dy);
   }
@@ -513,7 +522,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const mode = cameraMode.get();
     cameraBlend = stepBlend(cameraBlend, mode, dt);
     // Ease the view into the new perspective's look-up and look-down limits instead of snapping.
-    pitch += (clampPitch(mode, pitch) - pitch) * Math.min(1, dt * 10);
+    // Under a desk both share the neck's limits (see rotate).
+    if (!underDesk) pitch += (clampPitch(mode, pitch) - pitch) * Math.min(1, dt * 10);
     const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
     if (lifts.size) yard.showElevators(lifts, liftPower);
     // This frame's aim boxes, placed before drawing so the aim below sees them where they are now.

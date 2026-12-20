@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
-import { deskHidingSpot } from '@hop/shared';
+import { deskHidingSpot, deskLook } from '@hop/shared';
 import type { CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
@@ -14,7 +14,7 @@ import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
 import { blendPose, deskPose, firstPersonPose, lockerPose, thirdPersonPose } from './camera';
-import { createAvatar, poseUnderDesk } from './avatar';
+import { createAvatar, eyesOf, poseUnderDesk } from './avatar';
 import type { Avatar } from './avatar';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
@@ -291,6 +291,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       }
       const root = actor.root;
       root.visible = true;
+      actor.head.visible = true;
       // A hider shut in a closed locker keeps their body (the door hides it) but not the name tag above it.
       for (const child of root.children) if (child.userData.nameplate) child.visible = !concealed.has(player.id);
       const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
@@ -305,7 +306,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
       root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk && jumped ? 1 : blend);
       root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak && !desk ? 0.77 : 1, blend);
-      if (poseUnderDesk(actor, desk?.facing, player, dt)) {
+      if (poseUnderDesk(actor, desk?.facing, desk ? deskLook(desk, player) : player, dt)) {
         actor.stride = 0;
         if (isLocal) {
           local = root.position;
@@ -356,8 +357,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const crouch = localRoot?.scale.y ?? 1;
       const third = thirdPersonPose(local, yaw, pitch);
       // Hidden in a locker, third person looks out over the hider's head from inside it (no wall check needed).
-      const pose = underDesk
-        ? blendPose(deskPose(underDesk, yaw, pitch, 'first'), deskPose(underDesk, yaw, pitch, 'third'), cameraBlend)
+      const own = actors.get(localId)!;
+      const face = underDesk && eyesOf(own);
+      const pose = underDesk && face
+        ? blendPose(deskPose(underDesk, yaw, pitch, 'first', face), deskPose(underDesk, yaw, pitch, 'third', face), cameraBlend)
         : blendPose(firstPersonPose(local, yaw, pitch, crouch), hiding ? lockerPose(hiding, yaw, pitch) : third, cameraBlend);
       eye.set(pose.eye.x, pose.eye.y, pose.eye.z);
       let hit: THREE.Intersection | undefined;
@@ -378,7 +381,11 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       else camera.position.lerp(eye, 1 - Math.exp(-28 * dt));
       camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
       // Hide your own body once the camera is close enough to see inside it.
-      if (localRoot) localRoot.visible = cameraBlend > 0.35;
+      const outside = cameraBlend > 0.35;
+      // Lying under a desk, first person sees its own body, all but the head it looks out of.
+      const ownBody = !!underDesk && own.tuck === 1 && cameraBlend === 0;
+      if (localRoot) localRoot.visible = outside || ownBody;
+      own.head.visible = outside || !ownBody;
       cameraReady = true;
     } else {
       camera.position.set(24, 20, 25);

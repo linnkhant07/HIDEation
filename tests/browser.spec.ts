@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { OFFICE_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
+import { DESK_LOOK, OFFICE_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
 import { PITCH_LIMITS, firstPersonPose, thirdPersonPose } from '../packages/client/src/camera.js';
@@ -426,7 +426,31 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     await expect(camera).toHaveAttribute('data-camera', 'first');
     await page.waitForTimeout(600);
     await page.screenshot({ path: info.outputPath('desk-hidden-first.png') });
+
+    // Throwing the mouse far past each limit stops the view there, never round the back. Positive x turns toward the
+    // feet at this desk, where the hider sees their own body.
+    const offset = async () => {
+      const [yaw, pitch] = await host.view();
+      return [Math.atan2(Math.sin(yaw - Math.PI), Math.cos(yaw - Math.PI)), pitch];
+    };
+    const push = async (x: number, y: number, name: string) => {
+      await look(page, x * 1500, y * 1500);
+      for (const [index, goal] of [-x * DESK_LOOK.yaw, y * DESK_LOOK.pitch].entries()) {
+        if (goal) await expect.poll(async () => (await offset())[index]).toBeCloseTo(goal, 3);
+      }
+      await page.screenshot({ path: info.outputPath(`desk-first-${name}.png`) });
+    };
+    await push(1, 0, 'feet-side');
+    await push(0, 1, 'feet-side-down');
+    await push(-1, 0, 'head-side-down');
+    await push(0, -1, 'head-side-up');
+    await host.turnTo(Math.PI, 0.9);
+    await page.screenshot({ path: info.outputPath('desk-first-down.png') });
     await page.keyboard.press('KeyV');
+    await expect(camera).toHaveAttribute('data-camera', 'third');
+    // Third person keeps to the same limits.
+    await push(1, 1, 'then-third');
+    await push(-1, -1, 'then-third-up');
 
     // A second player walks over: they see the hider lying under the desk, from in front past the chair and from
     // behind it, and are offered nothing there.
@@ -447,6 +471,12 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     await guest.waitForTimeout(400);
     await guest.screenshot({ path: info.outputPath('desk-seen-front.png') });
     await expect(guest.getByTestId('hide-prompt')).toHaveCount(0);
+    for (const [name, x, y] of [['feet-down', 1, 1], ['head-side-up', -1, -1]] as const) {
+      await look(page, x * 1500, y * 1500);
+      await expect.poll(async () => Math.abs((await offset())[0])).toBeCloseTo(DESK_LOOK.yaw, 3);
+      await guest.waitForTimeout(500);
+      await guest.screenshot({ path: info.outputPath(`desk-seen-${name}.png`) });
+    }
     await seeker.walk('x', desk.center.x + 1.6);
     await seeker.walk('z', desk.center.z - 1.6);
     await seeker.aimAt({ ...desk.center, y: desk.center.y + 0.3 });
@@ -464,6 +494,10 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     await expect(page.getByTestId('hide-prompt')).toHaveCount(0);
     await page.waitForTimeout(600);
     await page.screenshot({ path: info.outputPath('desk-left.png') });
+    // Standing again, the view turns all the way round.
+    await host.turnTo(0, 0);
+    const [yaw] = await host.view();
+    expect(Math.abs(yaw)).toBeLessThan(0.01);
     expect(errors).toEqual([]);
   } finally {
     await other.close();

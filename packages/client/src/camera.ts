@@ -1,4 +1,4 @@
-import { deskBody, deskCavity } from '@hop/shared';
+import { deskCavity } from '@hop/shared';
 import type { DeskSpec, LockerSpec, Vec3 } from '@hop/shared';
 
 export type CameraMode = 'first' | 'third';
@@ -23,6 +23,8 @@ const BACK = 4.7;
 const SHOULDER = 0.72;
 const AIM_OFFSET = 0.58;
 const LOOK_DISTANCE = 5;
+// The closest first person under a desk comes to the floor, desktop and panels: more than the near plane's corners reach.
+const DESK_EYE_ROOM = 0.1;
 
 export type CameraPose = { eye: Vec3; target: Vec3 };
 
@@ -80,15 +82,19 @@ export function lockerPose(locker: LockerSpec, yaw: number, pitch: number): Came
   };
 }
 
-// Lying under a desk, looking out the way the hider looks. First person sees from the hider's face.
+// Lying under a desk, looking out the way the hider looks. First person sees from `face`, the
+// drawn head's eyes (eyesOf in avatar.ts), kept inside the space under the desk while the body is still lying down.
 // Third person sits in the corner of the cavity at the feet end, just under the desktop, and looks past the body.
 // Neither leaves the desk.
-export function deskPose(desk: DeskSpec, yaw: number, pitch: number, mode: CameraMode): CameraPose {
+export function deskPose(desk: DeskSpec, yaw: number, pitch: number, mode: CameraMode, face: Vec3): CameraPose {
   const { center, size } = deskCavity(desk);
-  const [, head] = deskBody(desk);
   const open = center.z + desk.facing * (size.z / 2 - 0.12);
+  const inside = (axis: 'x' | 'y' | 'z') => {
+    const room = size[axis] / 2 - DESK_EYE_ROOM;
+    return Math.min(center[axis] + room, Math.max(center[axis] - room, face[axis]));
+  };
   const eye = mode === 'first'
-    ? { ...head, z: head.z + desk.facing * 0.2 }
+    ? { x: inside('x'), y: inside('y'), z: inside('z') }
     : { x: center.x - size.x / 2 + 0.1, y: desk.center.y + size.y - 0.06, z: open };
   const flat = Math.cos(pitch);
   return {

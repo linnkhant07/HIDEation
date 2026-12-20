@@ -15,6 +15,8 @@ export type Avatar = {
   head: THREE.Group;
   upper: THREE.Group;
   pack: THREE.Mesh;
+  // Folded in front of the chest, and only there under a desk: the standing figure has none.
+  arms: THREE.Group;
   legs: { hip: THREE.Group; knee: THREE.Group }[];
   phase: number;
   stride: number;
@@ -24,21 +26,53 @@ export type Avatar = {
   side: 1 | -1;
 };
 
+// The torso's capsule: its radius, and the heights of its two end centres.
+const TORSO = { radius: 0.31, low: 0.57, high: 1.11 };
+const HEAD_Y = 1.46;
+
+// Each arm's shoulder, elbow and hand, in the upper body's space. Lying down, -x is whichever side is toward the floor
+// once setTuck has mirrored them: that hand rests on the floor below the chin, the other in front of the chest.
+const ARMS = [
+  [[-0.2, 1.05, -0.14], [-0.25, 0.98, -0.32], [-0.25, 1.38, -0.33]],
+  [[0.2, 1.05, -0.14], [0.12, 0.84, -0.36], [-0.04, 1.14, -0.36]],
+] as const;
+const ARM_RADIUS = 0.05;
+
+function createArms(suit: THREE.Material, dark: THREE.Material) {
+  const arms = new THREE.Group();
+  for (const points of ARMS) {
+    const [shoulder, elbow, hand] = points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    for (const [from, to] of [[shoulder, elbow], [elbow, hand]]) {
+      const along = to.clone().sub(from);
+      const part = new THREE.Mesh(new THREE.CapsuleGeometry(ARM_RADIUS, along.length(), 4, 8), suit);
+      part.position.copy(from).add(to).multiplyScalar(0.5);
+      part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
+      arms.add(part);
+    }
+    const glove = new THREE.Mesh(new THREE.SphereGeometry(ARM_RADIUS + 0.01, 8, 6), dark);
+    glove.position.copy(hand);
+    arms.add(glove);
+  }
+  arms.visible = false;
+  return arms;
+}
+
 export function createAvatar(color: number): Avatar {
   const root = new THREE.Group();
   const suit = new THREE.MeshStandardMaterial({ color });
   const dark = new THREE.MeshStandardMaterial({ color: 0x212b22 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.31, 0.54, 4, 8), suit);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(TORSO.radius, TORSO.high - TORSO.low, 4, 8), suit);
   body.position.y = 0.84;
   const head = new THREE.Group();
-  head.position.y = 1.46;
+  head.position.y = HEAD_Y;
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.13, 0.14), dark);
   visor.position.set(0, 0, -0.21);
   head.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), suit), visor);
   const pack = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.36, 0.19), dark);
   pack.position.set(0, 0.95, 0.28);
   const upper = new THREE.Group();
-  upper.add(body, head, pack);
+  const arms = createArms(suit, dark);
+  upper.add(body, head, pack, arms);
   const figure = new THREE.Group();
   root.add(figure);
   const legs = [-1, 1].map(side => {
@@ -56,7 +90,7 @@ export function createAvatar(color: number): Avatar {
     return { hip, knee };
   });
   figure.add(upper);
-  return { root, figure, head, upper, pack, legs, phase: 0, stride: 0, tuck: 0, side: 1 };
+  return { root, figure, head, upper, pack, arms, legs, phase: 0, stride: 0, tuck: 0, side: 1 };
 }
 
 // ---------- Hiding under a desk ----------
@@ -65,13 +99,15 @@ export function createAvatar(color: number): Avatar {
 // boots tucked toward the seat. The head turns to look where the hider looks. Every part stays inside the desk's cavity
 // (tests/desk-layout.test.ts).
 
-// How far the torso tips back from upright, how far the hips drop toward the floor, the thigh's swing forward from
+// How far the torso tips back from upright, how far the torso's hip end drops, the thigh's swing forward from
 // hanging straight down, and the knee's bend back from straight.
-export const DESK_POSE = { recline: 1.46, drop: 0.18, thigh: 2.65, knee: -2.9 } as const;
+export const DESK_POSE = { recline: 1.46, drop: 0.18, thigh: 2.8, knee: -2.9 } as const;
 // Once rolled onto its side: how high the middle of the body lies, and how far the spine moves back from the open side.
 const LYING = { height: 0.32, back: 0.35 };
-// How far the head can turn from straight ahead. Looking further back than this, it stops here.
-export const NECK_LIMIT = 1.75;
+// The furthest the head ever turns from straight ahead: just past the corners of DESK_LOOK's range,
+// as seen from the slightly reclined chest. Looks are already kept within that range (deskLook); this holds while
+// getting up, when the player looks freely again.
+export const NECK_LIMIT = 1.45;
 export type Look = Readonly<{ yaw: number; pitch: number }>;
 // Seconds for the body to settle into the pose (and to get up again).
 const TUCK_SECONDS = 0.3;
@@ -120,12 +156,33 @@ export function setTuck(avatar: Avatar, tuck: number, look: Look) {
   avatar.figure.position.set(avatar.side * LYING.back * t, LYING.height * t, 0);
   // The backpack would push through the back of the desk: it folds away flat while tucked.
   avatar.pack.visible = t < 0.5;
+  // The arms are there once it lies down, with the lower one always on the floor side.
+  avatar.arms.visible = t >= 0.5;
+  avatar.arms.scale.x = avatar.side;
   for (const leg of avatar.legs) {
-    leg.hip.position.y = HIP_Y - drop * t;
     leg.hip.rotation.x = thigh * t;
     leg.knee.rotation.x = knee * t;
   }
   turnHead(avatar, look, t);
+}
+
+// Where first person sees from under a desk: the front of the drawn head, the way it faces, level with its middle as
+// when standing. Looking toward the feet that point nears the torso, so it is kept clear of it.
+const EYE_FORWARD = 0.24;
+const EYE_CLEARANCE = 0.14;
+export function eyesOf(avatar: Avatar): { x: number; y: number; z: number } {
+  const ahead = facingOf(avatar.head);
+  const flat = Math.hypot(ahead.x, ahead.z) || 1;
+  const eyes = avatar.head.getWorldPosition(new THREE.Vector3());
+  eyes.x += ahead.x / flat * EYE_FORWARD;
+  eyes.z += ahead.z / flat * EYE_FORWARD;
+  avatar.upper.worldToLocal(eyes);
+  const spine = new THREE.Vector3(0, THREE.MathUtils.clamp(eyes.y, TORSO.low, TORSO.high), 0);
+  const away = eyes.clone().sub(spine);
+  const clear = TORSO.radius + EYE_CLEARANCE;
+  if (away.length() < clear) eyes.copy(spine).add(away.setLength(clear));
+  const { x, y, z } = avatar.upper.localToWorld(eyes);
+  return { x, y, z };
 }
 
 // Every vertex of the avatar's visible meshes, in world space, as it is posed now. For tests and checks: the posed body
@@ -143,6 +200,28 @@ export function avatarPoints(avatar: Avatar): { x: number; y: number; z: number 
     }
   });
   return points;
+}
+
+// How much of a 16:10 view (0 to 1) from `eye` toward `target` each part of the avatar's own body fills, counting only
+// what is in front. For tests.
+export function bodyInView(avatar: Avatar, eye: THREE.Vector3Like, target: THREE.Vector3Like) {
+  avatar.root.updateMatrixWorld(true);
+  const camera = new THREE.PerspectiveCamera(58, 1.6, 0.05, 10);
+  camera.position.copy(eye);
+  camera.lookAt(target.x, target.y, target.z);
+  camera.updateMatrixWorld();
+  const parts = { torso: [avatar.upper.children[0]], arms: [avatar.arms], legs: avatar.legs.map(leg => leg.hip) };
+  const owner = new Map<THREE.Object3D, keyof typeof parts>();
+  for (const key of ['torso', 'arms', 'legs'] as const) for (const part of parts[key]) part.traverse(node => owner.set(node, key));
+  const share = { torso: 0, arms: 0, legs: 0 };
+  const ray = new THREE.Raycaster();
+  const [columns, rows] = [40, 25];
+  for (let i = 0; i < columns; i++) for (let j = 0; j < rows; j++) {
+    ray.setFromCamera(new THREE.Vector2((2 * i + 1) / columns - 1, (2 * j + 1) / rows - 1), camera);
+    const hit = ray.intersectObjects(Object.values(parts).flat(), true)[0];
+    if (hit) share[owner.get(hit.object)!] += 1 / (columns * rows);
+  }
+  return share;
 }
 
 // The direction a part of the avatar faces, in world space. For tests.

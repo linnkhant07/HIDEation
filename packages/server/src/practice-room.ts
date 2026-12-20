@@ -309,10 +309,12 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       const session = this.sessions.get(id)!;
       const input = session.queue.shift();
       // A hider under a desk lies still where the server put them, out of the physics: their standing body would
-      // overlap the desktop. They may still look round.
+      // overlap the desktop. They may still look round, as far as their neck turns.
       if (this.desks.hidingUnder(id)) {
         Object.assign(player, { speed: 0, movement: 'idle', sneak: false, verticalSpeed: 0, grounded: true });
-        if (input) Object.assign(player, { yaw: input.yaw, pitch: input.pitch ?? 0, ack: input.seq });
+        if (input) {
+          Object.assign(player, this.desks.look(id, { yaw: input.yaw, pitch: input.pitch ?? 0 }), { ack: input.seq });
+        }
         continue;
       }
       // Players watching CCTV stand still at the monitor, and hiders stand still in their locker. Both may look round.
