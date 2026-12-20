@@ -11,7 +11,7 @@ Use Node.js 22.12+ on the 22.x line, or Node.js 24+, and pnpm 10.34.9.
 pnpm dev
 ```
 
-Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view once to look with the mouse (Escape releases it) or use the arrow keys, Shift to sprint, C to sneak, E or left click to use whatever the prompt shows (doors, lockers, stations, rescue, exits), H to hide in or leave a large office locker, F to tag as a seeker, Tab for the inventory, and V to switch between first and third person. The development game server listens on port 2567.
+Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view once to look with the mouse (Escape releases it) or use the arrow keys, Shift to sprint, C to sneak, E or left click to use whatever the prompt shows (doors, lockers, stations, rescue, exits), H to hide in or leave a large office locker, F to tag the hider under the center dot as a seeker, Tab for the inventory, and V to switch between first and third person. The development game server listens on port 2567.
 
 For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the room code. The devices must be on the same network and able to reach TCP ports 5173 and 2567. The browser uses the page’s hostname for the game server.
 

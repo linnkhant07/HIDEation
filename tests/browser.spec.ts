@@ -167,10 +167,27 @@ test('shows host match settings and gives both players capture audio in a duel',
     const target = await controls(hider).read();
     await seeker.bringToFront();
     await seeker.keyboard.press('KeyF');
-    await expect(seeker.getByRole('status')).toContainText('No capture target in reach.');
-    const { walk } = controls(seeker);
+    await expect(seeker.getByRole('status')).toContainText('Put the center dot on a hider up close to tag.');
+    const { walk, turnTo, aimAt } = controls(seeker);
     await walk('x', target[0]);
-    await walk('z', target[2] + 0.85);
+    await walk('z', target[2] + 1.2);
+    // Close enough, but turned away: no prompt, and F tags nobody.
+    const tag = seeker.getByRole('button', { name: /^F Tag / });
+    await turnTo(Math.PI, 0.34);
+    await expect(tag).toHaveCount(0);
+    await seeker.keyboard.press('KeyF');
+    await expect(seeker.getByRole('status')).toContainText('Put the center dot on a hider up close to tag.');
+    await expect(hider.getByText(/^hider · active/)).toBeVisible();
+    // With the center dot on the hider, in either view, the tag is offered and lands.
+    const chest = { x: target[0], y: target[1] + 1, z: target[2] };
+    await aimAt(chest);
+    await expect(tag).toBeVisible();
+    await seeker.screenshot({ path: info.outputPath('tag-third-person.png') });
+    await seeker.keyboard.press('KeyV');
+    await seeker.waitForTimeout(600);
+    await aimAt(chest);
+    await expect(tag).toBeVisible();
+    await seeker.screenshot({ path: info.outputPath('tag-first-person.png') });
     await seeker.keyboard.press('KeyF');
     await expect(hider.getByText(/^hider · jailed/)).toBeVisible();
     await expect(seeker.getByText('Seekers win')).toBeVisible();

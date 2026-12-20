@@ -6,7 +6,7 @@ import type { CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDef
 
 import { TELEPORT_DISTANCE } from './player-trail';
 import { createLockerViews } from './locker-view';
-import { createAim, createUseSpots, deskPartIds } from './aim';
+import { createAim, createPlayerAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
 import type { UseAction } from './interaction';
 import { createDoorViews } from './door-view';
@@ -151,7 +151,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const elevators = createElevatorViews(scene, map.elevators ?? []);
   const useSpots = createUseSpots(scene);
   const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots);
+  const playerAim = createPlayerAim([...solids, ...elevators.blockers, ...lockers.doors, ...doors.targets]);
   let aimReady = false;
+  let self = '';
 
   for (const room of map.id === OFFICE_MAP.id ? ROOMS : []) {
     const canvas = document.createElement('canvas');
@@ -383,6 +385,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.lookAt(0, 0, -1);
     }
     aimReady = !fixed && !!local;
+    self = localId;
     renderer.render(scene, camera);
   }
 
@@ -392,9 +395,17 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     return lockerAim.fromCamera(camera);
   }
 
+  // The other players under the center of the screen, nearest first, as last drawn.
+  function aimPlayers() {
+    if (!aimReady) return [];
+    return playerAim.fromCamera(camera, Array.from(actors).filter(([id]) => id !== self).map(([id, { root }]) =>
+      ({ id, feet: root.position.clone(), height: root.scale.y, desk: underDesks.get(id) })));
+  }
+
   return {
     render,
     aim,
+    aimPlayers,
     syncLockers: (states: ReadonlyMap<string, LockerSnapshot>) => lockers.sync(states, performance.now()),
     setConcealed: (ids: ReadonlySet<string>) => { concealed = ids; },
     setHiding: (locker: LockerSpec | undefined, shut: boolean) => {
@@ -419,6 +430,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     setUseSpots: (actions: readonly UseAction[]) => useSpots.set(actions),
     dispose() {
       observer.disconnect();
+      playerAim.dispose();
       release(scene);
       renderer.dispose();
       renderer.forceContextLoss();

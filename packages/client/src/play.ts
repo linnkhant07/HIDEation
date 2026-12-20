@@ -36,6 +36,8 @@ export type Readout = {
   // Where the view points, in radians: yaw 0 looks toward -z (positive turns left), positive pitch looks down.
   view?: { yaw: number; pitch: number };
   roster: readonly PlayerState[];
+  // The players the center dot is on, nearest first.
+  aimed: readonly string[];
   nearby?: InteractionPoint;
   nearbyActive: boolean;
   ack: number;
@@ -53,7 +55,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   onFailure: (message: string) => void, fixture = false,
   overlay: () => {
     // `cctv` is the camera this player is watching; the view is drawn from it.
-    paused?: boolean; cctv?: string; cctvTurn?: TurnInput; marker?: Vec3; actions?: () => readonly UseAction[]; capture?: () => void;
+    paused?: boolean; cctv?: string; cctvTurn?: TurnInput; marker?: Vec3; actions?: () => readonly UseAction[]; capture?: (aimed: readonly string[]) => void;
   } = () => ({})) {
   const hunt = !!connection && isHunt(connection.name);
   const map = roomMap(connection?.name);
@@ -287,7 +289,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     keys.add(event.code);
     // E and left click share one use: whatever the prompt shows.
     if (event.code === 'KeyE' && !event.repeat) use();
-    if (event.code === 'KeyF' && !event.repeat) overlay().capture?.();
+    if (event.code === 'KeyF' && !event.repeat) overlay().capture?.(aimedPlayers());
     // H hides in the aimed large locker, or leaves the one the player is in.
     if (event.code === 'KeyH' && !event.repeat) hideAction?.run();
     if (event.code === 'KeyV' && !event.repeat) cameraMode.toggle();
@@ -302,6 +304,13 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const kind = lockerAction(target.open, !!target.item, target.part) === 'pickup' ? 'pickup' : 'toggle';
     const request: LockerRequest = { kind, lockerId: target.lockerId };
     room.send('locker', request);
+  }
+  // The players under the center dot that are also in front of this one. In third person the camera sits behind, so
+  // the dot can land on someone at their back.
+  function aimedPlayers() {
+    if (!local) return [];
+    const chest = { ...local.pose.position, y: local.pose.position.y + 1 };
+    return yard.aimPlayers().filter(player => facesTarget(chest, yaw, player.center)).map(player => player.id);
   }
   // Hiders cannot walk, but may still use their own locker's door and leave it.
   const canUseWorld = () => canMove() || !!hidingLocker() && canAct() || round?.phase === 'finished';
@@ -575,7 +584,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     }
     if (sinceReport >= 0.15) {
       report({
-        self: previous, roster, nearby, nearbyActive: nearby !== undefined && active.has(nearby.id),
+        self: previous, roster, aimed: aimedPlayers(), nearby, nearbyActive: nearby !== undefined && active.has(nearby.id),
         locker: lockerTarget, bag, aiming: !!local && !fixed,
         prompt: interaction && {
           title: interaction.title, hint: interaction.hint, action: interaction.action, usable: !!interaction.run,

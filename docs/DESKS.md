@@ -69,5 +69,5 @@ In a map file, call `workstation({ id, label, x, floor, z, width, depth, facing 
 
 ## Known gaps
 
-- **The tag prompt ignores obstacles.** A seeker's screen offers to tag any hider in range, even behind a wall or a desk panel, and the server then refuses. This is how the prompt works everywhere, but near a desk it can give a hider away.
+- **The splash prompt ignores obstacles.** In water blaster mode, the screen offers to splash any hider in range and straight ahead, even behind a wall or a desk panel, and the server then refuses. That can give a hider away. Tags need the center dot on the hider, so they do not have this problem.
 - **Blocky pose.** The placeholder body has no arms or spine, so the pose is a stiff recline rather than a curved back. The backpack folds away while lying down. A rigged character model would allow a smoother pose.

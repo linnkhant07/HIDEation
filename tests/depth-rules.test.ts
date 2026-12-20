@@ -140,6 +140,23 @@ it('keeps scan coordinates and radio peers private and gates capture attempts', 
   expect(depth.captureAllowed('seeker', 'hider', 'water', undefined)).toBe(false);
 });
 
+it('tags only a hider the seeker faces, up close', () => {
+  const { state, depth, messages } = rig();
+  const seeker = state.players.get('seeker')!;
+  const tag = () => depth.captureAllowed('seeker', 'hider', 'tag', undefined);
+  // The hider is 1 m away toward -z, which is yaw 0.
+  for (const yaw of [Math.PI, Math.PI / 2, -Math.PI / 2]) {
+    seeker.yaw = yaw;
+    state.round.tick += SIM_HZ;
+    expect(tag(), `yaw ${yaw}`).toBe(false);
+    expect(messages.get('seeker')!.at(-1)?.text).toBe('Face the hider to tag.');
+  }
+  seeker.yaw = 0;
+  expect(tag()).toBe(true);
+  seeker.z = 1.7;
+  expect(tag()).toBe(false);
+});
+
 it('privately distinguishes range, a blocked capture, and a capture cooldown', () => {
   const { state, depth, messages, wall } = rig();
   const seeker = state.players.get('seeker')!;

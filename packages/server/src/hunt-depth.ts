@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { CAPTURE_RANGE, INTERACT_DISTANCE, POWER_NAMES, SIM_HZ, TEAM_POWERS, distance, waterAim } from '@hop/shared';
+import { CAPTURE_RANGE, INTERACT_DISTANCE, POWER_NAMES, SIM_HZ, TEAM_POWERS, distance, facesTarget, waterAim } from '@hop/shared';
 import type { CaptureMode, DepthNotice, DepthProfile, HuntMap, Power, Station, Vec3 } from '@hop/shared';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
 
@@ -116,6 +116,11 @@ export class HuntDepth {
     this.captureReady.set(id, this.round.tick + CAPTURE_COOLDOWNS[mode]);
     if (mode === 'name-tag' && (typeof code !== 'string' || code !== this.codes.get(target))) {
       return this.captureMiss(id, 'The name-tag code did not match.');
+    }
+    // The seeker's own game requires the center dot on the hider. The server cannot see the dot, so it checks that the
+    // seeker at least faces them.
+    if (mode === 'tag' && !exposed.some(point => facesTarget(chest, from.yaw, point))) {
+      return this.captureMiss(id, 'Face the hider to tag.');
     }
     if (mode === 'water' && !exposed.some(point => waterAim(from.yaw, from, point))) return this.captureMiss(id, 'Water shot missed.');
     return true;

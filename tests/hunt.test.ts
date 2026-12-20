@@ -27,6 +27,11 @@ function testPlayer(room: Connection) {
 type Pilot = ReturnType<typeof testPlayer>;
 const poll = <T>(read: () => T, timeout = 3500) => expect.poll(read, { interval: 20, timeout });
 
+async function turnTo(pilot: Pilot, target: Vec3) {
+  const turned = pilot.input({ yaw: yawToward(pilot.position(), target) });
+  await poll(() => pilot.position().ack).toBeGreaterThanOrEqual(turned);
+}
+
 async function walkTo(pilot: Pilot, goal: Vec3) {
   for (let i = 0; i < 100; i++) {
     const from = pilot.position();
@@ -119,6 +124,7 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
     expect(round().participants.get(captive.id)?.status).toBe('active');
 
     await walkTo(seeker, captive.position());
+    await turnTo(seeker, captive.position());
     seeker.action({ kind: 'tag', targetId: captive.id });
     await poll(() => round().participants.get(captive.id)?.status).toBe('jailed');
     expect(round().captures).toBe(1);
@@ -190,6 +196,7 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
     expect(round().captures).toBe(1);
     const protectionEnds = round().participants.get(captive.id)!.protectedUntilTick;
     await poll(() => round().tick).toBeGreaterThanOrEqual(protectionEnds);
+    await turnTo(seeker, captive.position());
     seeker.action({ kind: 'tag', targetId: captive.id });
     await poll(() => round().captures).toBe(2);
 

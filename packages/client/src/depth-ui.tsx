@@ -18,7 +18,8 @@ export type SceneOverlay = {
   marker?: Vec3;
   // Things used by standing near them. E and left click run the one the game picks.
   actions?: () => readonly UseAction[];
-  capture?: () => void;
+  // `aimed` is the players the center dot is on, nearest first.
+  capture?: (aimed: readonly string[]) => void;
 };
 
 const EMPTY_PROFILE: DepthProfile = { tools: [], codes: [], radioPeers: [] };
@@ -145,7 +146,10 @@ export function DepthUi({ room, map, readout, overlay }: {
     (roundMode !== 'name-tag' || profile.codes.some(record => record.id === entry.id))) : [];
   const aimed = captureCandidates.find(entry => feet &&
     body(entry.id, entry.position).some(point => waterAim(readout?.self?.yaw ?? 0, feet, point)));
-  const captureTarget = roundMode === 'water' ? aimed : captureCandidates.find(entry => entry.id === target) ?? captureCandidates[0];
+  // A tag needs the center dot on the hider.
+  const tagTarget = (ids: readonly string[] = []) =>
+    ids.map(id => captureCandidates.find(entry => entry.id === id)).find(entry => !!entry);
+  const captureTarget = roundMode === 'tag' ? tagTarget(readout?.aimed) : roundMode === 'water' ? aimed : captureCandidates.find(entry => entry.id === target) ?? captureCandidates[0];
   const openExits = hunt?.exits.filter(exit => round?.openExits.includes(exit.id)) ?? [];
   const passes = hunt?.itemSpawns.filter(item => round?.items.get(item.id)?.status === 'available') ?? [];
   const confiscated = Array.from(round?.items ?? []).filter(([, item]) => item.status === 'confiscated');
@@ -241,15 +245,18 @@ export function DepthUi({ room, map, readout, overlay }: {
     }
   }
 
-  function fire() {
+  function fire(ids: readonly string[] | undefined) {
     if (!armed || roundMode === 'name-tag') return;
-    if (!captureTarget) {
-      const text = captureCandidates.length ? 'Aim the water blaster at a hider.' : 'No capture target in reach.';
+    // The dot as it is at this moment, not as of the last screen update.
+    const captured = roundMode === 'tag' ? tagTarget(ids) : captureTarget;
+    if (!captured) {
+      // The same words whether or not a hider is close, so a miss gives nobody away.
+      const text = roundMode === 'tag' ? 'Put the center dot on a hider up close to tag.' : captureCandidates.length ? 'Aim the water blaster at a hider.' : 'No capture target in reach.';
       showNotice({ text, durationMs: 1800 });
       return;
     }
     if (roundMode === 'water') { setShot(value => value + 1); tone(370, 0.12); }
-    send({ kind: 'capture', targetId: captureTarget.id });
+    send({ kind: 'capture', targetId: captured.id });
   }
 
   // Everything a player here can use. The game offers one only while the center dot is on it.
@@ -374,7 +381,7 @@ export function DepthUi({ room, map, readout, overlay }: {
         <input id="name-tag-code" inputMode="numeric" value={code} maxLength={4}
           onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
         <button type="submit" disabled={code.length !== 4}>Capture</button>
-      </form> : captureTarget && <button type="button" onClick={fire}><kbd>F</kbd> {roundMode === 'water' ? 'Splash' : 'Tag'} {captureTarget.name}</button>}
+      </form> : captureTarget && <button type="button" onClick={() => fire(readout?.aimed)}><kbd>F</kbd> {roundMode === 'water' ? 'Splash' : 'Tag'} {captureTarget.name}</button>}
     </div>}
     {station && <section className="depth-modal" role="dialog" aria-modal="true" aria-label="Choose a minigame reward">
       <div className="modal-top"><h2>{station.game === 'word' ? 'Codeword' : 'Minesweeper'}</h2>

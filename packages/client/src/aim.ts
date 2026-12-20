@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { MapDefinition, Vec3 } from '@hop/shared';
+import { deskCavity } from '@hop/shared';
+import type { DeskSpec, MapDefinition, Vec3 } from '@hop/shared';
 import { createLockerViews } from './locker-view';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 import { createDoorViews } from './door-view';
@@ -90,6 +91,46 @@ export function createAim(views: Views, blockers: readonly THREE.Object3D[], doo
   };
 }
 
+// A player as the center dot sees them: where they stand (`height` is 1 upright, less when sneaking) or the desk they
+// lie under.
+export type PlayerBody = Readonly<{ id: string; feet: Vec3; height: number; desk?: DeskSpec }>;
+// The aim shape is slightly larger than the drawn body, so the dot does not have to be pixel perfect.
+const BODY = { radius: 0.4, height: 1.75 };
+const LYING = { x: 1.5, y: 0.65, z: 0.65 };
+
+// Which players the center dot is on, nearest first, with the middle of each. Anything solid in front hides them.
+export function createPlayerAim(blockers: readonly THREE.Object3D[]) {
+  const ray = new THREE.Raycaster();
+  const center = new THREE.Vector2(0, 0);
+  const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const standing = new THREE.Mesh(new THREE.CylinderGeometry(BODY.radius, BODY.radius, BODY.height), material);
+  const lying = new THREE.Mesh(new THREE.BoxGeometry(LYING.x, LYING.y, LYING.z), material);
+  return {
+    fromCamera(camera: THREE.Camera, bodies: Iterable<PlayerBody>): { id: string; center: Vec3 }[] {
+      ray.setFromCamera(center, camera);
+      ray.far = AIM_RANGE;
+      const wall = ray.intersectObjects([...blockers], false)[0]?.distance ?? Infinity;
+      const found: { id: string; center: Vec3; distance: number }[] = [];
+      for (const { id, feet, height, desk } of bodies) {
+        const shape = desk ? lying : standing;
+        const middle = desk ? { ...deskCavity(desk).center, y: desk.center.y + LYING.y / 2 + 0.01 }
+          : { ...feet, y: feet.y + BODY.height * height / 2 };
+        shape.position.set(middle.x, middle.y, middle.z);
+        shape.scale.y = desk ? 1 : height;
+        shape.updateMatrixWorld();
+        const hit = ray.intersectObject(shape, false)[0];
+        if (hit && hit.distance < wall) found.push({ id, center: middle, distance: hit.distance });
+      }
+      return found.sort((a, b) => a.distance - b.distance).map(({ id, center: at }) => ({ id, center: at }));
+    },
+    dispose() {
+      standing.geometry.dispose();
+      lying.geometry.dispose();
+      material.dispose();
+    },
+  };
+}
+
 // Solid ID to the desk it belongs to, for every desk part (not chairs). The game tags those meshes so the aim can
 // tell which desk the center dot is on.
 export function deskPartIds(map: MapDefinition) {
@@ -112,6 +153,7 @@ export function createAimWorld(map: MapDefinition) {
   const doors = createDoorViews(scene, map.doors ?? []);
   const spots = createUseSpots(scene);
   const aim = createAim(views, blockers, doors, spots);
+  const playerAim = createPlayerAim([...blockers, ...views.doors, ...doors.targets]);
   return {
     sync(states: ReadonlyMap<string, LockerSnapshot>, doorAngles: ReadonlyMap<string, number> = new Map()) {
       views.sync(states, 0);
@@ -123,5 +165,13 @@ export function createAimWorld(map: MapDefinition) {
     // The aim boxes of every other object, as the game sets them each frame.
     useSpots: (actions: readonly UseAction[]) => spots.set(actions),
     aim: (eye: Vec3, target: Vec3) => aim.fromPoints(eye, target),
+    // The players under the center of a camera at `eye` looking at `target`.
+    players(eye: Vec3, target: Vec3, bodies: readonly PlayerBody[]) {
+      const camera = new THREE.PerspectiveCamera();
+      camera.position.set(eye.x, eye.y, eye.z);
+      camera.lookAt(target.x, target.y, target.z);
+      camera.updateMatrixWorld();
+      return playerAim.fromCamera(camera, bodies).map(player => player.id);
+    },
   };
 }

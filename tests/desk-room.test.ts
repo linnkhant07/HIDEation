@@ -11,7 +11,7 @@ import type { Box, DeskRequest, DeskSpec, MapDefinition, Movement, Vec3 } from '
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 import { createServer } from '../packages/server/src/server.js';
-import { face, nextSeq } from './facing.js';
+import { face, faceAway, nextSeq } from './facing.js';
 
 const ground: Box = { id: 'ground', center: { x: 0, y: -0.5, z: 0 }, size: { x: 30, y: 1, z: 30 }, color: '#ffffff' };
 const wall = (id: string, x: number, z: number, w: number, d: number, h = 2): Box =>
@@ -222,6 +222,12 @@ it('lets a seeker tag a hider under a desk, jailing them and freeing the desk, a
   // From beside the chair, the body is in the open: tagged, jailed, and the desk is free again.
   await walk(seeker, { x: -4.6, y: 0, z: -0.4 }, 80);
   await walk(seeker, { x: -3.6, y: 0, z: -0.5 }, 80);
+  // Turned away, the tag is refused; facing the hider, it lands.
+  await faceAway(seeker, feet(seeker, hiderId));
+  seeker.send('hunt', { kind: 'tag', targetId: hiderId });
+  await poll(() => notices.at(-1)).toBe('Face the hider to tag.');
+  expect(seeker.state.round.participants.get(hiderId)?.status).toBe('active');
+  await face(seeker, feet(seeker, hiderId));
   seeker.send('hunt', { kind: 'tag', targetId: hiderId });
   await poll(() => seeker.state.round.participants.get(hiderId)?.status).toBe('jailed');
   await poll(() => occupant(seeker, HUNT_DESK.desk)).toBe('');

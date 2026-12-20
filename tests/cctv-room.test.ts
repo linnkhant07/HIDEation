@@ -157,6 +157,7 @@ it('gives jailed hiders and seekers CCTV in a match, ends it on capture, and cut
 
   // The seeker stops watching to tag the hider. Being moved to the jail ends the hider's session.
   S.send({ kind: 'close' });
+  await face(seeker, seeker.state.players.get(hider.sessionId)!);
   seeker.send('hunt', { kind: 'tag', targetId: hider.sessionId });
   await poll(() => team(hider)?.status).toBe('jailed');
   await poll(() => H.last()).toEqual({ open: false, reason: 'lost-access' });
