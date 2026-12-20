@@ -202,10 +202,17 @@ export function DepthUi({ room, map, readout, overlay }: {
       tone(310, 0.07, 0.02 * volume, 0, 'triangle');
       tone(480, 0.035, 0.012 * volume, 0.065, 'triangle');
     });
+    const dropped = () => {
+      setStation(undefined);
+      setPuzzle(undefined);
+      setPin(undefined);
+    };
+    room.onDrop(dropped);
     if (hunt) room.send('depth', { kind: 'sync' });
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
     return () => {
+      room.onDrop.remove(dropped);
       puzzleOff(); depthOff(); noticeOff(); captureOff(); latchOff();
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);

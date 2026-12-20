@@ -4,6 +4,7 @@ import type { ElevatorPhase, ElevatorState } from './elevators.js';
 
 export class Player extends Schema {
   declare name: string;
+  declare connected: boolean;
   declare slot: number;
   declare x: number;
   declare y: number;
@@ -19,7 +20,7 @@ export class Player extends Schema {
   constructor() {
     super();
     Object.assign(this, {
-      name: '', slot: 0, x: 0, y: 0, z: 0, yaw: 0, verticalSpeed: 0,
+      name: '', connected: true, slot: 0, x: 0, y: 0, z: 0, yaw: 0, verticalSpeed: 0,
       grounded: false, sneak: false, speed: 0, movement: 'idle', ack: 0,
     });
   }
@@ -30,7 +31,7 @@ export class Player extends Schema {
   }
 }
 defineTypes(Player, {
-  name: 'string', slot: 'uint8', x: 'float32', y: 'float32', z: 'float32',
+  name: 'string', connected: 'boolean', slot: 'uint8', x: 'float32', y: 'float32', z: 'float32',
   yaw: 'float32', verticalSpeed: 'float32', grounded: 'boolean', sneak: 'boolean', speed: 'float32', movement: 'string', ack: 'uint32',
 });
 

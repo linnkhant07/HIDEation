@@ -11,6 +11,7 @@ import { PracticeRoom } from './practice-room.js';
 import type { CctvAccess } from './cctv.js';
 import { HuntDepth } from './hunt-depth.js';
 import type { Puzzle } from './puzzles.js';
+import type { VoicePlayer } from './voice.js';
 
 const RESCUE_SECONDS = 2;
 const LATCH_RANGE = 8;
@@ -39,7 +40,8 @@ export class HuntRoom extends PracticeRoom {
     this.onMessage<unknown>('hunt', (client, action) => this.receiveAction(client.sessionId, action));
   }
 
-  override onAuth(_client: Client, options?: { huntProtocol?: unknown }) {
+  override onAuth(client: Client, options?: { huntProtocol?: unknown; playtestKey?: unknown }) {
+    super.onAuth(client, options);
     if (options?.huntProtocol !== HUNT_PROTOCOL) {
       throw new ServerError(ErrorCode.AUTH_FAILED, 'This client cannot join the match. Reload the game and try again.');
     }
@@ -66,6 +68,19 @@ export class HuntRoom extends PracticeRoom {
     this.updateRescue();
     if (this.round.hostId === id) this.round.hostId = this.state.players.keys().next().value ?? '';
     if (this.playing) this.checkWin();
+  }
+
+  protected override voicePlayer(id: string): VoicePlayer | undefined {
+    const voice = super.voicePlayer(id);
+    if (!voice || !this.playing) return voice;
+    const player = this.round.participants.get(id);
+    if (!player || player.status === 'escaped' ||
+        (this.round.phase === 'head-start' && player.team === 'seeker')) return;
+    return {
+      ...voice,
+      state: player.status === 'jailed' ? 'jailed' : 'free',
+      radio: this.round.phase === 'hunting' && player.team === 'hider' && this.depth.hasRadio(id),
+    };
   }
 
   protected override canMove(id: string) {
