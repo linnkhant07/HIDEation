@@ -13,8 +13,8 @@ import { createDoorViews } from './door-view';
 import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
-import { blendPose, deskPose, firstPersonPose, lockerPose, thirdPersonPose } from './camera';
-import { createAvatar, eyesOf, poseUnderDesk } from './avatar';
+import { deskPose, firstPersonPose } from './camera';
+import { createAvatar, eyesOf, poseLook, poseUnderDesk, settleOwnChest } from './avatar';
 import type { Avatar } from './avatar';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
@@ -227,11 +227,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   clue.visible = false;
 
   const actors = new Map<string, ReturnType<typeof avatar>>();
-  const follow = new THREE.Vector3();
-  const eye = new THREE.Vector3();
-  const ray = new THREE.Raycaster();
   const direction = new THREE.Vector3();
-  let cameraReady = false;
 
   const resize = () => {
     const width = Math.max(1, host.clientWidth);
@@ -252,9 +248,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   let underDesks: ReadonlyMap<string, DeskSpec> = new Map();
   let underDesk: DeskSpec | undefined;
 
+  // `yaw` and `pitch` are where this player looks, which free look can turn away from where their body faces.
   function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
     active: ReadonlySet<string>, dt: number, fixed?: CameraAnchor,
-    blackout = false, marker?: Vec3, cameraBlend = 1) {
+    blackout = false, marker?: Vec3) {
     sun.intensity = blackout ? 0.18 : 2.15;
     fill.intensity = blackout ? 0.38 : 2.2;
     renderer.toneMappingExposure = blackout ? 0.43 : 1;
@@ -278,9 +275,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       scene.remove(actor.root);
       release(actor.root);
     }
-    let local: THREE.Vector3 | undefined;
-    let localRoot: THREE.Object3D | undefined;
-    let snapCamera = false;
+    let own: Avatar | undefined;
     for (const player of players) {
       const isLocal = player.id === localId;
       let actor = actors.get(player.id);
@@ -292,6 +287,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const root = actor.root;
       root.visible = true;
       actor.head.visible = true;
+      if (isLocal) own = actor;
       // A hider shut in a closed locker keeps their body (the door hides it) but not the name tag above it.
       for (const child of root.children) if (child.userData.nameplate) child.visible = !concealed.has(player.id);
       const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
@@ -304,15 +300,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       // Under a desk the body lies along it, whichever way the hider looks.
       const desk = underDesks.get(player.id);
       const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
-      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk && jumped ? 1 : blend);
+      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk ? (jumped ? 1 : blend) : isLocal ? 1 : blend);
       root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak && !desk ? 0.77 : 1, blend);
       if (poseUnderDesk(actor, desk?.facing, desk ? deskLook(desk, player) : player, dt)) {
         actor.stride = 0;
-        if (isLocal) {
-          local = root.position;
-          localRoot = root;
-          snapCamera = jumped;
-        }
         continue;
       }
 
@@ -326,12 +317,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const step = Math.sin(actor.phase) * actor.stride;
       actor.legs[0].hip.rotation.x = step;
       actor.legs[1].hip.rotation.x = -step;
-      actor.upper.position.y = Math.abs(step) * 0.075;
-      if (isLocal) {
-        local = root.position;
-        localRoot = root;
-        snapCamera = jumped;
-      }
+      actor.upper.position.set(0, Math.abs(step) * 0.075, 0);
+      poseLook(actor, player, isLocal ? 1 : blend);
+      if (isLocal) settleOwnChest(actor);
     }
     for (const [id, light] of indicators) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
@@ -351,47 +339,22 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const { position: from, direction } = feed;
       camera.position.set(from.x, from.y, from.z);
       camera.lookAt(from.x + direction.x, from.y + direction.y, from.z + direction.z);
-      cameraReady = false;
-    } else if (local) {
-      // One camera for both perspectives: blend 0 is first person, 1 is third person.
-      const crouch = localRoot?.scale.y ?? 1;
-      const third = thirdPersonPose(local, yaw, pitch);
-      // Hidden in a locker, third person looks out over the hider's head from inside it (no wall check needed).
-      const own = actors.get(localId)!;
-      const face = underDesk && eyesOf(own);
-      const pose = underDesk && face
-        ? blendPose(deskPose(underDesk, yaw, pitch, 'first', face), deskPose(underDesk, yaw, pitch, 'third', face), cameraBlend)
-        : blendPose(firstPersonPose(local, yaw, pitch, crouch), hiding ? lockerPose(hiding, yaw, pitch) : third, cameraBlend);
-      eye.set(pose.eye.x, pose.eye.y, pose.eye.z);
-      let hit: THREE.Intersection | undefined;
-      if (cameraBlend > 0 && !hiding && !underDesk) {
-        // Keep the camera in front of walls, shelves, locker doors and room doors between the player and the camera.
-        follow.set(third.pivot.x, third.pivot.y, third.pivot.z);
-        direction.copy(eye).sub(follow);
-        const length = direction.length();
-        if (length > 0.001) {
-          ray.set(follow, direction.normalize());
-          ray.far = length;
-          hit = ray.intersectObjects([...solids, ...lockers.doors, ...doors.targets, ...elevators.blockers], false)[0];
-          if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
-        }
-      }
-      // Third person trails the player slightly. First person and the switch itself stay exact.
-      if (!cameraReady || hit || snapCamera || cameraBlend < 1) camera.position.copy(eye);
-      else camera.position.lerp(eye, 1 - Math.exp(-28 * dt));
-      camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
-      // Hide your own body once the camera is close enough to see inside it.
-      const outside = cameraBlend > 0.35;
-      // Lying under a desk, first person sees its own body, all but the head it looks out of.
-      const ownBody = !!underDesk && own.tuck === 1 && cameraBlend === 0;
-      if (localRoot) localRoot.visible = outside || ownBody;
-      own.head.visible = outside || !ownBody;
-      cameraReady = true;
+    } else if (own) {
+      const { root, tuck } = own;
+      const { eye, target } = underDesk
+        ? deskPose(underDesk, yaw, pitch, eyesOf(own))
+        : firstPersonPose(root.position, yaw, pitch, root.scale.y);
+      camera.position.set(eye.x, eye.y, eye.z);
+      camera.lookAt(target.x, target.y, target.z);
+      // The player sees their own body, all but the head they look out of. It is left out where the camera would be
+      // inside it: while getting under or out from a desk, and in a locker.
+      own.head.visible = false;
+      root.visible = !hiding && tuck === (underDesk ? 1 : 0);
     } else {
       camera.position.set(24, 20, 25);
       camera.lookAt(0, 0, -1);
     }
-    aimReady = !fixed && !!local;
+    aimReady = !fixed && !!own;
     self = localId;
     renderer.render(scene, camera);
   }

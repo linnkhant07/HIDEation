@@ -5,7 +5,7 @@ Every desk in Office Tower is a workstation with a chair, and any player can hid
 ## How it plays
 
 - **Getting under.** Aim the center dot at a free desk within reach (2.4 m), in front of you and in clear view. The prompt reads `H Hide Under Desk`. Press H. The server lays you under the desk. If two players press at the same moment, the server lets the first one in. An occupied desk shows no prompt, so a seeker can't learn that someone is there from the prompt.
-- **Under the desk.** You lie on your side along the desk, facing out through the open side, with your knees drawn up and your head toward the desk's east end (+x). You can't walk or turn your body, only your head: up to 60° to either side of straight out and 70° up or down (`DESK_LOOK`), in both camera views. Both views stay under the desk. First person looks out from the front of your drawn head and shows your own body without the head. Looking down shows an arm and the floor. Turning toward your feet shows your torso, arms and a little of your legs. Third person looks from the opposite corner, just under the desktop.
+- **Under the desk.** You lie on your side along the desk, facing out through the open side, with your knees drawn up and your head toward the desk's east end (+x). You can't walk or turn your body, only your head: up to 60° to either side of straight out and 70° up or down (`DESK_LOOK`). The camera stays under the desk, looks out from the front of your drawn head and shows your own body without the head. Looking down shows an arm and the floor. Turning toward your feet shows your torso, arms and a little of your legs.
 - **What others see.** Your body lies under the desk in the same pose for everyone, and your name tag is hidden. Your head turns to follow where you look, left, right, up and down. It stops at the same limits as your own view, so it never faces the back panel. The chair on the open side screens part of you. The desk's end panels hide you from the sides. From behind, a standing player sees only the back panel, which stops 30 cm above the floor. Seen from the open side or its diagonals, part of your body shows. You are never fully hidden or fully exposed (`tests/desk-layout.test.ts`).
 - **Getting out.** Press H again (`H Leave Desk`), facing any way. You stand up at the first clear spot nearby. The server tries beside the chair first, then further out, then behind the desk, then past its ends. A spot must be on the desk's own floor, so you never end up on a chair or other furniture. If every spot is blocked, you stay under the desk until there is room.
 - **Freed automatically.** The desk is freed when you leave the room or fail to reconnect within 25 seconds, are tagged and sent to jail, are moved by the game (a round start, a release, a fall), or a round starts.
@@ -37,7 +37,7 @@ Floor 3 desks are 1.7 m wide, just enough for a hider lying down (the body is 1.
 | Aiming at desks, merged desk and chair drawing, posing every hider, hidden name tags | [aim.ts](../packages/client/src/aim.ts), [yard.ts](../packages/client/src/yard.ts) |
 | H prompt and requests | [play.ts](../packages/client/src/play.ts) |
 
-Clients send `desk` messages: `{ kind: 'hide' | 'exit', deskId }`. The server owns every change. `hide` needs the desk within reach, in sight and faced, and free. `exit` needs only that you are under that desk. While a player is under a desk, the server keeps them out of physics: their standing collision body would overlap the desktop. Movement input is ignored, and only the look direction is kept, held to `DESK_LOOK` by the same `deskLook` the client uses. Under a desk, `input` messages also carry `pitch`, and the server shares it as the player's `pitch` so everyone sees the head turn. It is 0 everywhere else.
+Clients send `desk` messages: `{ kind: 'hide' | 'exit', deskId }`. The server owns every change. `hide` needs the desk within reach, in sight and faced, and free. `exit` needs only that you are under that desk. While a player is under a desk, the server keeps them out of physics: their standing collision body would overlap the desktop. Movement input is ignored, and only the look direction is kept, held to `DESK_LOOK` by the same `deskLook` the client uses. `input` messages also carry `pitch`, and the server shares it as the player's `pitch` so everyone sees the head turn. Elsewhere the ordinary look limits apply (see [Camera](CAMERA.md)).
 
 ## Adding desks
 
@@ -65,7 +65,7 @@ In a map file, call `workstation({ id, label, x, floor, z, width, depth, facing 
   - a tag through the side panel is refused, and one from beside the chair jails the hider and frees the desk;
   - a round start frees the desk;
   - a seeker can hide too.
-- `pnpm test:e2e` walks to a Floor 1 desk, hides with H, checks the player can't walk, pushes the view past every limit in both views, and has a second player look from in front and from behind. It then leaves with H and takes screenshots of each step.
+- `pnpm test:e2e` walks to a Floor 1 desk, hides with H, checks the player can't walk, pushes the view past every limit, with and without Left Alt, and has a second player look from in front and from behind. It then leaves with H and takes screenshots of each step.
 
 ## Known gaps
 

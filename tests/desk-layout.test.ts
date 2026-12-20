@@ -174,7 +174,7 @@ it('sees from the drawn head in first person, clear of the body, floor and desk,
       const look = { yaw: lookYaw + turn * DESK_LOOK.yaw, pitch: tilt * DESK_LOOK.pitch };
       const avatar = posed(desk, look);
       const label = `${desk.id} ${turn} ${tilt}`;
-      const { eye } = deskPose(desk, look.yaw, look.pitch, 'first', eyesOf(avatar));
+      const { eye } = deskPose(desk, look.yaw, look.pitch, eyesOf(avatar));
       const { x, y, z } = avatar.head.getWorldPosition(avatar.root.position.clone());
       expect(distance(eye, { x, y, z }), label).toBeLessThan(0.31);
       for (const axis of ['x', 'y', 'z'] as const) {
@@ -186,7 +186,7 @@ it('sees from the drawn head in first person, clear of the body, floor and desk,
     }
     const seen = (look: { yaw: number; pitch: number }) => {
       const avatar = posed(desk, look);
-      const { eye, target } = deskPose(desk, look.yaw, look.pitch, 'first', eyesOf(avatar));
+      const { eye, target } = deskPose(desk, look.yaw, look.pitch, eyesOf(avatar));
       return bodyInView(avatar, eye, target);
     };
     // Straight out, nothing is in the way. Down: an arm. Round toward the feet (-x): torso, arms and legs, none of them
@@ -202,7 +202,7 @@ it('sees from the drawn head in first person, clear of the body, floor and desk,
     for (const tuck of [0, 0.25, 0.5, 0.75]) {
       const avatar = posed(desk);
       setTuck(avatar, tuck, { yaw: lookYaw, pitch: 0 });
-      const { eye } = deskPose(desk, lookYaw, 0, 'first', eyesOf(avatar));
+      const { eye } = deskPose(desk, lookYaw, 0, eyesOf(avatar));
       for (const axis of ['x', 'y', 'z'] as const) {
         expect(Math.abs(eye[axis] - center[axis])).toBeLessThanOrEqual(size[axis] / 2 - 0.099);
       }

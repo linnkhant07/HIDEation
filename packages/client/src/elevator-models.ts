@@ -99,7 +99,7 @@ function createElevatorModel(scene: THREE.Scene, spec: ElevatorSpec) {
   body.scale.z = spec.facing;
   const parts = carParts(spec, 0);
   const doorMeshes: THREE.Mesh[] = [];
-  // Walls and doors the third-person camera must stay in front of.
+  // Walls and doors, which stop the center dot.
   const blockers: THREE.Mesh[] = [];
   for (const part of parts) {
     const door = part.id.endsWith('door-left') || part.id.endsWith('door-right');

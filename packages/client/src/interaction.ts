@@ -24,7 +24,7 @@ export const DEFAULT_AIM_SIZE: Vec3 = { x: 0.6, y: 0.6, z: 0.6 };
 export const USE_COOLDOWN_MS = 200;
 
 // The one rule for every object, matching the server: the point it is used from must be within reach of the chest,
-// in front of the player (never behind, even in third person where the camera sits behind them), and in sight.
+// in front of the player's body (never behind, even while they look back over their shoulder), and in sight.
 export function withinUse(chest: Vec3, yaw: number, point: Vec3, sees: (point: Vec3) => boolean) {
   return distance(chest, point) <= INTERACT_DISTANCE && facesTarget(chest, yaw, point) && sees(point);
 }

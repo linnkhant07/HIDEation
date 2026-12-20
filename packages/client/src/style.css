@@ -269,9 +269,6 @@ form select, .play-screen select, .play-screen input {
 .item-count { font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .pickup-toast { animation: none; } }
 
-/* Camera perspective toggle */
-.play-screen .camera-toggle { font-weight: 800; font-variant-numeric: tabular-nums; min-width: 4.2rem; }
-
 /* CCTV: the live feed is the 3D view itself; this frame darkens everything around a large central screen. */
 .cctv {
   position: fixed;

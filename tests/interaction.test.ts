@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { DOOR_OPEN_ANGLE, OFFICE_MAP, facesTarget } from '@hop/shared';
 import { USE_COOLDOWN_MS, createUseInput, withinUse } from '../packages/client/src/interaction.js';
 import type { UseAction } from '../packages/client/src/interaction.js';
-import { firstPersonPose, thirdPersonPose } from '../packages/client/src/camera.js';
+import { firstPersonPose } from '../packages/client/src/camera.js';
 import { createAimWorld } from '../packages/client/src/aim.js';
 
 const chest = { x: 0, y: 1, z: 0 };
@@ -72,7 +72,7 @@ it('runs one action per input, so E and left click together count once', () => {
   expect(use()).toBe(false);
 });
 
-it('aims at a closed door in first and third person, and through it once open', () => {
+it('aims at a closed door and through it once open', () => {
   const door = OFFICE_MAP.doors!.find(entry => entry.label === 'Jail (south)')!;
   const world = createAimWorld(OFFICE_MAP);
   world.sync(new Map(), new Map([[door.id, 0]]));
@@ -80,9 +80,6 @@ it('aims at a closed door in first and third person, and through it once open', 
   const stand = { x: door.center.x, y: 0, z: door.center.z - 2 };
   const first = firstPersonPose(stand, Math.PI, 0.2);
   expect(world.aim(first.eye, first.target)).toEqual({ kind: 'door', doorId: door.id });
-  // Third person aims past the right shoulder, so the player stands a little to their left (+x when facing south).
-  const third = thirdPersonPose({ ...stand, x: stand.x + 0.55 }, Math.PI, 0.3);
-  expect(world.aim(third.eye, third.target)).toEqual({ kind: 'door', doorId: door.id });
   // Open, the doorway is empty: the same first-person look reaches the room behind it instead.
   world.sync(new Map(), new Map([[door.id, DOOR_OPEN_ANGLE]]));
   expect(world.aim(first.eye, first.target)).toBeUndefined();

@@ -1,10 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { DESK_LOOK, OFFICE_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
+import { DESK_LOOK, FREE_LOOK_YAW, LOOK_PITCH, OFFICE_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
-import { PITCH_LIMITS, firstPersonPose, thirdPersonPose } from '../packages/client/src/camera.js';
-import type { CameraMode } from '../packages/client/src/camera.js';
+import { firstPersonPose } from '../packages/client/src/camera.js';
 
 test('creates a room on the default map and joins and leaves in an independent browser context', async ({ browser, page }, info) => {
   const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
@@ -178,13 +177,8 @@ test('shows host match settings and gives both players capture audio in a duel',
     await seeker.keyboard.press('KeyF');
     await expect(seeker.getByRole('status')).toContainText('Put the center dot on a hider up close to tag.');
     await expect(hider.getByText(/^hider · active/)).toBeVisible();
-    // With the center dot on the hider, in either view, the tag is offered and lands.
+    // With the center dot on the hider, the tag is offered and lands.
     const chest = { x: target[0], y: target[1] + 1, z: target[2] };
-    await aimAt(chest);
-    await expect(tag).toBeVisible();
-    await seeker.screenshot({ path: info.outputPath('tag-third-person.png') });
-    await seeker.keyboard.press('KeyV');
-    await seeker.waitForTimeout(600);
     await aimAt(chest);
     await expect(tag).toBeVisible();
     await seeker.screenshot({ path: info.outputPath('tag-first-person.png') });
@@ -200,14 +194,13 @@ test('shows host match settings and gives both players capture audio in a duel',
   }
 });
 
-test('uses office lockers in third and first person, switching views without moving the player', async ({ page }, info) => {
+test('uses and hides in office lockers, and takes the mouse back after Escape', async ({ page }, info) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await page.getByRole('button', { name: 'Create private room' }).click();
   await page.getByRole('button', { name: 'Diagnostics' }).click();
-  const camera = page.getByRole('button', { name: /^Camera:/ });
   const inventory = page.getByRole('complementary', { name: 'Inventory' });
 
   const { read, walk, openDoor, title, hint } = controls(page);
@@ -227,13 +220,6 @@ test('uses office lockers in third and first person, switching views without mov
     await expect(hint).toHaveText(`${label} · Empty`);
     return name;
   }
-  // Switching views must not move the player. Height may settle by a centimetre on the floor.
-  async function expectStill([x, y, z]: number[]) {
-    const [nx, ny, nz] = await read();
-    expect([nx, nz]).toEqual([x, z]);
-    expect(Math.abs(ny - y)).toBeLessThanOrEqual(0.02);
-  }
-  await expect(camera).toHaveAttribute('data-camera', 'third');
   // From the lobby, through the jail's two doors and Room 102's door, to the front of its locker.
   // The player faces north the whole way, so each door ahead is the target.
   await walk('x', -8);
@@ -247,36 +233,17 @@ test('uses office lockers in third and first person, switching views without mov
   await page.screenshot({ path: info.outputPath('outward-jail-door.png') });
   await walk('z', -4.5);
   await walk('x', -6);
-  // The jail wall pulls the third-person shoulder camera in here. Aim down the narrow corridor in first person.
-  await page.keyboard.press('KeyV');
-  await expect(camera).toHaveAttribute('data-camera', 'first');
-  await page.waitForTimeout(600);
   await openDoor('e');
   await walk('z', -10.3);
-  await page.keyboard.press('KeyV');
-  await expect(camera).toHaveAttribute('data-camera', 'third');
-  // In third person the center dot sits over the right shoulder, so stand half a step left of the locker.
-  await walk('x', -9.55);
+  await walk('x', -9);
   await walk('z', -11.3);
 
   const first = await takeItem('Room 102 Locker');
-  await page.screenshot({ path: info.outputPath('third-person-locker.png') });
+  await page.screenshot({ path: info.outputPath('locker-item-taken.png') });
   await page.keyboard.press('Tab');
   await expect(inventory.getByRole('listitem')).toContainText(first);
   await page.keyboard.press('Tab');
 
-  // Switch to first person: the player stays put and keeps facing the same locker.
-  const before = await read();
-  await page.keyboard.press('KeyV');
-  await expect(camera).toHaveAttribute('data-camera', 'first');
-  await page.waitForTimeout(120);
-  await page.screenshot({ path: info.outputPath('switching-view.png') });
-  await page.waitForTimeout(500);
-  await expectStill(before);
-  // First person aims straight ahead from the eyes, so step right to face the locker.
-  await walk('x', -9);
-  await expect(title).toHaveText('Close Locker');
-  await expect(hint).toHaveText('Room 102 Locker · Empty');
   await page.screenshot({ path: info.outputPath('first-person-locker.png') });
   // Left click closes it, E opens it again; the camera does not turn. The label follows the door at once.
   await leftClick(page);
@@ -285,10 +252,10 @@ test('uses office lockers in third and first person, switching views without mov
   await page.keyboard.press('KeyE');
   await expect(title).toHaveText('Close Locker');
 
-  // The large locker is open and empty: H hides in it, in first person as entered.
-  await hideAndLeave(locker('Room 102 Locker'), 'first');
+  // The large locker is open and empty: H hides in it.
+  await hideAndLeave(locker('Room 102 Locker'));
 
-  // Walk to Room 101 in first person, through its door, and take its item.
+  // Walk to Room 101, through its door, and take its item.
   await walk('z', -10.3);
   await walk('x', -6);
   await walk('z', -4.5);
@@ -301,9 +268,7 @@ test('uses office lockers in third and first person, switching views without mov
   await takeItem('Room 101 Locker');
   await page.screenshot({ path: info.outputPath('first-person-pickup.png') });
 
-  // Back to third person with the button: same spot, same target, and both items still in the inventory.
-  const there = await read();
-  // Release the mouse first, like Escape does: while it is grabbed, moving it to the button would turn the view.
+  // Release the mouse, like Escape does.
   await page.evaluate(() => document.exitPointerLock());
   // Chrome refuses the mouse for a moment after Escape. A click in that time still gets the player back in.
   await page.evaluate(() => {
@@ -320,27 +285,21 @@ test('uses office lockers in third and first person, switching views without mov
   expect(await captured()).toBe(false);
   await expect.poll(captured, { timeout: 4000 }).toBe(true);
   expect(await promptText(page)).toBe(offered);
-  await page.evaluate(() => document.exitPointerLock());
-  await camera.click();
-  await expect(camera).toHaveAttribute('data-camera', 'third');
-  await page.waitForTimeout(600);
-  await expectStill(there);
-  await walk('x', -18.55);
+  // Same spot, same target, and both items still in the inventory.
   await expect(title).toHaveText('Close Locker');
   await expect(hint).toHaveText('Room 101 Locker · Empty');
   await expect(page.getByRole('button', { name: /^Inventory \(2\)/ })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(inventory.getByRole('listitem').first()).toBeVisible();
-  await page.screenshot({ path: info.outputPath('third-person-inventory.png') });
+  await page.screenshot({ path: info.outputPath('inventory.png') });
   await page.keyboard.press('Tab');
-  // And hiding in third person: the view stays third person, pulled in close by the locker walls.
-  await hideAndLeave(locker('Room 101 Locker'), 'third');
+  await hideAndLeave(locker('Room 101 Locker'));
   expect(errors).toEqual([]);
 
   function locker(label: string) { return OFFICE_MAP.lockers!.find(entry => entry.label === label)!; }
   // Hides in an open, empty large locker with H, checks the player is inside and cannot walk, shuts the door from
   // inside (it goes dark), and leaves with H: the door opens and the player steps out in front.
-  async function hideAndLeave(spec: LockerSpec, view: 'first' | 'third') {
+  async function hideAndLeave(spec: LockerSpec) {
     const hide = page.getByTestId('hide-prompt').locator('strong');
     const name = spec.label.split(' ')[1];
     await expect(hide).toHaveText('Hide in Locker');
@@ -352,11 +311,10 @@ test('uses office lockers in third and first person, switching views without mov
       const [x, , z] = await read();
       return Math.hypot(x - spot.x, z - spot.z);
     }).toBeLessThan(0.05);
-    await expect(camera).toHaveAttribute('data-camera', view);
     // Turned to face out through the open door, with Close Locker (E) and Exit Locker (H) on offer.
     await expect(hide).toHaveText('Exit Locker');
     await expect(title).toHaveText('Close Locker');
-    await page.screenshot({ path: info.outputPath(`hidden-${view}-${name}-open.png`) });
+    await page.screenshot({ path: info.outputPath(`hidden-${name}-open.png`) });
     // Walking does nothing.
     const still = await read();
     await page.keyboard.down('KeyW');
@@ -368,7 +326,7 @@ test('uses office lockers in third and first person, switching views without mov
     await page.keyboard.press('KeyE');
     await expect(title).toHaveText('Open Locker');
     await page.waitForTimeout(900);
-    await page.screenshot({ path: info.outputPath(`hidden-${view}-${name}-closed.png`) });
+    await page.screenshot({ path: info.outputPath(`hidden-${name}-closed.png`) });
     // H leaves even with the door shut: it opens, and the player steps out in front.
     await page.keyboard.press('KeyH');
     const out = exitSpots(spec)[0];
@@ -377,7 +335,7 @@ test('uses office lockers in third and first person, switching views without mov
       return Math.hypot(x - out.x, z - out.z);
     }, { timeout: 5000 }).toBeLessThan(0.05);
     await expect(page.getByTestId('hide-prompt')).toHaveCount(0);
-    await page.screenshot({ path: info.outputPath(`hidden-${view}-${name}-left.png`) });
+    await page.screenshot({ path: info.outputPath(`hidden-${name}-left.png`) });
   }
 });
 
@@ -395,7 +353,6 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     const host = controls(page);
     const desk = OFFICE_MAP.desks!.find(entry => entry.id === 'f1-desk-1-2')!;
     const hide = page.getByTestId('hide-prompt').locator('strong');
-    const camera = page.getByRole('button', { name: /^Camera:/ });
 
     // From the spawn row to just behind the desk's chair, then look at the desktop.
     await host.walk('x', desk.center.x);
@@ -404,7 +361,7 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     await expect(hide).toHaveText('Hide Under Desk');
     await page.screenshot({ path: info.outputPath('desk-prompt.png') });
 
-    // H: laid under the desk, still in third person.
+    // H: laid under the desk.
     await page.keyboard.press('KeyH');
     const spot = deskHidingSpot(desk).feet;
     await expect.poll(async () => {
@@ -412,9 +369,8 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
       return Math.hypot(x - spot.x, z - spot.z);
     }).toBeLessThan(0.05);
     await expect(hide).toHaveText('Leave Desk');
-    await expect(camera).toHaveAttribute('data-camera', 'third');
     await page.waitForTimeout(600);
-    await page.screenshot({ path: info.outputPath('desk-hidden-third.png') });
+    await page.screenshot({ path: info.outputPath('desk-hidden.png') });
     // Walking does nothing.
     const still = await host.read();
     await page.keyboard.down('KeyW');
@@ -422,10 +378,6 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     await page.keyboard.up('KeyW');
     await page.waitForTimeout(300);
     expect(await host.read()).toEqual(still);
-    await page.keyboard.press('KeyV');
-    await expect(camera).toHaveAttribute('data-camera', 'first');
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: info.outputPath('desk-hidden-first.png') });
 
     // Throwing the mouse far past each limit stops the view there, never round the back. Positive x turns toward the
     // feet at this desk, where the hider sees their own body.
@@ -446,11 +398,10 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     await push(0, -1, 'head-side-up');
     await host.turnTo(Math.PI, 0.9);
     await page.screenshot({ path: info.outputPath('desk-first-down.png') });
-    await page.keyboard.press('KeyV');
-    await expect(camera).toHaveAttribute('data-camera', 'third');
-    // Third person keeps to the same limits.
-    await push(1, 1, 'then-third');
-    await push(-1, -1, 'then-third-up');
+    // Free look adds nothing here: Alt does not turn the head past the desk's limits.
+    await page.keyboard.down('AltLeft');
+    await push(1, 1, 'alt');
+    await page.keyboard.up('AltLeft');
 
     // A second player walks over: they see the hider lying under the desk, from in front past the chair and from
     // behind it, and are offered nothing there.
@@ -460,9 +411,6 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     await expect(guest.getByRole('button', { name: 'Players 2 of 6' })).toBeVisible();
     await guest.getByRole('button', { name: 'Diagnostics' }).click();
     const seeker = controls(guest);
-    // First person, so the onlooker's own body is not in the picture.
-    await guest.keyboard.press('KeyV');
-    await expect(guest.getByRole('button', { name: /^Camera:/ })).toHaveAttribute('data-camera', 'first');
     // The hider looks up and toward the onlooker: their head turns that way for everyone.
     await host.turnTo(Math.PI + 0.4, -0.35);
     await seeker.walk('x', desk.center.x + 0.9);
@@ -504,6 +452,93 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
   }
 });
 
+test('is first person only, and looks around freely with Left Alt while walking straight on', async ({ browser, page }, info) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
+  const guest = await other.newPage();
+  for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Create private room' }).click();
+    const code = (await page.getByTestId('room-code').textContent())!;
+    await page.getByRole('button', { name: 'Diagnostics' }).click();
+    const host = controls(page);
+    // No camera button, and the old key does nothing.
+    await expect(page.getByRole('button', { name: /camera/i })).toHaveCount(0);
+    await host.turnTo(0, 0);
+    const start = await host.view();
+    await page.keyboard.press('KeyV');
+    await page.waitForTimeout(500);
+    expect(await host.view()).toEqual(start);
+    await page.screenshot({ path: info.outputPath('first-person.png') });
+
+    // Looking down on foot shows the player's own body.
+    await host.turnTo(0, LOOK_PITCH);
+    await page.screenshot({ path: info.outputPath('own-body.png') });
+    await host.turnTo(0, 0.1);
+
+    // Alt and the mouse turn the view, up to the limit on either side, and up and down.
+    const [x0] = await host.read();
+    await page.keyboard.down('AltLeft');
+    await look(page, -3000, 0);
+    await expect.poll(async () => (await host.view())[0]).toBeCloseTo(FREE_LOOK_YAW, 2);
+    await page.screenshot({ path: info.outputPath('free-look-back-left.png') });
+    // Running forward meanwhile goes straight on: north, the way the body faces, not where the view points.
+    const [, , z0] = await host.read();
+    await page.keyboard.down('ShiftLeft');
+    await page.keyboard.down('KeyW');
+    await expect.poll(async () => (await host.read())[2], { intervals: [75] }).toBeLessThan(z0 - 1);
+    await look(page, 0, 3000);
+    await page.screenshot({ path: info.outputPath('free-look-running-down.png') });
+    await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
+    expect((await host.view())[0]).toBeCloseTo(FREE_LOOK_YAW, 2);
+    expect((await host.view())[1]).toBeCloseTo(LOOK_PITCH, 2);
+    await page.waitForTimeout(300);
+    expect((await host.read())[0]).toBeCloseTo(x0, 1);
+
+    // Letting go brings the view back to where it was, and walking on is still straight.
+    await page.keyboard.up('AltLeft');
+    await expect.poll(async () => (await host.view())[0]).toBe(0);
+    expect((await host.view())[1]).toBeCloseTo(0.1, 2);
+    const [, , z1] = await host.read();
+    await page.keyboard.down('KeyS');
+    await page.waitForTimeout(400);
+    await page.keyboard.up('KeyS');
+    await page.waitForTimeout(300);
+    const [x2, , z2] = await host.read();
+    expect(z2).toBeGreaterThan(z1 + 0.5);
+    expect(x2).toBeCloseTo(x0, 1);
+
+    // Another player, in front of this one and clear of the jail's corner, sees the head turn while the body stays put.
+    await guest.goto('/');
+    await guest.getByLabel('Room code').fill(code);
+    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await guest.getByRole('button', { name: 'Diagnostics' }).click();
+    const onlooker = controls(guest);
+    await host.walk('z', 8);
+    const [hostX, , hostZ] = await host.read();
+    await onlooker.walk('z', 5.9);
+    await onlooker.walk('x', hostX + 0.6);
+    await onlooker.aimAt({ x: hostX, y: 1.2, z: hostZ });
+    await guest.screenshot({ path: info.outputPath('seen-ahead.png') });
+    await page.keyboard.down('AltLeft');
+    for (const [name, dx, dy] of [['left', -330, 0], ['back-left-down', -3000, 200], ['right-up', 1050, -400]] as const) {
+      await look(page, dx, dy);
+      await guest.waitForTimeout(500);
+      await guest.screenshot({ path: info.outputPath(`seen-${name}.png`) });
+    }
+    await page.keyboard.up('AltLeft');
+    await expect.poll(async () => (await host.view())[0]).toBe(0);
+    await guest.waitForTimeout(400);
+    await guest.screenshot({ path: info.outputPath('seen-recentred.png') });
+    expect(errors).toEqual([]);
+  } finally {
+    await other.close();
+  }
+});
+
 test('opens the jail CCTV only at its monitor, switches cameras and exits with Escape', async ({ page }, info) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
@@ -529,9 +564,6 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   await openDoor('e');
   await walk('z', -1.6);
   await walk('x', -11.3);
-  // The jail is cramped, so the third-person camera is pushed in by the walls; aim in first person.
-  await page.keyboard.press('KeyV');
-  await page.waitForTimeout(600);
   // Standing at the monitor but facing north along the wall: no prompt, and E does nothing.
   await expect(prompt).toHaveCount(0);
   await page.keyboard.press('KeyE');
@@ -634,10 +666,8 @@ test('calls an elevator by looking at its button, rides it with the buttons insi
   await walk('z', -9.8);
   await walk('x', 15.6);
   await walk('z', -10.7);
-  // Up close to the doors, aim in first person: looking at the left elevator's call button offers exactly that button.
+  // Up close to the doors, looking at the left elevator's call button offers exactly that button.
   await page.screenshot({ path: info.outputPath('elevator-lobby.png') });
-  await page.keyboard.press('KeyV');
-  await page.waitForTimeout(600);
   await aimAt(callButtonAt(left, 0));
   await expect(title).toHaveText('Call Elevator');
   await expect(hint).toHaveText('Left Elevator');
@@ -705,35 +735,38 @@ function controls(page: Page) {
     await expect(angles).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+$/);
     return (await angles.textContent())!.split(',').map(Number) as [number, number];
   };
-  const mode = async () => (await page.getByRole('button', { name: /^Camera:/ }).getAttribute('data-camera')) as CameraMode;
   // Turns the view to an exact yaw and pitch with mouse movements, like a player moving the mouse.
   async function turnTo(yawGoal: number, pitchGoal: number) {
-    const limits = PITCH_LIMITS[await mode()];
-    pitchGoal = Math.min(limits.max, Math.max(limits.min, pitchGoal));
+    pitchGoal = Math.min(LOOK_PITCH, Math.max(-LOOK_PITCH, pitchGoal));
     for (let attempt = 0; attempt < 6; attempt++) {
       const [yaw, pitch] = await view();
       const turn = Math.atan2(Math.sin(yaw - yawGoal), Math.cos(yaw - yawGoal));
       if (Math.abs(turn) < 0.003 && Math.abs(pitchGoal - pitch) < 0.003) return;
       await look(page, turn / 0.0032, (pitchGoal - pitch) / 0.0025);
-      await page.waitForTimeout(250);
+      // Wait for the readout to catch up before correcting again: turning on a stale reading overshoots.
+      for (let wait = 0; wait < 20; wait++) {
+        await page.waitForTimeout(100);
+        const [nowYaw, nowPitch] = await view();
+        if (Math.abs(Math.atan2(Math.sin(nowYaw - yawGoal), Math.cos(nowYaw - yawGoal))) < 0.003 &&
+            Math.abs(pitchGoal - nowPitch) < 0.003) return;
+      }
     }
   }
-  // Points the center dot at a point in the world, from where the player stands, in either perspective.
+  // Points the center dot at a point in the world, from where the player stands.
   async function aimAt(target: Vec3) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const [x, y, z] = await read();
       const [yaw0, pitch0] = await view();
-      const perspective = await mode();
       let [yaw, pitch] = [yaw0, pitch0];
       // The camera's center ray runs from its eye toward its look target; turn until that ray passes the point.
       for (let i = 0; i < 80; i++) {
         const feet = { x, y, z };
-        const pose = perspective === 'first' ? firstPersonPose(feet, yaw, pitch) : thirdPersonPose(feet, yaw, pitch);
+        const pose = firstPersonPose(feet, yaw, pitch);
         const want = { x: target.x - pose.eye.x, y: target.y - pose.eye.y, z: target.z - pose.eye.z };
         const have = { x: pose.target.x - pose.eye.x, y: pose.target.y - pose.eye.y, z: pose.target.z - pose.eye.z };
         const heading = (v: Vec3) => Math.atan2(-v.x, -v.z);
         const rise = (v: Vec3) => Math.atan2(v.y, Math.hypot(v.x, v.z));
-        // Half steps: the third-person camera swings round as the view turns, so full steps can overshoot.
+        // Half steps: the eye swings round a little as the view turns, so full steps can overshoot.
         yaw += 0.5 * Math.atan2(Math.sin(heading(want) - heading(have)), Math.cos(heading(want) - heading(have)));
         pitch -= 0.5 * (rise(want) - rise(have));
       }
@@ -774,8 +807,7 @@ function controls(page: Page) {
     const [x, , z] = await read();
     const ahead = OFFICE_MAP.doors!.filter(door => door.center.z < z)
       .sort((a, b) => Math.hypot(a.center.x - x, a.center.z - z) - Math.hypot(b.center.x - x, b.center.z - z))[0];
-    // Stand a step back, as a player does: right up against it, third person's over-the-shoulder view cannot center
-    // on it.
+    // Stand a step back, as a player does, clear of its swing.
     if (z - ahead.center.z < 1.2) await walk('z', ahead.center.z + 1.4);
     await aimAt(ahead.center);
     await expect(title).toHaveText('Open Door');

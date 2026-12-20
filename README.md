@@ -11,7 +11,7 @@ Use Node.js 22.12+ on the 22.x line, or Node.js 24+, and pnpm 10.34.9.
 pnpm dev
 ```
 
-Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view once to look with the mouse (Escape releases it) or use the arrow keys, Shift to sprint, C to sneak, E or left click to use whatever the prompt shows (doors, lockers, stations, rescue, exits), H to hide in or leave a large office locker, F to tag the hider under the center dot as a seeker, Tab for the inventory, and V to switch between first and third person. The development game server listens on port 2567.
+Open [localhost:5173](http://localhost:5173), create a private room, and share its code with up to five guests. Use WASD to move, click the 3D view once to look with the mouse (Escape releases it) or use the arrow keys, Shift to sprint, C to sneak, E or left click to use whatever the prompt shows (doors, lockers, stations, rescue, exits), H to hide in or leave a large office locker, F to tag the hider under the center dot as a seeker, Tab for the inventory, and hold Left Alt to look around without turning your body. The development game server listens on port 2567.
 
 For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the room code. The devices must be on the same network and able to reach TCP ports 5173 and 2567. The browser uses the page’s hostname for the game server.
 
@@ -42,6 +42,6 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 
 [Elevators](docs/ELEVATORS.md): two elevators in the north-east corner of Office Tower serve all three floors. Look at a call button on any landing and press E, step in, and press a floor button beside the doors. A blackout stops them where they are.
 
-[First- and third-person camera](docs/CAMERA.md): switch with V or the 1P / 3P button. Set the starting view in `packages/client/src/camera.ts`.
+[First-person camera and free look](docs/CAMERA.md): hold Left Alt to look around while walking straight on. Limits are in `packages/shared/src/look.ts`.
 
 [Sprint 3A voice and private playtesting](docs/SPRINT_3A.md) covers proximity chat, radio, reconnects, and HTTPS staging.

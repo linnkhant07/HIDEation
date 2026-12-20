@@ -34,6 +34,7 @@ export class PlayerTrail {
         position: { x: a.position.x + dx * blend, y: a.position.y + dy * blend, z: a.position.z + dz * blend },
         yaw: a.yaw + Math.atan2(Math.sin(angle), Math.cos(angle)) * blend,
         pitch: a.pitch + (b.pitch - a.pitch) * blend,
+        headYaw: a.headYaw + (b.headYaw - a.headYaw) * blend,
       };
     });
   }

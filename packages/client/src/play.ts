@@ -2,7 +2,7 @@ import {
   CAR_BUTTON_SIZE, FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, callButtonAt, callButtonLabel, carButtonLabel,
   EXIT_PROMPT, HIDE_PROMPT, canHideIn, carButtons, distance, doorPrompt, facesTarget, hidingSpot, huntMovementSpeeds,
   insideCar, itemType, lockerAction, lockerPrompt, lockerReach,
-  DESK_EXIT_PROMPT, DESK_HIDE_PROMPT, deskHidingSpot, deskLook, deskReach,
+  DESK_EXIT_PROMPT, DESK_HIDE_PROMPT, deskHidingSpot, deskLook, deskReach, limitLook, limitPitch,
 } from '@hop/shared';
 import type {
   DeskRequest, DeskSpec, ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
@@ -16,7 +16,6 @@ import { createYard } from './yard';
 import { createMouseGrab } from './mouse-grab';
 import { PlayerTrail } from './player-trail';
 import type { LockerSnapshot } from './locker-view';
-import { cameraMode, clampPitch, modeBlend, stepBlend } from './camera';
 import { createUseInput, withinUse } from './interaction';
 import type { Interaction, UseAction } from './interaction';
 
@@ -47,9 +46,12 @@ export type Readout = {
   round?: HuntRoundState;
 };
 
+// How fast the view swings back to straight ahead when free look ends: all but 2% of the way in 0.2 seconds.
+const RECENTER_RATE = 20;
+
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
-  'KeyC', 'KeyE', 'KeyF', 'KeyH', 'KeyV', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+  'KeyC', 'KeyE', 'KeyF', 'KeyH', 'AltLeft', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
 ]);
 
 export function startPlay(host: HTMLElement, connection: PracticeConnection | null, report: (readout: Readout) => void,
@@ -86,8 +88,11 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   const room = connection;
   const trail = new PlayerTrail();
   const keys = new Set<string>();
+  // Where the body faces (which also steers walking) and how far down the player looks.
   let yaw = 0;
-  let pitch = 0.34;
+  let pitch = 0;
+  // Free look (hold Left Alt): how far the view is turned from those. It swings back to nothing on release.
+  let free = { headYaw: 0, pitch: 0 };
   let pending: InputFrame[] = [];
   let seq = 0;
   let physics: LobbyPhysics | undefined;
@@ -143,8 +148,6 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   const doorSpecs = new Map((map.doors ?? []).map(door => [door.id, door]));
   const doorSentAt = new Map<string, number>();
   const use = createUseInput(() => interaction);
-  // Camera only: switching perspective never changes the player's position, yaw or movement.
-  let cameraBlend = modeBlend(cameraMode.get());
   const lockerSpecs = new Map((map.lockers ?? []).map(locker => [locker.id, locker]));
   // When this client last asked each locker to change. Blocks a second press before the first has played out.
   const lockerSentAt = new Map<string, number>();
@@ -218,6 +221,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         if (spec) {
           yaw = deskHidingSpot(spec).lookYaw;
           pitch = 0;
+          free = { headYaw: 0, pitch: 0 };
         }
       }
     }
@@ -286,7 +290,9 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   receive(room.state);
 
   function keyDown(event: KeyboardEvent) {
-    if (overlay().paused || !GAME_KEYS.has(event.code) || event.altKey || event.metaKey ||
+    if (overlay().paused || !GAME_KEYS.has(event.code) || event.metaKey ||
+        // With free look held, every game key still works. Any other Alt combination is the browser's.
+        (event.altKey && event.code !== 'AltLeft' && !keys.has('AltLeft')) ||
         event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     if (event.ctrlKey && (event.code === 'KeyC' || event.code === 'KeyA')) return;
     event.preventDefault();
@@ -296,9 +302,11 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (event.code === 'KeyF' && !event.repeat) overlay().capture?.(aimedPlayers());
     // H hides in the aimed large locker, or leaves the one the player is in.
     if (event.code === 'KeyH' && !event.repeat) hideAction?.run();
-    if (event.code === 'KeyV' && !event.repeat) cameraMode.toggle();
   }
-  function keyUp(event: KeyboardEvent) { keys.delete(event.code); }
+  function keyUp(event: KeyboardEvent) {
+    // Letting go of Alt would otherwise open the browser's menu.
+    if (keys.delete(event.code) && event.code === 'AltLeft') event.preventDefault();
+  }
   function lockerReady(id: string) {
     return !yard.lockerMoving(id) && performance.now() - (lockerSentAt.get(id) ?? -Infinity) >= LOCKER_ANIMATION_MS + 50;
   }
@@ -309,8 +317,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const request: LockerRequest = { kind, lockerId: target.lockerId };
     room.send('locker', request);
   }
-  // The players under the center dot that are also in front of this one. In third person the camera sits behind, so
-  // the dot can land on someone at their back.
+  // The players under the center dot that are also in front of this one's body. Looking back over the shoulder,
+  // the dot can land on someone behind it.
   function aimedPlayers() {
     if (!local) return [];
     const chest = { ...local.pose.position, y: local.pose.position.y + 1 };
@@ -428,15 +436,23 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     wanted: () => !disposed && !overlay().paused,
   });
   function resetKeys() { keys.clear(); dragging = false; }
+  // Hiders already look round without free look: under a desk only the head turns, and a locker hides the body.
+  const freeLooking = () => keys.has('AltLeft') && !overlay().paused && !hidingDesk() && !hidingLocker();
   function rotate(dx: number, dy: number) {
-    // Under a desk only the head turns, in either perspective, and it stops where a neck does.
+    // Under a desk only the head turns, and it stops where a neck does.
     const desk = underDesk && deskSpecs.get(underDesk);
     if (desk) {
       ({ yaw, pitch } = deskLook(desk, { yaw, pitch }, { yaw: -dx, pitch: dy }));
       return;
     }
+    if (freeLooking()) {
+      // Limits apply to the view as a whole, so the part looked up or down is what is left of it.
+      const look = limitLook({ headYaw: free.headYaw - dx, pitch: pitch + free.pitch + dy });
+      free = { headYaw: look.headYaw, pitch: look.pitch - pitch };
+      return;
+    }
     yaw = Math.atan2(Math.sin(yaw - dx), Math.cos(yaw - dx));
-    pitch = clampPitch(cameraMode.get(), pitch + dy);
+    pitch = limitPitch(pitch + dy);
   }
   // Right click does nothing in the game and never opens the browser menu over it.
   function contextMenu(event: Event) { event.preventDefault(); }
@@ -479,6 +495,14 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     accumulated = Math.min(accumulated + dt, 3 * FIXED_DT);
     rotate((+pressed('ArrowLeft') - +pressed('ArrowRight')) * dt * -1.85,
       (+pressed('ArrowDown') - +pressed('ArrowUp')) * dt * 0.65);
+    if (!freeLooking() && (free.headYaw || free.pitch)) {
+      const left = Math.exp(-RECENTER_RATE * dt);
+      const still = Math.max(Math.abs(free.headYaw), Math.abs(free.pitch)) * left < 0.001;
+      free = still ? { headYaw: 0, pitch: 0 } : { headYaw: free.headYaw * left, pitch: free.pitch * left };
+    }
+    // Under a desk the view keeps to the desk's own limits (see rotate).
+    const look = hidingDesk() ? { headYaw: 0, pitch } : limitLook({ headYaw: free.headYaw, pitch: pitch + free.pitch });
+    const viewYaw = Math.atan2(Math.sin(yaw + look.headYaw), Math.cos(yaw + look.headYaw));
     while (accumulated >= FIXED_DT) {
       accumulated -= FIXED_DT;
       if (!local || !physics || !room.connection.isOpen) continue;
@@ -491,7 +515,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         yaw,
         sprint: pressed('ShiftLeft', 'ShiftRight'),
         sneak: movable && pressed('KeyC', 'ControlLeft', 'ControlRight'),
-        ...(hidingDesk() ? { pitch } : {}),
+        ...look,
       };
       room.send('input', input);
       pending.push(input);
@@ -504,7 +528,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (previous && local) {
       const sneak = canMove() && pressed('KeyC', 'ControlLeft', 'ControlRight');
       const self: PlayerState = {
-        ...previous, ...local.pose, yaw, pitch, sneak,
+        ...previous, ...local.pose, yaw, ...look, sneak,
         movement: sneak ? 'sneak' : pressed('ShiftLeft', 'ShiftRight') ? 'run' : 'walk',
       };
       players = players.map(player => player.id === room.sessionId ? self : player);
@@ -519,18 +543,13 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     // Watching CCTV: draw the live scene, everyone included, from the chosen camera's lens.
     const fixed = overlayState.cctv ? map.depth?.cameras.find(camera => camera.id === overlayState.cctv) : undefined;
     yard.steerCctv(fixed?.id, overlayState.cctvTurn);
-    const mode = cameraMode.get();
-    cameraBlend = stepBlend(cameraBlend, mode, dt);
-    // Ease the view into the new perspective's look-up and look-down limits instead of snapping.
-    // Under a desk both share the neck's limits (see rotate).
-    if (!underDesk) pitch += (clampPitch(mode, pitch) - pitch) * Math.min(1, dt * 10);
     const blackout = !!round && round.phase === 'hunting' && round.blackoutUntilTick > round.tick;
     if (lifts.size) yard.showElevators(lifts, liftPower);
     // This frame's aim boxes, placed before drawing so the aim below sees them where they are now.
     const actions = useActions();
     yard.setUseSpots(actions);
-    yard.render(players, fixed ? '' : room.sessionId, yaw, pitch, active, dt,
-      fixed, blackout, overlayState.marker, cameraBlend);
+    yard.render(players, fixed ? '' : room.sessionId, viewYaw, look.pitch, active, dt,
+      fixed, blackout, overlayState.marker);
     // One target for E and left click, for every kind of object: only what the center dot is on, and only while it
     // is within reach, in front of the player and in sight. Nothing else is ever offered.
     lockerTarget = undefined;
@@ -601,7 +620,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
           title: interaction.title, hint: interaction.hint, action: interaction.action, usable: !!interaction.run,
         },
         hide: hideAction && { title: hideAction.title },
-        ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping, round, view: { yaw, pitch },
+        ack: previous?.ack ?? 0, fps: Math.round(frames / sinceReport), ping, round, view: { yaw: viewYaw, pitch: look.pitch },
       });
       frames = 0;
       sinceReport = 0;

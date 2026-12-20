@@ -40,8 +40,9 @@ export type Movement = Readonly<{
   sprint: boolean;
   sneak: boolean;
 }>;
-// `pitch` is how far down the player looks, in radians (negative is up). Only sent, and only used, under a desk.
-export type InputFrame = Movement & { seq: number; pitch?: number };
+// Looking never steers: `yaw` is the body, `headYaw` how far the view is turned from it (positive left) and `pitch` how
+// far down it looks (negative is up), in radians. Both are 0 when missing. See look.ts for their limits.
+export type InputFrame = Movement & { seq: number; pitch?: number; headYaw?: number };
 export const IDLE: Movement = { x: 0, z: 0, yaw: 0, sprint: false, sneak: false };
 
 export type PlayerState = Readonly<{
@@ -50,8 +51,9 @@ export type PlayerState = Readonly<{
   slot: number;
   position: Vec3;
   yaw: number;
-  // How far down a hider under a desk looks, in radians. 0 for everyone else.
+  // How far down the player looks, and how far their view is turned from `yaw`, in radians.
   pitch: number;
+  headYaw: number;
   verticalSpeed: number;
   grounded: boolean;
   speed: number;
@@ -70,14 +72,15 @@ export type Reward = Readonly<{ playerId: string; kind: string; amount: number }
 
 export function readInput(value: unknown): InputFrame | undefined {
   if (!value || typeof value !== 'object') return;
-  const { x, z, yaw, sprint, sneak, seq, pitch = 0 } = value as Partial<InputFrame>;
+  const { x, z, yaw, sprint, sneak, seq, pitch = 0, headYaw = 0 } = value as Partial<InputFrame>;
   if (typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > 1 ||
       typeof z !== 'number' || !Number.isFinite(z) || Math.abs(z) > 1 ||
       typeof yaw !== 'number' || !Number.isFinite(yaw) || Math.abs(yaw) > Math.PI ||
       typeof pitch !== 'number' || !Number.isFinite(pitch) || Math.abs(pitch) > Math.PI / 2 ||
+      typeof headYaw !== 'number' || !Number.isFinite(headYaw) || Math.abs(headYaw) > Math.PI ||
       typeof sprint !== 'boolean' || typeof sneak !== 'boolean' ||
       typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1 || seq > 0xFFFFFFFF) return;
-  return { x, z, yaw, sprint, sneak, seq, pitch };
+  return { x, z, yaw, sprint, sneak, seq, pitch, headYaw };
 }
 
 export function distance(a: Vec3, b: Vec3): number {

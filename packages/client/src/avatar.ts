@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { HeadLook } from '@hop/shared';
 
 // The player's placeholder body: a capsule torso, a head with a visor, a backpack, and two legs that swing at the hip
 // and bend at the knee. The origin is on the floor between the feet; the figure faces -z.
@@ -24,6 +25,8 @@ export type Avatar = {
   tuck: number;
   // The z direction of the open side of the desk it lies (or last lay) under.
   side: 1 | -1;
+  // Where the standing figure's head is turned now, eased toward where the player looks.
+  look: { headYaw: number; pitch: number };
 };
 
 // The torso's capsule: its radius, and the heights of its two end centres.
@@ -90,7 +93,32 @@ export function createAvatar(color: number): Avatar {
     return { hip, knee };
   });
   figure.add(upper);
-  return { root, figure, head, upper, pack, arms, legs, phase: 0, stride: 0, tuck: 0, side: 1 };
+  return { root, figure, head, upper, pack, arms, legs, phase: 0, stride: 0, tuck: 0, side: 1, look: { headYaw: 0, pitch: 0 } };
+}
+
+// ---------- Looking around on foot ----------
+//
+// The head turns and nods the way the player looks. Past what a neck can do, the shoulders turn the rest of the way; the
+// hips and legs keep facing where the body does.
+
+// How far the head turns from the shoulders, in radians.
+export const NECK_YAW = 80 * Math.PI / 180;
+
+// Moves a standing avatar's head `blend` (0 to 1) of the way toward a look.
+export function poseLook(avatar: Avatar, { headYaw, pitch }: HeadLook, blend: number) {
+  const { look } = avatar;
+  look.headYaw += (headYaw - look.headYaw) * blend;
+  look.pitch += (pitch - look.pitch) * blend;
+  const neck = THREE.MathUtils.clamp(look.headYaw, -NECK_YAW, NECK_YAW);
+  avatar.upper.rotation.set(0, look.headYaw - neck, 0);
+  avatar.head.rotation.set(-look.pitch, neck, 0, 'YXZ');
+}
+
+// In first person the player's own chest is drawn this far below and behind where others see it, so looking down shows
+// the body without the camera cutting into it.
+const OWN_CHEST = { down: 0.05, back: 0.12 };
+export function settleOwnChest({ upper }: Avatar) {
+  upper.position.set(0, -OWN_CHEST.down, OWN_CHEST.back);
 }
 
 // ---------- Hiding under a desk ----------
@@ -127,7 +155,10 @@ export function poseUnderDesk(avatar: Avatar, side: 1 | -1 | undefined, look: Lo
   const step = dt / TUCK_SECONDS;
   const before = avatar.tuck;
   avatar.tuck = goal > avatar.tuck ? Math.min(goal, avatar.tuck + step) : Math.max(goal, avatar.tuck - step);
-  if (before || avatar.tuck) setTuck(avatar, avatar.tuck, look);
+  if (before || avatar.tuck) {
+    setTuck(avatar, avatar.tuck, look);
+    avatar.look = { headYaw: 0, pitch: 0 };
+  }
   return avatar.tuck > 0;
 }
 

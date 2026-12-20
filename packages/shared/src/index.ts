@@ -12,5 +12,6 @@ export * from './doors.js';
 export * from './cctv.js';
 export * from './elevators.js';
 export * from './reach.js';
+export * from './look.js';
 
 export type { VoiceIceServer, VoiceMessage, VoiceMode, VoicePeer, VoiceRequest, VoiceSignal } from './voice.js';

@@ -5,8 +5,8 @@ import { PlayerTrail } from '../packages/client/src/player-trail.js';
 describe('player render interpolation', () => {
   it('smooths remote steps, takes the shortest turn, and preserves the local prediction', () => {
     const [local, other] = MOCK_PLAYERS;
-    const start = { ...other, yaw: Math.PI - 0.1, position: { x: 0, y: 0, z: 0 } };
-    const target = { ...other, yaw: -Math.PI + 0.1, position: { x: 0.4, y: 0, z: 0 } };
+    const start = { ...other, yaw: Math.PI - 0.1, headYaw: 0.4, position: { x: 0, y: 0, z: 0 } };
+    const target = { ...other, yaw: -Math.PI + 0.1, headYaw: -0.8, position: { x: 0.4, y: 0, z: 0 } };
     const trail = new PlayerTrail();
     trail.record(100, [local, start]);
     trail.record(150, [local, target]);
@@ -14,6 +14,7 @@ describe('player render interpolation', () => {
     expect(self).toBe(local);
     expect(remote.position.x).toBeCloseTo(0.2);
     expect(remote.yaw).toBeCloseTo(Math.PI);
+    expect(remote.headYaw).toBeCloseTo(-0.2);
   });
 
   it('holds motion over missing packets and snaps discontinuous positions instead of sliding through them', () => {

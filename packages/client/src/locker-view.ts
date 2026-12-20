@@ -119,7 +119,7 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
 
   return {
     targets,
-    // Door panels, which also block the third-person camera.
+    // Door panels, which also stop the center dot.
     doors,
     // Applies server state. Only lockers whose state changed start animating.
     sync(states: ReadonlyMap<string, LockerSnapshot>, now: number) {

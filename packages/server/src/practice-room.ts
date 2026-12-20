@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
-  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, facesTarget, readInput,
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, facesTarget, limitLook, readInput,
 } from '@hop/shared';
 import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
@@ -223,7 +223,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     session.queue.length = 0;
     this.physics.reset(session.character, { position, verticalSpeed: 0, grounded: false });
     Object.assign(player, position, {
-      pitch: 0, verticalSpeed: 0, grounded: false, speed: 0, movement: 'idle', sneak: false, ack: session.lastSeq,
+      pitch: 0, headYaw: 0, verticalSpeed: 0, grounded: false, speed: 0, movement: 'idle', sneak: false, ack: session.lastSeq,
       ...(yaw === undefined ? {} : { yaw }),
     });
   }
@@ -313,7 +313,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       if (this.desks.hidingUnder(id)) {
         Object.assign(player, { speed: 0, movement: 'idle', sneak: false, verticalSpeed: 0, grounded: true });
         if (input) {
-          Object.assign(player, this.desks.look(id, { yaw: input.yaw, pitch: input.pitch ?? 0 }), { ack: input.seq });
+          Object.assign(player, this.desks.look(id, { yaw: input.yaw, pitch: input.pitch ?? 0 }),
+            { headYaw: 0, ack: input.seq });
         }
         continue;
       }
@@ -330,7 +331,13 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       const speed = Math.hypot(position.x - before.x, position.z - before.z) / FIXED_DT;
       const movement = speed < 0.05 ? 'idle' : move.sneak ? 'sneak' : move.sprint ? 'run' : 'walk';
       Object.assign(player, position, { verticalSpeed, grounded, speed, movement });
-      if (input) Object.assign(player, { yaw: input.yaw, sneak: move.sneak, ack: input.seq });
+      if (input) {
+        // The head turns on its own only for someone out in the open; a hider in a locker turns their whole body.
+        const { headYaw, pitch } = limitLook({ headYaw: input.headYaw ?? 0, pitch: input.pitch ?? 0 });
+        Object.assign(player, {
+          yaw: input.yaw, pitch, headYaw: this.lockers.hidingIn(id) ? 0 : headYaw, sneak: move.sneak, ack: input.seq,
+        });
+      }
     }
   }
 

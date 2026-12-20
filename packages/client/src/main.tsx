@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MAX_PLAYERS, DEFAULT_MAP, SIM_HZ } from '@hop/shared';
@@ -12,7 +12,6 @@ import { DepthUi } from './depth-ui';
 import { LockerHud } from './inventory-ui';
 import { CctvUi } from './cctv-ui';
 import type { CctvOverlay } from './cctv-ui';
-import { CAMERA_MODES, cameraMode } from './camera';
 import type { SceneOverlay } from './depth-ui';
 import './style.css';
 
@@ -35,7 +34,6 @@ function App() {
   const [reconnecting, setReconnecting] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const host = useRef<HTMLDivElement>(null);
-  const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get);
   const overlay = useRef<SceneOverlay>({});
   const cctv = useRef<CctvOverlay>({});
   const map = roomMap(room?.name);
@@ -218,12 +216,6 @@ function App() {
               {readout.nearby.label} {readout.nearbyActive ? 'on' : 'off'}
             </div>}
             <div className="hud-actions">
-              {CAMERA_MODES.length > 1 && <button type="button" className="camera-toggle" data-camera={view}
-                title="Switch camera (V)"
-                aria-label={`Camera: ${view === 'first' ? 'first person' : 'third person'}. Switch with V.`}
-                onClick={event => { cameraMode.toggle(); event.currentTarget.blur(); }}>
-                <span aria-hidden="true">🎥</span> {view === 'first' ? '1P' : '3P'}
-              </button>}
               <button type="button" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>Controls</button>
               <button type="button" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>Diagnostics</button>
             </div>
@@ -232,7 +224,7 @@ function App() {
             <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
             <p>Click the 3D view once to look with the mouse, or use arrow keys</p>
             <p>Point the center dot at something, then <kbd>E</kbd> / <kbd>Left click</kbd> to use it (doors, lockers, CCTV, elevator buttons, rescue…) <kbd>H</kbd> Hide in / exit a large locker <kbd>F</kbd> Tag the hider under the dot <kbd>Tab</kbd> Inventory</p>
-            <p><kbd>V</kbd> Switch first and third person</p>
+            <p>Hold <kbd>Left Alt</kbd> to look around without turning your body</p>
             <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
           </aside>}
           {showDetails && <aside className="diagnostics" aria-label="Developer diagnostics">

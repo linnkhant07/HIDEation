@@ -10,7 +10,7 @@ A prompt appears under the dot only while all of these are true:
 
 - The dot is on the object. The first thing the dot hits decides, so nothing behind a wall, a closed door or an elevator car can be targeted.
 - The object is within reach: 2.4 m from your chest to the point the server measures from (a door's middle, a locker's front, a button).
-- The object is in front of you. Nothing behind you is ever offered, even in third person, where the camera sits behind you.
+- The object is in front of you. Nothing behind you is ever offered, even while you look back over your shoulder.
 - The object can be used right now.
 
 Looking away, stepping out of reach or losing sight removes the prompt at once, and E and left click then do nothing. There is no "nearby" fallback. The label changes as soon as the object does, for example from Open Door to Close Door.
@@ -98,5 +98,5 @@ To add a door, give the doorway in `office-map.ts` a `label` (and optionally `hi
 - `tests/doors.test.ts`: real physics. A closed door blocks walking and an open one lets you through. The open panel is still solid, and presses are ignored mid-swing. A player in the swing path is pushed gently (never more than 12 cm a tick), either way, and a pinned player stops the door. A door opens away from whoever pushes it and closes back the way it came from either side; of two presses at once, the first picks the direction. Seals block sight only while the door is shut. Doors are independent, and bad requests are rejected.
 - `tests/doors-room.test.ts`: networked rooms. A door opened from inside a room swings out and one opened from the hallway swings in, the same for every player, and closing from the other side never swings it through. Doors are shared between players, reach is checked, both teams can use doors, seekers can't during the head start, and doors close for a new round.
 - `tests/door-gaps.test.ts`: sight lines from many angles, distances and heights at every edge of every shut Office Tower door, of a double door, and between locker doors all hit something solid. The same check finds the old gaps and the gaps a door would have without its seals. Every door swings fully open both ways and back without touching its frame or walls.
-- `tests/interaction.test.ts`: center-dot targeting, facing and range, one action per input, door aiming in first and third person, and aiming at a shut door's seal (never an open door's).
+- `tests/interaction.test.ts`: center-dot targeting, facing and range, one action per input, door aiming, and aiming at a shut door's seal (never an open door's).
 - `pnpm test:e2e`: in a browser, walks through two jail doors (the north one opened from inside the jail, so it swings outward) and two office doors in both camera views, opening them with E and left click, and starts the puzzles with E and left click.
