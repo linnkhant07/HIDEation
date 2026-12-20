@@ -62,6 +62,17 @@ export class LockerSlot extends Schema {
 }
 defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string', occupant: 'string' });
 
+// One desk's shared state: the player hiding under it, or ''. One at a time; the server owns it.
+export class DeskSlot extends Schema {
+  declare occupant: string;
+
+  constructor() {
+    super();
+    this.occupant = '';
+  }
+}
+defineTypes(DeskSlot, { occupant: 'string' });
+
 // One door's shared state. open is where the door is heading; angle is where it is now: 0 shut, +90 degrees open into
 // the room, -90 degrees open out of it (room doors open away from whoever pushes them).
 export class DoorSlot extends Schema {
@@ -143,6 +154,7 @@ export class PracticeState extends Schema {
   declare doors: MapSchema<DoorSlot>;
   declare cctv: MapSchema<CctvSlot>;
   declare elevators: MapSchema<ElevatorSlot>;
+  declare desks: MapSchema<DeskSlot>;
 
   constructor() {
     super();
@@ -155,10 +167,11 @@ export class PracticeState extends Schema {
     this.doors = new MapSchema<DoorSlot>();
     this.cctv = new MapSchema<CctvSlot>();
     this.elevators = new MapSchema<ElevatorSlot>();
+    this.desks = new MapSchema<DeskSlot>();
   }
 }
 defineTypes(PracticeState, {
   phase: 'string', mapId: 'string', players: { map: Player }, interactions: { map: Interaction },
   lockers: { map: LockerSlot }, bags: { map: Bag }, doors: { map: DoorSlot }, cctv: { map: CctvSlot },
-  elevators: { map: ElevatorSlot },
+  elevators: { map: ElevatorSlot }, desks: { map: DeskSlot },
 });

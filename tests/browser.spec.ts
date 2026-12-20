@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { OFFICE_MAP, carButtons, callButtonAt, exitSpots, hidingSpot, insideCar } from '@hop/shared';
+import { OFFICE_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
 import { PITCH_LIMITS, firstPersonPose, thirdPersonPose } from '../packages/client/src/camera.js';
@@ -345,6 +345,93 @@ test('uses office lockers in third and first person, switching views without mov
     }, { timeout: 5000 }).toBeLessThan(0.05);
     await expect(page.getByTestId('hide-prompt')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`hidden-${view}-${name}-left.png`) });
+  }
+});
+
+test('hides under a floor 1 desk with H, lies there for both players to see, and comes out beside it', async ({ browser, page }, info) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
+  const guest = await other.newPage();
+  for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Create private room' }).click();
+    const code = (await page.getByTestId('room-code').textContent())!;
+    await page.getByRole('button', { name: 'Diagnostics' }).click();
+    const host = controls(page);
+    const desk = OFFICE_MAP.desks!.find(entry => entry.id === 'f1-desk-1-2')!;
+    const hide = page.getByTestId('hide-prompt').locator('strong');
+    const camera = page.getByRole('button', { name: /^Camera:/ });
+
+    // From the spawn row to just behind the desk's chair, then look at the desktop.
+    await host.walk('x', desk.center.x);
+    await host.walk('z', desk.center.z + 1.7);
+    await host.aimAt({ ...desk.center, y: desk.center.y + desk.height });
+    await expect(hide).toHaveText('Hide Under Desk');
+    await page.screenshot({ path: info.outputPath('desk-prompt.png') });
+
+    // H: laid under the desk, still in third person.
+    await page.keyboard.press('KeyH');
+    const spot = deskHidingSpot(desk).feet;
+    await expect.poll(async () => {
+      const [x, , z] = await host.read();
+      return Math.hypot(x - spot.x, z - spot.z);
+    }).toBeLessThan(0.05);
+    await expect(hide).toHaveText('Leave Desk');
+    await expect(camera).toHaveAttribute('data-camera', 'third');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: info.outputPath('desk-hidden-third.png') });
+    // Walking does nothing.
+    const still = await host.read();
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(700);
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(300);
+    expect(await host.read()).toEqual(still);
+    await page.keyboard.press('KeyV');
+    await expect(camera).toHaveAttribute('data-camera', 'first');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: info.outputPath('desk-hidden-first.png') });
+    await page.keyboard.press('KeyV');
+
+    // A second player walks over: they see the hider lying under the desk, from in front past the chair and from
+    // behind it, and are offered nothing there.
+    await guest.goto('/');
+    await guest.getByLabel('Room code').fill(code);
+    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(guest.getByRole('button', { name: 'Players 2 of 6' })).toBeVisible();
+    await guest.getByRole('button', { name: 'Diagnostics' }).click();
+    const seeker = controls(guest);
+    // First person, so the onlooker's own body is not in the picture.
+    await guest.keyboard.press('KeyV');
+    await expect(guest.getByRole('button', { name: /^Camera:/ })).toHaveAttribute('data-camera', 'first');
+    await seeker.walk('x', desk.center.x + 0.9);
+    await seeker.walk('z', desk.center.z + 2.4);
+    await seeker.aimAt({ ...desk.center, y: desk.center.y + 0.3 });
+    await guest.waitForTimeout(400);
+    await guest.screenshot({ path: info.outputPath('desk-seen-front.png') });
+    await expect(guest.getByTestId('hide-prompt')).toHaveCount(0);
+    await seeker.walk('x', desk.center.x + 1.6);
+    await seeker.walk('z', desk.center.z - 1.6);
+    await seeker.aimAt({ ...desk.center, y: desk.center.y + 0.3 });
+    await guest.waitForTimeout(400);
+    await guest.screenshot({ path: info.outputPath('desk-seen-behind.png') });
+
+    // H again: out beside the chair, standing, with nothing left to leave.
+    await page.bringToFront();
+    await page.keyboard.press('KeyH');
+    const out = deskExitSpots(desk)[0];
+    await expect.poll(async () => {
+      const [x, , z] = await host.read();
+      return Math.hypot(x - out.x, z - out.z);
+    }, { timeout: 5000 }).toBeLessThan(0.05);
+    await expect(page.getByTestId('hide-prompt')).toHaveCount(0);
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: info.outputPath('desk-left.png') });
+    expect(errors).toEqual([]);
+  } finally {
+    await other.close();
   }
 });
 
