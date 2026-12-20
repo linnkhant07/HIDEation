@@ -63,7 +63,8 @@ export const deskReach = (desk: DeskSpec): Vec3 =>
   ({ x: desk.center.x, y: desk.center.y + desk.height + 0.1, z: desk.center.z });
 
 // Where a hider is placed and how they lie. The body lies along the desk with the head toward +x: `bodyYaw` turns the
-// avatar so its back points that way. `feet` is the avatar's origin on the floor, under the hips; HIP_SHIFT puts the
+// avatar so its back points that way; the pose then rolls it onto its side, facing out through the open side.
+// `feet` is the avatar's origin on the floor, under the hips; HIP_SHIFT puts the
 // figure in the middle of the cavity. `lookYaw` is where the view starts: straight out through the open side.
 // The client's pose (avatar.ts) and its test keep the figure inside deskCavity.
 export const HIP_SHIFT = 0.44;
@@ -80,7 +81,7 @@ export function deskHidingSpot(desk: DeskSpec): { feet: Vec3; bodyYaw: number; l
 // aim at these instead of a standing player's chest, so the desk and chair block them as they block the view.
 export function deskBody(desk: DeskSpec): Vec3[] {
   const { x, y, z } = desk.center;
-  return [[-0.1, 0.35], [0.53, 0.41], [-0.55, 0.45]].map(([dx, dy]) => ({ x: x + dx, y: y + dy, z }));
+  return [[-0.1, 0], [0.53, 0.07], [-0.55, 0.2]].map(([dx, out]) => ({ x: x + dx, y: y + 0.34, z: z + desk.facing * out }));
 }
 
 // Places to come out to, best first: beside the chair on the open side, further out past it, then behind the desk and

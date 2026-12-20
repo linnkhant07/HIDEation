@@ -482,6 +482,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         yaw,
         sprint: pressed('ShiftLeft', 'ShiftRight'),
         sneak: movable && pressed('KeyC', 'ControlLeft', 'ControlRight'),
+        ...(hidingDesk() ? { pitch } : {}),
       };
       room.send('input', input);
       pending.push(input);
@@ -494,7 +495,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     if (previous && local) {
       const sneak = canMove() && pressed('KeyC', 'ControlLeft', 'ControlRight');
       const self: PlayerState = {
-        ...previous, ...local.pose, yaw, sneak,
+        ...previous, ...local.pose, yaw, pitch, sneak,
         movement: sneak ? 'sneak' : pressed('ShiftLeft', 'ShiftRight') ? 'run' : 'walk',
       };
       players = players.map(player => player.id === room.sessionId ? self : player);

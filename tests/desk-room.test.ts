@@ -107,13 +107,15 @@ it('lays a player under a desk, shows them there to everyone, keeps them still, 
   // Walking does nothing while under the desk, and nothing sinks or drifts, but looking round still turns the view.
   const before = { ...feet(host) };
   for (let i = 0; i < 20; i++) {
-    host.send('input', { ...IDLE, z: -1, x: 1, yaw: 0.5, seq: nextSeq(host) });
+    host.send('input', { ...IDLE, z: -1, x: 1, yaw: 0.5, pitch: 0.4, seq: nextSeq(host) });
     await delay(34);
   }
   await delay(150);
   expect(near(feet(host), before, 0.001)).toBe(true);
   expect(feet(host).y).toBeCloseTo(before.y, 3);
   expect(feet(host).yaw).toBeCloseTo(0.5, 2);
+  // Others see where the hider looks, up and down too.
+  expect(feet(guest, host.sessionId).pitch).toBeCloseTo(0.4, 2);
 
   // The guest cannot squeeze under the same desk, and the hider cannot take a second one.
   await hide(guest, A.desk);
@@ -130,6 +132,7 @@ it('lays a player under a desk, shows them there to everyone, keeps them still, 
   const exits = deskExitSpots(A.desk);
   await poll(() => exits.slice(0, 2).some(exit => near(feet(guest, host.sessionId), exit))).toBe(true);
   expect(under(feet(host), A.desk)).toBe(false);
+  expect(feet(guest, host.sessionId).pitch).toBe(0);
   await walk(host, { x: 0, y: 0, z: 7.5 }, 80);
   expect(feet(host).z).toBeGreaterThan(7);
 

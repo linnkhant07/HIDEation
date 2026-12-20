@@ -439,6 +439,8 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     // First person, so the onlooker's own body is not in the picture.
     await guest.keyboard.press('KeyV');
     await expect(guest.getByRole('button', { name: /^Camera:/ })).toHaveAttribute('data-camera', 'first');
+    // The hider looks up and toward the onlooker: their head turns that way for everyone.
+    await host.turnTo(Math.PI + 0.4, -0.35);
     await seeker.walk('x', desk.center.x + 0.9);
     await seeker.walk('z', desk.center.z + 2.4);
     await seeker.aimAt({ ...desk.center, y: desk.center.y + 0.3 });

@@ -305,7 +305,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
       root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk && jumped ? 1 : blend);
       root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak && !desk ? 0.77 : 1, blend);
-      if (poseUnderDesk(actor, !!desk, dt)) {
+      if (poseUnderDesk(actor, desk?.facing, player, dt)) {
         actor.stride = 0;
         if (isLocal) {
           local = root.position;

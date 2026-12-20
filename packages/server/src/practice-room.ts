@@ -223,7 +223,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     session.queue.length = 0;
     this.physics.reset(session.character, { position, verticalSpeed: 0, grounded: false });
     Object.assign(player, position, {
-      verticalSpeed: 0, grounded: false, speed: 0, movement: 'idle', sneak: false, ack: session.lastSeq,
+      pitch: 0, verticalSpeed: 0, grounded: false, speed: 0, movement: 'idle', sneak: false, ack: session.lastSeq,
       ...(yaw === undefined ? {} : { yaw }),
     });
   }
@@ -312,7 +312,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       // overlap the desktop. They may still look round.
       if (this.desks.hidingUnder(id)) {
         Object.assign(player, { speed: 0, movement: 'idle', sneak: false, verticalSpeed: 0, grounded: true });
-        if (input) Object.assign(player, { yaw: input.yaw, ack: input.seq });
+        if (input) Object.assign(player, { yaw: input.yaw, pitch: input.pitch ?? 0, ack: input.seq });
         continue;
       }
       // Players watching CCTV stand still at the monitor, and hiders stand still in their locker. Both may look round.

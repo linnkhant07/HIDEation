@@ -5,7 +5,7 @@ import {
 import type { Box, DeskSpec, Vec3 } from '@hop/shared';
 import { LobbyPhysics, initializePhysics } from '@hop/shared/physics';
 import { createAimWorld } from '../packages/client/src/aim.js';
-import { avatarPoints, createAvatar, setTuck } from '../packages/client/src/avatar.js';
+import { NECK_LIMIT, avatarPoints, createAvatar, facingOf, setTuck } from '../packages/client/src/avatar.js';
 import { yawToward } from './facing.js';
 
 const DESKS = OFFICE_MAP.desks ?? [];
@@ -22,15 +22,18 @@ beforeAll(async () => {
   physics = new LobbyPhysics(OFFICE_MAP);
 });
 
-// Every vertex of the hider's posed body, in the world, lying under `desk`.
-function posedBody(desk: DeskSpec): Vec3[] {
+// The hider lying under `desk`, looking straight out of it or where `look` says.
+function posed(desk: DeskSpec, look = { yaw: deskHidingSpot(desk).lookYaw, pitch: 0 }) {
   const avatar = createAvatar(0xffffff);
   const { feet, bodyYaw } = deskHidingSpot(desk);
   avatar.root.position.set(feet.x, feet.y, feet.z);
   avatar.root.rotation.y = bodyYaw;
-  setTuck(avatar, 1);
-  return avatarPoints(avatar);
+  avatar.side = desk.facing;
+  setTuck(avatar, 1, look);
+  return avatar;
 }
+// Every vertex of that body, in the world.
+const posedBody = (desk: DeskSpec, look?: { yaw: number; pitch: number }): Vec3[] => avatarPoints(posed(desk, look));
 
 it('gives every desk on every floor a chair, with 12 workstations in each third-floor room', () => {
   expect(DESKS).toHaveLength(68);
@@ -109,6 +112,29 @@ it('lays every hider fully under the desktop, between the panels, clear of the c
     // Low: the body lies down, it does not sit or stand.
     expect(Math.max(...body.map(point => point.y)) - desk.center.y).toBeLessThan(0.75);
     expect(Math.max(...body.map(point => point.x)) - Math.min(...body.map(point => point.x))).toBeGreaterThan(1.3);
+  }
+});
+
+it('turns the hider to face out of the desk, with the head following where they look', () => {
+  const angle = (a: Vec3, b: Vec3) => Math.acos(Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
+  for (const desk of [DESKS.find(entry => entry.facing === 1)!, DESKS.find(entry => entry.facing === -1)!]) {
+    const out = deskHidingSpot(desk).lookYaw;
+    // The chest faces the open side, not the desktop.
+    const chest = facingOf(posed(desk).upper);
+    expect(chest.z * desk.facing).toBeGreaterThan(0.95);
+    expect(Math.abs(chest.y)).toBeLessThan(0.05);
+    const { center, size } = deskCavity(desk);
+    for (const turn of [-1.5, -0.8, 0, 0.8, 1.5]) for (const pitch of [-0.6, 0, 0.6]) {
+      const look = { yaw: out + turn, pitch };
+      const gaze = { x: -Math.sin(look.yaw) * Math.cos(pitch), y: -Math.sin(pitch), z: -Math.cos(look.yaw) * Math.cos(pitch) };
+      expect(angle(facingOf(posed(desk, look).head), gaze), `${desk.id} ${turn} ${pitch}`).toBeLessThan(0.01);
+      for (const point of posedBody(desk, look)) for (const axis of ['x', 'y', 'z'] as const) {
+        expect(Math.abs(point[axis] - center[axis]), `${desk.id} ${turn} ${pitch} ${axis}`).toBeLessThan(size[axis] / 2);
+      }
+    }
+    // Looking at the back panel, the head stops at the neck's limit.
+    const back = posed(desk, { yaw: out + Math.PI, pitch: 0.1 });
+    expect(angle(facingOf(back.head), facingOf(back.upper))).toBeCloseTo(NECK_LIMIT, 2);
   }
 });
 
