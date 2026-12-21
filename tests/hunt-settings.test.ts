@@ -4,7 +4,8 @@ import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { expect, it } from 'vitest';
 import {
-  HUNT_PROTOCOL, HUNT_ROOM, IDLE, huntMovementSpeeds, huntTeamSplit, validHuntSeekerCount, validHuntSpeed,
+  HEAD_START_CHOICES, HUNT_PROTOCOL, HUNT_ROOM, IDLE, ROUND_MINUTE_CHOICES, SIM_HZ, TOWER_HUNT_ROOM, huntMovementSpeeds, huntTeamSplit,
+  validHeadStart, validHuntSeekerCount, validHuntSpeed, validRoundSeconds,
 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { createServer } from '../packages/server/src/server.js';
@@ -86,3 +87,61 @@ it('starts two- and three-player rooms and only accepts host speed edits before 
     await server.gracefullyShutdown(false);
   }
 }, 12_000);
+
+it('offers a head start of 15 to 120 seconds in steps of 5 and a round of 3 to 30 whole minutes', () => {
+  expect([HEAD_START_CHOICES[0], HEAD_START_CHOICES.at(-1), HEAD_START_CHOICES.length]).toEqual([15, 120, 22]);
+  expect([ROUND_MINUTE_CHOICES[0], ROUND_MINUTE_CHOICES.at(-1), ROUND_MINUTE_CHOICES.length]).toEqual([3, 30, 28]);
+  for (const seconds of [15, 45, 120]) expect(validHeadStart(seconds), String(seconds)).toBe(true);
+  for (const seconds of [0, 10, 47, 125, 45.5, '45', undefined]) expect(validHeadStart(seconds), String(seconds)).toBe(false);
+  for (const seconds of [180, 900, 1800]) expect(validRoundSeconds(seconds), String(seconds)).toBe(true);
+  for (const seconds of [120, 210, 1860, 0, '900']) expect(validRoundSeconds(seconds), String(seconds)).toBe(false);
+});
+
+it('lets only the host change the head start and round time, only before a round, and starts the round with them', async () => {
+  const { server, transport } = await createServer({ handleSignals: false, huntRandomIndex: max => max - 1 });
+  const rooms: Room<unknown, HuntState>[] = [];
+  try {
+    await server.listen(0, '127.0.0.1');
+    const endpoint = `http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`;
+    const options = { huntProtocol: HUNT_PROTOCOL };
+    const join = async (type: string, id?: string) => {
+      const client = new Client(endpoint);
+      const room = id ? await client.joinById<HuntState>(id, options, HuntState) : await client.create<HuntState>(type, options, HuntState);
+      rooms.push(room);
+      return room;
+    };
+    // Office Tower starts at 45 seconds and 15 minutes; the other maps keep the shorter defaults.
+    const tower = await join(TOWER_HUNT_ROOM);
+    await expect.poll(() => tower.state.round?.huntSeconds).toBe(900);
+    expect(tower.state.round.headStartSeconds).toBe(45);
+
+    const host = await join(HUNT_ROOM);
+    const guest = await join(HUNT_ROOM, host.roomId);
+    await expect.poll(() => host.state.players.size).toBe(2);
+    expect([host.state.round.headStartSeconds, host.state.round.huntSeconds]).toEqual([15, 180]);
+    guest.send('hunt', { kind: 'settings', headStartSeconds: 60, huntSeconds: 600 });
+    for (const bad of [{ headStartSeconds: 10 }, { headStartSeconds: 47 }, { huntSeconds: 2400 }, { huntSeconds: 90 }, { headStartSeconds: 30, huntSeconds: 125 }]) {
+      host.send('hunt', { kind: 'settings', ...bad });
+    }
+    await delay(150);
+    expect([host.state.round.headStartSeconds, host.state.round.huntSeconds]).toEqual([15, 180]);
+    host.send('hunt', { kind: 'settings', headStartSeconds: 20, huntSeconds: 25 * 60 });
+    await expect.poll(() => guest.state.round.huntSeconds).toBe(1500);
+    expect(guest.state.round.headStartSeconds).toBe(20);
+    // Changing one timer keeps the other.
+    host.send('hunt', { kind: 'settings', hiderSpeed: 110 });
+    await expect.poll(() => guest.state.round.hiderSpeed).toBe(110);
+    expect([guest.state.round.headStartSeconds, guest.state.round.huntSeconds]).toEqual([20, 1500]);
+
+    host.send('hunt', { kind: 'start' });
+    await expect.poll(() => host.state.round.phase).toBe('head-start');
+    expect(host.state.round.remainingMs).toBeGreaterThan(20_000 - 1000);
+    expect(host.state.round.remainingMs).toBeLessThanOrEqual(Math.ceil(20 * SIM_HZ) * 1000 / SIM_HZ);
+    host.send('hunt', { kind: 'settings', headStartSeconds: 120, huntSeconds: 180 });
+    await delay(150);
+    expect([guest.state.round.headStartSeconds, guest.state.round.huntSeconds]).toEqual([20, 1500]);
+  } finally {
+    await Promise.allSettled(rooms.filter(room => room.connection.isOpen).map(room => room.leave()));
+    await server.gracefullyShutdown(false);
+  }
+}, 30_000);

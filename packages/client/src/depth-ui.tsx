@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {
-  CAPTURE_MODES, CAPTURE_RANGE, HUNT_SPEED_MAX, HUNT_SPEED_MIN, INTERACT_DISTANCE, MAX_HUNT_SEEKERS,
+  CAPTURE_MODES, CAPTURE_RANGE, HEAD_START_CHOICES, HUNT_SPEED_MAX, HUNT_SPEED_MIN, INTERACT_DISTANCE, MAX_HUNT_SEEKERS, ROUND_MINUTE_CHOICES,
   MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, deskBody, distance, huntTeamSplit, validHuntSeekerCount, waterAim,
 } from '@hop/shared';
 import type {
@@ -29,6 +29,13 @@ const EMPTY_PROFILE: DepthProfile = { tools: [], codes: [], radioPeers: [] };
 const post = (at: Vec3) => ({ center: { ...at, y: at.y + 0.31 - 1.31 / 2 }, size: { x: 0.48, y: 1.35, z: 0.38 } });
 const PIN = { size: { x: 0.4, y: 0.4, z: 0.4 } };
 const CAPTURE_NAMES = { tag: 'Tag', 'name-tag': 'Name-tag code', water: 'Water blaster' };
+// Minutes and seconds, such as 14:05, or seconds alone under a minute.
+export const clock = (ms: number) => {
+  const total = Math.ceil(ms / 1000);
+  return total < 60 ? `${total}s` : `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+// The lobby's choices, with the room's own value added when the server was started with another one.
+const withCurrent = (choices: readonly number[], current: number) => choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
 const SPEED_CHOICES = Array.from({ length: (HUNT_SPEED_MAX - HUNT_SPEED_MIN) / 5 + 1 }, (_, index) => HUNT_SPEED_MIN + index * 5);
 const SEEKER_CHOICES = Array.from({ length: MAX_HUNT_SEEKERS }, (_, index) => index + 1);
 
@@ -310,7 +317,7 @@ export function DepthUi({ room, map, readout, overlay }: {
     {round && <section className="round-hud" aria-label="Match status">
       <strong>{round.phase === 'waiting' ? (playerCount < MIN_HUNT_PLAYERS ? 'Waiting for players' : 'Ready to start') : round.phase === 'finished' ? `${round.winner === 'hider' ? 'Hiders' : 'Seekers'} win` :
         round.phase === 'head-start' ? 'Head start' : 'Hunt'}</strong>
-      {round.phase !== 'waiting' && <span>{Math.ceil(round.remainingMs / 1000)}s · {round.hiderScore}–{round.seekerScore}</span>}
+      {round.phase !== 'waiting' && <span>{clock(round.remainingMs)} · {round.hiderScore}–{round.seekerScore}</span>}
       {player && <span>{player.team} · {stunned ? 'stunned' : player.status} · {player.inventory.length} pass(es)</span>}
       {player && <span>{confiscated.length} confiscated</span>}
       {blackout && <strong>Blackout</strong>}
@@ -333,6 +340,21 @@ export function DepthUi({ room, map, readout, overlay }: {
             <select value={round.seekerSpeed}
               onChange={event => huntAction({ kind: 'settings', seekerSpeed: Number(event.target.value) })}>
               {SPEED_CHOICES.map(speed => <option key={speed} value={speed}>{speed}%</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="speed-options">
+          <label>Head start
+            <select value={round.headStartSeconds}
+              onChange={event => huntAction({ kind: 'settings', headStartSeconds: Number(event.target.value) })}>
+              {withCurrent(HEAD_START_CHOICES, round.headStartSeconds).map(seconds => <option key={seconds} value={seconds}>{seconds} s</option>)}
+            </select>
+          </label>
+          <label>Round time
+            <select value={round.huntSeconds}
+              onChange={event => huntAction({ kind: 'settings', huntSeconds: Number(event.target.value) })}>
+              {withCurrent(ROUND_MINUTE_CHOICES.map(minutes => minutes * 60), round.huntSeconds).map(seconds =>
+                <option key={seconds} value={seconds}>{Number.isInteger(seconds / 60) ? `${seconds / 60} min` : `${seconds} s`}</option>)}
             </select>
           </label>
         </div>

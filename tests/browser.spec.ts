@@ -137,6 +137,11 @@ test('shows host match settings and gives both players capture audio in a duel',
     await page.bringToFront();
     await page.getByLabel('Hider speed').selectOption('125');
     await expect(page.getByLabel('Hider speed')).toHaveValue('125');
+    // Only the host chooses the timers, before the round.
+    await expect(guest.getByLabel('Round time')).toHaveCount(0);
+    await expect(page.getByLabel('Head start')).toHaveValue('15');
+    await page.getByLabel('Round time').selectOption({ label: '5 min' });
+    await expect(page.getByLabel('Round time')).toHaveValue('300');
 
     await page.getByRole('button', { name: 'Diagnostics' }).click();
     const position = page.getByTestId('server-position');
@@ -152,6 +157,7 @@ test('shows host match settings and gives both players capture audio in a duel',
     await page.getByRole('button', { name: 'Start match' }).click();
     await expect(page.getByText('Head start', { exact: true })).toBeVisible();
     await expect(guest.getByText('Head start', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Round time')).toHaveCount(0);
 
     const late = await context.newPage();
     await late.goto('/');
@@ -160,6 +166,8 @@ test('shows host match settings and gives both players capture audio in a duel',
     await expect(late.getByRole('alert')).toHaveText(/room is full or the match has already started/i);
     await late.close();
     await expect(page.getByText('Hunt', { exact: true })).toBeVisible({ timeout: 20_000 });
+    // The five minutes the host chose, shown as minutes and seconds.
+    await expect(guest.getByText(/^[45]:\d\d · \d+–\d+$/)).toBeVisible();
     await guest.getByRole('button', { name: 'Diagnostics' }).click();
     const seeker = await page.getByText(/^seeker · active/).count() ? page : guest;
     const hider = seeker === page ? guest : page;
