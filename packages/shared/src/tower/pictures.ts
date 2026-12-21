@@ -102,5 +102,25 @@ const FLOOR_4: readonly Hung[] = [
   { id: 'locker-street', wall: 'e', x: 11.85, z: 16.5, width: 0.7, height: 1, art: 'aisles' },
 ];
 
-export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1, FLOOR_2, FLOOR_3, FLOOR_4].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
+const FLOOR_5: readonly Hung[] = [
+  // The creative floor: the most colourful. Music, games and design posters, plant prints by the garden, menu boards in the cafeteria.
+  { id: 'music-north', wall: 'n', x: 3, z: 0, width: 0.8, height: 0.9, art: 'music' },
+  { id: 'music-west', wall: 'w', x: 0, z: 6, width: 0.8, height: 0.6, art: 'waves' },
+  { id: 'workshop-north', wall: 'n', x: 12.5, z: 0, width: 0.9, height: 0.7, art: 'shapes' },
+  { id: 'photo-east', wall: 'e', x: 26.85, z: 4.5, width: 1.2, height: 0.8, art: 'skyline-wide' },
+  { id: 'lounge-north', wall: 'n', x: 56.67, z: 0, width: 0.9, height: 0.8, art: 'team' },
+  { id: 'lounge-east', wall: 'e', x: 60, z: 3.33, width: 0.9, height: 1, art: 'coffee' },
+  { id: 'games-east', wall: 'e', x: 60, z: 13, width: 0.7, height: 0.9, art: 'targets' },
+  { id: 'breakout-a-south', wall: 's', x: 10.8, z: 29.85, width: 1, height: 0.7, art: 'ideas' },
+  { id: 'cafeteria-south', wall: 's', x: 9.5, z: 40, width: 0.9, height: 1.1, art: 'menu' },
+  { id: 'cafeteria-west', wall: 'w', x: 0, z: 33.33, width: 0.9, height: 1.1, art: 'menu' },
+  { id: 'large-meeting-south', wall: 's', x: 25.67, z: 40, width: 0.9, height: 0.7, art: 'growth' },
+  { id: 'small-offices-south', wall: 's', x: 36.5, z: 40, width: 1, height: 0.7, art: 'kanban' },
+  { id: 'collab-east', wall: 'e', x: 60, z: 27.67, width: 0.9, height: 0.9, art: 'shapes-warm' },
+  { id: 'collab-east-2', wall: 'e', x: 60, z: 24.33, width: 0.9, height: 0.7, art: 'ideas' },
+  { id: 'promenade-garden-a', wall: 's', x: 42, z: 29.85, width: 0.7, height: 1, art: 'leaves' },
+  { id: 'promenade-garden-b', wall: 's', x: 38.6, z: 29.85, width: 0.7, height: 1, art: 'leaves' },
+];
+
+export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1, FLOOR_2, FLOOR_3, FLOOR_4, FLOOR_5].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
   ({ id: `f${index + 1}-${id}`, position: at(x, floorY(index + 1) + HEIGHT, z), facing: FACING[wall], ...rest })));

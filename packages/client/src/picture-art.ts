@@ -210,6 +210,19 @@ const ART: Readonly<Record<string, Art>> = {
     fill(pen, ink, x - r, y - r * 0.12, r * 2, r * 0.24);
     pen.fillStyle = ink; pen.beginPath(); pen.moveTo(x + r * 1.1, y); pen.lineTo(x + r * 0.55, y - r * 0.5); pen.lineTo(x + r * 0.55, y + r * 0.5); pen.fill();
   }),
+  music: poster('#2b2140', '#f0c24b', 'OPEN MIC', 'Fridays in the music room', (pen, x, y, r, ink) => {
+    disc(pen, ink, x - r * 0.3, y + r * 0.55, r * 0.3);
+    fill(pen, ink, x - r * 0.06, y - r * 0.8, r * 0.12, r * 1.4);
+    fill(pen, ink, x - r * 0.06, y - r * 0.8, r * 0.55, r * 0.14);
+  }),
+  menu: { shape: 0.75, draw(pen, w, h) {
+    fill(pen, '#22262a', 0, 0, w, h);
+    words(pen, 'TODAY', w / 2, h * 0.1, h * 0.07, w * 0.8, '#f0c24b', 800);
+    ['Soup of the day', 'Pasta bake', 'Grilled chicken', 'Garden salad', 'Fruit and yoghurt', 'Coffee and tea'].forEach((item, i) => {
+      words(pen, item, w * 0.42, h * (0.24 + i * 0.12), h * 0.045, w * 0.7, '#f2efe6', 500);
+      fill(pen, '#8f9ba0', w * 0.82, h * (0.24 + i * 0.12) - h * 0.012, w * 0.08, h * 0.024);
+    });
+  } },
   network: { shape: 1.4, draw(pen, w, h) {
     fill(pen, '#14283a', 0, 0, w, h);
     const nodes = [[0.5, 0.2], [0.22, 0.48], [0.5, 0.5], [0.78, 0.48], [0.12, 0.8], [0.34, 0.8], [0.66, 0.8], [0.88, 0.8]];
