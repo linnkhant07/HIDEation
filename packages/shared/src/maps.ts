@@ -18,10 +18,11 @@ export function validateMap(map: MapDefinition): string[] {
   const signs = map.signs ?? [];
   const decor = map.decor ?? [];
   const pictures = map.pictures ?? [];
+  const plans = map.plans ?? [];
   const floors = [...map.floors ?? [], ...map.ceilings ?? []];
   const walls = map.walls ?? [];
   const slopes = map.slopes ?? [];
-  const ids = [...map.solids, ...decor, ...signs, ...pictures, ...floors, ...walls, ...slopes, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
+  const ids = [...map.solids, ...decor, ...signs, ...pictures, ...plans, ...floors, ...walls, ...slopes, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -47,6 +48,9 @@ export function validateMap(map: MapDefinition): string[] {
   }
   if (pictures.some(({ position, width, height, art }) => !art || !finite(position) || !(width > 0 && height > 0))) {
     errors.push('Pictures need placeholder art, a finite position and a positive size.');
+  }
+  if (plans.some(({ title, position, width, height, size, rooms }) => !title || !finite(position) || !(width > 0 && height > 0) || !(size.x > 0 && size.z > 0) || !rooms.length)) {
+    errors.push('Floor plans need a title, a finite position, a positive size and rooms.');
   }
   if (floors.some(({ material, center, width, depth }) => !material || !finite(center) || !(width > 0 && depth > 0))) {
     errors.push('Floor and ceiling coverings need a material, a finite position and a positive size.');

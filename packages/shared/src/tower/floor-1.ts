@@ -262,7 +262,8 @@ export function furnishFloor1(out: Parts) {
   f.exit(30, 40, 's');
 
   // Small fittings: extinguishers by the stairs, the exits and the stores, and clocks where people wait or work.
-  f.extinguisher(33.85, 4.2, 'e');
+  // Round the corner from the elevators: the lobby's east wall has the floor plan.
+  f.extinguisher(39.2, 10.15, 'n');
   f.extinguisher(8.15, 24.4, 'w');
   f.extinguisher(51.85, 14.6, 'e');
   f.extinguisher(2.6, 32.85, 's');

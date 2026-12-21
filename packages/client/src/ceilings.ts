@@ -58,24 +58,46 @@ export const createCeilings = (ceilings: readonly MapFloor[], anisotropy: number
 
 // The smooth undersides of stairs, as one mesh. Sloped parts are a little lighter than flat ones, so the two can be told apart.
 export function createSlopes(slopes: readonly MapSlope[], anisotropy: number): THREE.Mesh[] {
-  if (!slopes.length) return [];
-  const name = 'ceiling-plaster';
-  const { size, draw } = MATERIALS[name];
-  const map = patternTexture(supplied.get(name), PIXELS, PIXELS, pen => draw(pen, seeded(name.length)), anisotropy);
-  return [joined(slopes.map(({ from, to, width }) => {
+  const quad = ({ from, to, width }: MapSlope, up: boolean) => {
     const [a, b] = [new THREE.Vector3(from.x, from.y, from.z), new THREE.Vector3(to.x, to.y, to.z)];
     const along = b.clone().sub(a);
     const across = new THREE.Vector3(-along.z, 0, along.x).normalize().multiplyScalar(width / 2);
     const part = new THREE.BufferGeometry();
     const corners = [a.clone().sub(across), a.clone().add(across), b.clone().sub(across), b.clone().add(across)];
     part.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(point => point.toArray()), 3));
-    const [u, v] = [width / size, along.length() / size];
-    part.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, u, 0, 0, v, u, v], 2));
-    const tone = Math.abs(along.y) > 0.01 ? 0.84 : 0.7;
-    part.setAttribute('color', new THREE.Float32BufferAttribute(Array<number>(12).fill(tone), 3));
-    // Facing down.
-    part.setIndex([0, 2, 1, 1, 2, 3]);
-    part.computeVertexNormals();
-    return part;
-  }), new THREE.MeshBasicMaterial({ map, vertexColors: true }), 'stair-undersides')];
+    // Facing up, or facing down.
+    part.setIndex(up ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3]);
+    return { part, along };
+  };
+  const meshes: THREE.Mesh[] = [];
+  const undersides = slopes.filter(slope => !slope.color);
+  if (undersides.length) {
+    const name = 'ceiling-plaster';
+    const { size, draw } = MATERIALS[name];
+    const map = patternTexture(supplied.get(name), PIXELS, PIXELS, pen => draw(pen, seeded(name.length)), anisotropy);
+    meshes.push(joined(undersides.map(slope => {
+      const { part, along } = quad(slope, false);
+      const [u, v] = [slope.width / size, along.length() / size];
+      part.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, u, 0, 0, v, u, v], 2));
+      const tone = Math.abs(along.y) > 0.01 ? 0.84 : 0.7;
+      part.setAttribute('color', new THREE.Float32BufferAttribute(Array<number>(12).fill(tone), 3));
+      part.computeVertexNormals();
+      return part;
+    }), new THREE.MeshBasicMaterial({ map, vertexColors: true }), 'stair-undersides'));
+  }
+  // Tilted panels, in their own colours and lit like any surface.
+  const panels = slopes.filter(slope => slope.color);
+  if (panels.length) {
+    const mesh = joined(panels.map(slope => {
+      const { part } = quad(slope, true);
+      const { r, g, b } = new THREE.Color(slope.color);
+      part.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: 4 }, () => [r, g, b]).flat(), 3));
+      part.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
+      part.computeVertexNormals();
+      return part;
+    }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide }), 'panels');
+    mesh.castShadow = true;
+    meshes.push(mesh);
+  }
+  return meshes;
 }

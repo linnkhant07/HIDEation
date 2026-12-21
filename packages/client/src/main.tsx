@@ -165,10 +165,10 @@ function App() {
               onChange={event => setGuest(event.target.value)} />
             <label htmlFor="game-mode">Room mode (host only)</label>
             <select id="game-mode" value={mode} onChange={event => setMode(event.target.value as GameMode)}>
-              <option value="practice">Office Tower Test Map practice</option>
-              <option value="office-hunt">Office Tower Test Map match</option>
-              <option value="tower-practice">Office Tower practice (floor 1 so far)</option>
-              <option value="tower-hunt">Office Tower match (floor 1 so far)</option>
+              <option value="practice">Test Map practice</option>
+              <option value="office-hunt">Test Map match</option>
+              <option value="tower-practice">Office Tower practice</option>
+              <option value="tower-hunt">Office Tower match</option>
               <option value="hunt">Fixture match</option>
             </select>
             <button type="submit" disabled={busy}>Create private room <span aria-hidden="true">↗</span></button>

@@ -189,6 +189,14 @@ describe('the rooftop', () => {
       expect(out.length, `${desk.id} exits`).toBeGreaterThan(0);
       expect(out.some(p => distance({ ...p, y: p.y + 1 }, deskReach(desk)) <= INTERACT_DISTANCE && physics.hasLineOfSight({ ...p, y: p.y + 1.5 }, deskReach(desk))), `${desk.id} reach`).toBe(true);
     }
+    // The picnic tables look like picnic tables: a bench along each side, seat height, and no desk panels.
+    for (const desk of roofDesks.filter(desk => desk.label.startsWith('Picnic'))) {
+      const seats = roofSolids.filter(solid => solid.id.startsWith(`${desk.id}-seat-`) && !solid.id.includes('leg'));
+      expect(seats.map(seat => Math.sign(seat.center.z - desk.center.z)).sort(), desk.id).toEqual([-1, 1]);
+      for (const seat of seats) expect(seat.center.y + seat.size.y / 2 - R, seat.id).toBeCloseTo(0.45, 6);
+      expect(desk.parts.some(part => /left|right|modesty/.test(part)), desk.id).toBe(false);
+    }
+    expect(roofSolids.filter(solid => /^r-garden-bench-\w+-seat$/.test(solid.id))).toHaveLength(2);
     const roofLockers = lockers.filter(locker => locker.hideable && locker.front.y > R - 0.01 && locker.front.y < R + 3);
     expect(roofLockers.map(locker => locker.id)).toEqual(['6L01', '6L02']);
     for (const locker of roofLockers) {
@@ -200,6 +208,31 @@ describe('the rooftop', () => {
     physics.dispose();
   });
 
+  it('closes the top of every staircase with a wall from the stair house floor to its ceiling', () => {
+    for (const stairs of ['main', 'west', 'east']) {
+      const wall = solids.find(box => box.id === `stairs-${stairs}-top-wall`)!;
+      expect(wall.center.y - wall.size.y / 2, stairs).toBeCloseTo(R, 6);
+      expect(wall.center.y + wall.size.y / 2, stairs).toBeCloseTo(R + 3.4, 6);
+      expect(TOWER_MAP.walls!.filter(finish => finish.id.startsWith(`stairs-${stairs}-top-wall`)).map(finish => finish.material)).toEqual(['stairwell', 'stairwell']);
+    }
+    // Each stair house's lamp hangs over the landing inside its door, not across the wall between the flights.
+    for (const house of ['main-stairs', 'west-stairs', 'east-stairs']) {
+      const lamp = decor.find(box => box.id === `r-house-${house}-lamp`)!;
+      const spine = solids.find(box => box.id === `stairs-${house.split('-')[0]}-spine`)!;
+      expect(overlap({ ...lamp, size: { ...lamp.size, y: 10 } }, spine, 0), house).toBe(false);
+    }
+  });
+
+  it('tilts each row of solar panels from 0.4 m at the front up to 1.7 m at the back', () => {
+    const panels = (TOWER_MAP.slopes ?? []).filter(slope => /^r-solar-\d+-panel$/.test(slope.id));
+    expect(panels).toHaveLength(4);
+    for (const { from, to, color } of panels) {
+      expect([from.y - R, to.y - R]).toEqual([0.4, 1.7].map(n => expect.closeTo(n, 6)));
+      expect(from.z).toBeGreaterThan(to.z);
+      expect(color).toBeDefined();
+    }
+  });
+
   it('watches the plaza, the garden and the west side with three cameras, and leaves the yards, the shed and the solar rows unwatched', () => {
     const cameras = TOWER_MAP.depth!.cameras.filter(camera => camera.position.y > R);
     expect(cameras.map(camera => camera.label)).toEqual(['Rooftop Plaza', 'Rooftop Garden', 'Rooftop West Stairs']);
@@ -209,7 +242,10 @@ describe('the rooftop', () => {
   it('signs the edge, the yards and the way in, and lights the plaza, the canopy and the pergola', () => {
     const texts = (TOWER_MAP.signs ?? []).filter(sign => sign.position.y > R).map(sign => sign.text);
     expect(texts.filter(text => text === 'CAUTION ROOF EDGE')).toHaveLength(8);
-    expect(texts).toContain('R  ROOFTOP');
+    expect(texts).toContain('ROOFTOP');
+    // R outside each stair house and on each half landing below the roof, and no FLOOR R anywhere.
+    expect(texts.filter(text => text === 'R')).toHaveLength(3);
+    expect(texts.filter(text => /floor/i.test(text))).toEqual([]);
     expect(texts.filter(text => text === 'AUTHORISED PERSONNEL ONLY')).toHaveLength(2);
     expect(texts).toContain('NO SMOKING');
     const glow = decor.filter(box => box.look === 'glow' && box.center.y > R);

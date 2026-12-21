@@ -9,6 +9,7 @@ import { createCeilings, createSlopes } from './ceilings';
 import { createFloors } from './floors';
 import { drawnTexture } from './images';
 import { createPictures } from './pictures';
+import { createPlans } from './plans';
 import { createWalls } from './walls';
 import { OUTDOOR_FAR, OUTDOOR_FOG, createOutdoors } from './outdoors';
 import { createLockerViews } from './locker-view';
@@ -210,8 +211,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   for (const [key, { look, roof: onRoof, parts }] of merged) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), materials[look ?? 'plain']);
     block(mesh, key, onRoof);
-    // Out on the roof, everything up there casts a shadow and takes them, all but glass and lamps.
-    if (sky && !look && Number(key.split(' ')[1]) >= storeyOf(sky.from)) mesh.castShadow = mesh.receiveShadow = true;
+    // Out on the roof, everything up there casts a shadow, all but glass and lamps. Only the deck's floor takes them: on
+    // walls and objects, which would shade themselves, the shadow map leaves stripes that shimmer as the player moves.
+    if (sky && !look && Number(key.split(' ')[1]) >= storeyOf(sky.from)) mesh.castShadow = true;
     for (const part of parts) part.dispose();
   }
   for (const [key, { roof: onRoof, parts }] of outlines) {
@@ -230,6 +232,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   }
   for (const slope of createSlopes(map.slopes ?? [], sharp)) add(slope, false);
   for (const picture of createPictures(map.pictures ?? [], sharp)) scene.add(picture);
+  for (const plan of createPlans(map.plans ?? [], sharp)) scene.add(plan);
   // Locker numbers repeat from room to room, so each number is drawn once and shared.
   const numbers = new Map<string, THREE.Material>();
 

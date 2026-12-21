@@ -27,6 +27,19 @@ export type MapSign = Readonly<{
 export type MapPicture = Readonly<{
   id: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number; art: string;
 }>;
+// A floor plan board on a wall, only drawn, like a picture. The client draws it from what is listed here, so it always
+// matches the floor. Everything on it is in plan metres: x east and z south from the floor's north-west corner, out to
+// `size`. `ways` are the gaps in the walls (`line` is the wall's z for an `x` wall, its x for a `z` wall, and `center`
+// the gap's middle along it), with `door` set where a door hangs. `marks` are what to find on the floor.
+export type PlanMark = Readonly<{ kind: 'locker' | 'camera' | 'exit' | 'here'; x: number; z: number }>;
+export type MapPlan = Readonly<{
+  id: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number;
+  title: string;
+  size: Readonly<{ x: number; z: number }>;
+  rooms: readonly Readonly<{ name: string; kind: string; rect: readonly [number, number, number, number] }>[];
+  ways: readonly Readonly<{ axis: 'x' | 'z'; line: number; center: number; width: number; door: boolean }>[];
+  marks: readonly PlanMark[];
+}>;
 // A rectangle of floor covering, only drawn. `material` names its look.
 export type MapFloor = Readonly<{ id: string; material: string; center: Vec3; width: number; depth: number }>;
 // A rectangle of wall finish, only drawn. `facing` is the side it is seen from, and `up` how far its bottom edge is above
@@ -36,7 +49,10 @@ export type MapWall = Readonly<{
 }>;
 // A flat or sloped surface seen from below, only drawn, such as the smooth underside of a staircase. `from` and `to` are the
 // middles of its two ends, and `width` is measured across.
-export type MapSlope = Readonly<{ id: string; from: Vec3; to: Vec3; width: number }>;
+// A flat strip from `from` to `to` (the middle of each end), `width` across, only drawn. Without `color` it is the plastered
+// underside of a flight of stairs, facing down. With one it faces up in that colour, as a tilted panel such as a solar
+// panel; whatever holds it up and stops players is ordinary solids.
+export type MapSlope = Readonly<{ id: string; from: Vec3; to: Vec3; width: number; color?: string }>;
 export type InteractionPoint = Readonly<{ id: string; label: string; position: Vec3; kind: 'toggle' }>;
 export type MapDefinition = Readonly<{
   id: string;
@@ -46,6 +62,7 @@ export type MapDefinition = Readonly<{
   decor?: readonly Box[];
   signs?: readonly MapSign[];
   pictures?: readonly MapPicture[];
+  plans?: readonly MapPlan[];
   floors?: readonly MapFloor[];
   ceilings?: readonly MapFloor[];
   walls?: readonly MapWall[];

@@ -106,7 +106,7 @@ function createElevatorModel(scene: THREE.Scene, spec: ElevatorSpec) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z),
       door ? STEEL : part.id.endsWith('-floor') ? FLOOR : WALL);
     mesh.position.set(part.center.x, part.center.y, part.center.z);
-    mesh.castShadow = mesh.receiveShadow = true;
+    // No sun shadows: the cars run the height of the building, and the sun only casts shadows out on a rooftop.
     body.add(mesh);
     blockers.push(mesh);
     if (door) doorMeshes.push(mesh);

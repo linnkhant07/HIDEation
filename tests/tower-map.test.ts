@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  DOOR_OPEN_ANGLE, IDLE, INTERACT_DISTANCE, OFFICE_MAP, PLAN_D, PLAN_W, ROOM_NAMES, TOWER_CEILING_H, TOWER_FLOORS, TOWER_MAP, TOWER_PARAPET, TOWER_PLANS, TOWER_ROOF_Y,
+  DOOR_OPEN_ANGLE, FLOOR_NAMES, IDLE, INTERACT_DISTANCE, OFFICE_MAP, PLAN_D, PLAN_W, ROOM_NAMES, TOWER_CEILING_H, TOWER_FLOORS, TOWER_MAP, TOWER_PARAPET, TOWER_PLANS, TOWER_ROOF_Y,
   deskBody, deskCavity, deskExitSpots, deskReach, distance, exitSpots, floorY, initialElevator, insideCar, leafPose, lockerReach, planCells, pressElevator, validateMap,
 } from '@hop/shared';
 import type { Box, DoorLeaf, Movement, Vec3 } from '@hop/shared';
@@ -23,8 +23,48 @@ beforeAll(() => initializePhysics());
 it('is a valid map, separate from the test map', () => {
   expect(validateMap(TOWER_MAP)).toEqual([]);
   expect([TOWER_MAP.id, TOWER_MAP.name]).toEqual(['office-tower', 'Office Tower']);
-  expect([OFFICE_MAP.id, OFFICE_MAP.name]).toEqual(['office-tower-test', 'Office Tower Test Map']);
+  expect([OFFICE_MAP.id, OFFICE_MAP.name]).toEqual(['office-tower-test', 'Test Map']);
   expect(TOWER_FLOORS).toBe(5);
+});
+
+it('capitalises every word of every room and floor name but "and"', () => {
+  for (const name of [...Object.values(ROOM_NAMES), ...FLOOR_NAMES, ...TOWER_PLANS.flat().map(room => room.name)]) {
+    for (const word of name.split(' ')) if (word !== 'and' && /[A-Za-z]/.test(word)) expect(/[A-Za-z]/.exec(word)![0], name).toMatch(/[A-Z]/);
+  }
+});
+
+it('hangs each floor’s plan on the wall beside its elevators, drawn from that floor, and the floor’s name over the elevators', () => {
+  const plans = TOWER_MAP.plans ?? [];
+  expect(plans.map(plan => plan.id)).toEqual([1, 2, 3, 4, 5].map(floor => `f${floor}-floor-plan`));
+  plans.forEach((plan, index) => {
+    const floor = index + 1;
+    const y0 = floorY(floor);
+    expect(plan.position.y - y0).toBeGreaterThan(0.5);
+    expect(plan.position.y + plan.height / 2 - y0).toBeLessThan(2.6);
+    expect(plan.title).toBe(`Floor ${floor}  ·  ${FLOOR_NAMES[index]}`);
+    // Made from the floor itself, so it follows every change to its rooms and names.
+    expect(plan.rooms.map(room => room.name)).toEqual(TOWER_PLANS[index].map(room => room.name));
+    expect(plan.rooms.map(room => room.rect)).toEqual(TOWER_PLANS[index].map(room => room.rect));
+    // Big lockers, but not the small ones in the locker rooms.
+    const tall = lockers.filter(locker => locker.hideable && locker.front.y > y0 - 0.5 && locker.front.y < y0 + 3.9);
+    expect(plan.marks.filter(mark => mark.kind === 'locker')).toHaveLength(tall.length);
+    expect(plan.marks.filter(mark => mark.kind === 'camera').length).toBeGreaterThan(0);
+    expect(plan.marks.filter(mark => mark.kind === 'here')).toHaveLength(1);
+    expect(plan.marks.some(mark => mark.kind === 'exit')).toBe(floor === 1);
+    // Nothing else on that wall: no painting, no extinguisher.
+    const face = plan.position.x;
+    const onWall = (p: Vec3) => Math.abs(p.x - face) < 0.3 && p.z + PLAN_D / 2 > 3 && p.z + PLAN_D / 2 < 10 && p.y > y0 && p.y < y0 + 3.4;
+    expect((TOWER_MAP.pictures ?? []).filter(picture => onWall(picture.position)).map(picture => picture.id), `floor ${floor}`).toEqual([]);
+    expect((TOWER_MAP.decor ?? []).filter(box => box.id.includes('extinguisher') && onWall(box.center)).map(box => box.id), `floor ${floor}`).toEqual([]);
+    expect((TOWER_MAP.signs ?? []).filter(sign => onWall(sign.position)).map(sign => sign.id), `floor ${floor}`).toEqual([]);
+    // The floor's name over the middle of the two elevators, above their displays.
+    const sign = TOWER_MAP.signs!.find(entry => entry.id === `f${floor}-floor-lobby`)!;
+    expect(sign.text).toBe(`${floor}  ${FLOOR_NAMES[index]}`);
+    expect([sign.position.x + PLAN_W / 2, sign.facing.z]).toEqual([30.5, 1]);
+    expect(sign.position.y - sign.height / 2 - y0).toBeGreaterThan(2.45);
+    expect(sign.position.y + sign.height / 2 - y0).toBeLessThan(3.4);
+    expect(sign.height).toBeLessThan(0.6);
+  });
 });
 
 describe.each(BUILT)('floor %i', floor => {
@@ -310,6 +350,28 @@ describe.each(BUILT)('floor %i', floor => {
     expect(loose.map(box => box.id)).toEqual([]);
   });
 
+  it('hangs every room sign beside its door with at least 15 cm of wall clear on both sides', () => {
+    const y0 = floorY(floor);
+    const signs = (TOWER_MAP.signs ?? []).filter(sign => /^f\d-\w+-\w+-sign$/.test(sign.id) && sign.id.startsWith(`f${floor}-`));
+    const frames = (TOWER_MAP.decor ?? []).filter(box => box.id.startsWith(`f${floor}-`) && /-frame-?1$/.test(box.id));
+    const posts = solids.filter(box => box.center.y > y0 && box.center.y < y0 + 3.4 && box.id.startsWith(`f${floor}-wall-`) && Math.min(box.size.x, box.size.z) > 0.2 && Math.max(box.size.x, box.size.z) <= 0.121);
+    let beside = 0;
+    for (const sign of signs) {
+      const { position: p, facing, width, height } = sign;
+      // Over a doorway it has the whole wall above the door to itself.
+      if (p.y - height / 2 > y0 + 2.1) continue;
+      beside++;
+      const along = facing.x ? 'z' : 'x';
+      const across = facing.x ? 'x' : 'z';
+      for (const box of [...frames, ...posts]) {
+        if (Math.abs(box.center[across] - p[across]) > 0.3 || Math.abs(box.center.y - p.y) > box.size.y / 2 + height / 2) continue;
+        const gap = Math.abs(box.center[along] - p[along]) - box.size[along] / 2 - width / 2;
+        expect(gap, `${sign.id} beside ${box.id}`).toBeGreaterThan(0.149);
+      }
+    }
+    expect(beside).toBeGreaterThan(0);
+  });
+
   it('mounts every fire extinguisher flat on a solid wall, at one height, clear of doors, signs and furniture', () => {
     const groups = new Map<string, Box[]>();
     for (const box of TOWER_MAP.decor!) {
@@ -429,7 +491,7 @@ it('hangs every camera in open air with a clear view, and puts each monitor with
 });
 
 it('hides the steps from below with one smooth slope per flight, flush with the landings and high above the stairs beneath', () => {
-  const slopes = TOWER_MAP.slopes!;
+  const slopes = TOWER_MAP.slopes!.filter(slope => slope.id.startsWith('stairs-'));
   // Two flights and a landing, on three staircases, for floors 2 to 5 (the last up to the roof): every flight with another one under it.
   expect(slopes).toHaveLength(36);
   const steps = solids.filter(solid => /^stairs-(main|west|east)-\d-(up|on|half)/.test(solid.id));
@@ -491,11 +553,14 @@ it('numbers every staircase on every floor and the roof: FLOOR n inside, a large
     const label = floor === 6 ? 'R' : String(floor);
     const where = `${stairs} stairs, floor ${label}`;
     const plan = (id: string) => { const { position } = sign(id); return [position.x + PLAN_W / 2, position.z + PLAN_D / 2]; };
-    // Inside, beside the way out, centred on the solid wall it hangs on.
+    // Inside, beside the way out, centred on the solid wall it hangs on. The rooftop's stair houses have none.
     const inner = sign(`f${floor}-stairs-${stairs}-floor`);
+    if (floor === 6) expect(inner, where).toBeUndefined();
+    else {
     expect([inner.text, inner.facing], where).toEqual([`FLOOR ${label}`, inward]);
     expect(inner.position.y - floorY(floor), where).toBeCloseTo(1.9, 6);
     expect(Math.abs(reach(inner, 1) - reach(inner, -1)), `${where}: FLOOR sign centred`).toBeLessThan(0.08);
+    }
     // Outside, left of the doorway as you walk up to it, facing the corridor, centred on its stretch of wall.
     const outer = sign(`f${floor}-stairs-${stairs}-corridor`);
     expect([outer.text, outer.facing, outer.width], where).toEqual([label, { x: -inward.x, z: -inward.z }, 0.7]);

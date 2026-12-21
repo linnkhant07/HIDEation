@@ -10,7 +10,7 @@ const holds = ({ center, size }: Box, p: Vec3) => (['x', 'y', 'z'] as const).eve
 // that does.
 const MAPS: [string, MapDefinition, RegExp][] = [
   ['Office Tower', TOWER_MAP, /^(f\d-(wall|over)-|ground|slab|roof|outer|stairs|elevator)/],
-  ['Office Tower Test Map', OFFICE_MAP, /^(floor-1|f\d-slab|roof|outer|wall|.*-wall|.*shaft|stair-)/i],
+  ['Test Map', OFFICE_MAP, /^(floor-1|f\d-slab|roof|outer|wall|.*-wall|.*shaft|stair-)/i],
 ];
 
 describe.each(MAPS)('%s', (_, map, building) => {

@@ -219,8 +219,9 @@ export function furnishFloor5(out: Parts) {
   f.planter(29, 23, 2, 'z');
   f.planter(42, 27.2, 2, 'x');
   f.solid('bench', 30.5, 11.5, 2, 0.45, 0.45, WOOD);
+  // Round the corner from the elevators: the lobby's east wall has the floor plan.
+  f.extinguisher(39.2, 10.15, 'n');
   f.extinguisher(16.15, 6.6, 'w');
-  f.extinguisher(33.85, 6, 'e');
   f.extinguisher(42.85, 5, 'e');
   f.extinguisher(21.85, 33.3, 'e');
   f.extinguisher(16.15, 15.6, 'w');

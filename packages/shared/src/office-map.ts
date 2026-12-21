@@ -352,7 +352,7 @@ const CAMERAS: CameraAnchor[] = [
 export const OFFICE_MAP: MapDefinition = {
   // The original tower, kept for testing features. The main map is in tower/.
   id: 'office-tower-test',
-  name: 'Office Tower Test Map',
+  name: 'Test Map',
   solids: withShaftHoles([
     // Ground floor and outer shell (as tall as all its floors)
     box('floor-1', 0, -SLAB_T / 2, 0, 40, SLAB_T, 30, SLAB),

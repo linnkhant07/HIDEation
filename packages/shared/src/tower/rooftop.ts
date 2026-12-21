@@ -1,10 +1,10 @@
 import type { Box, MapFloor, MapWall, Vec3 } from '../contracts.js';
 import { cameraMount } from '../depth.js';
 import type { CameraAnchor } from '../depth.js';
-import { workstation } from '../desks.js';
+import { DESK_HEIGHT, DESK_TOP, workstation } from '../desks.js';
 import { PLAN_D, PLAN_W, ROOM_H, WALL, at, box, buildWalls, hangSign } from './build.js';
 import type { Parts, Rect, RoomPlan, Side } from './build.js';
-import { CORE, HOUSE_TOP, ROOF_LEVEL, ROOF_Y, stairSigns } from './core.js';
+import { CORE, HOUSE_TOP, ROOF_LEVEL, ROOF_Y, stairEntry, stairSigns } from './core.js';
 import { coverPlan } from './floors.js';
 import { furnish } from './furniture.js';
 import { ROOM_NAMES as NAMES, ROOF_NAME } from './names.js';
@@ -125,11 +125,13 @@ function buildHouseRoofs(out: Parts) {
     const [c, d] = [z0 === 0 ? 0 : z0 - WALL / 2, z1 === PLAN_D ? PLAN_D : z1 + WALL / 2];
     out.solids.push(box(`r-house-${house.id}-top`, (a + b) / 2, HOUSE_TOP + 0.1, (c + d) / 2, b - a, 0.2, d - c, '#6e747a'));
     out.decor.push(box(`r-house-${house.id}-cap`, (a + b) / 2, HOUSE_TOP + 0.225, (c + d) / 2, b - a - 0.4, 0.05, d - c - 0.4, '#5b6066'));
-    // No light reaches a face that points down, so a stair house gets a pale ceiling and a lamp, like the floors below.
+    // No light reaches a face that points down, so a stair house gets a pale ceiling, like the floors below, and a lamp over
+    // the landing inside its door, clear of the wall between the flights.
     if (house.kind !== 'stairs') continue;
-    const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
-    out.decor.push(box(`r-house-${house.id}-ceiling`, mx, HOUSE_TOP - 0.005, mz, x1 - x0 - WALL, 0.01, z1 - z0 - WALL, '#9aa09f', 'glow'));
-    out.decor.push(box(`r-house-${house.id}-lamp`, mx, HOUSE_TOP - 0.025, mz, 1.3, 0.03, 0.35, '#fff8e2', 'glow'));
+    out.decor.push(box(`r-house-${house.id}-ceiling`, (x0 + x1) / 2, HOUSE_TOP - 0.005, (z0 + z1) / 2, x1 - x0 - WALL, 0.01, z1 - z0 - WALL, '#9aa09f', 'glow'));
+    const [e0, f0, e1, f1] = stairEntry(house.id);
+    const across = e1 - e0 > f1 - f0;
+    out.decor.push(box(`r-house-${house.id}-lamp`, (e0 + e1) / 2, HOUSE_TOP - 0.025, (f0 + f1) / 2, across ? 1.3 : 0.35, 0.03, across ? 0.35 : 1.3, '#fff8e2', 'glow'));
   }
 }
 
@@ -162,7 +164,8 @@ export function buildRooftop(out: Parts) {
   buildWalls(ROOF_LEVEL, ROOF_ROOMS, { wall: '#b7b2a6', trim: '#4d5358', door: '#5d6b74' }, finish, out);
   // The signs look for solid wall to hang on, so the walls at the deck's edge go up first.
   buildEdges(out);
-  stairSigns(ROOF_LEVEL, ROOF_ROOMS, out, 'R');
+  // The R signs outside each stair house and on the half landing below, but no FLOOR R inside.
+  stairSigns(ROOF_LEVEL, ROOF_ROOMS, out, 'R', false);
   buildHouseRoofs(out);
   mountCameras(out);
 
@@ -178,9 +181,7 @@ export function buildRooftop(out: Parts) {
 
   // ----- Signs at the ways in -----
   // Over the lobby's way out, facing anyone stepping off an elevator.
-  sign('lobby', `R  ${ROOF_NAME.toUpperCase()}`, 30, 2.95, LOBBY.rect[3] - WALL / 2, { x: 0, z: -1 }, 2.4, 0.46, '#1b2330');
-  sign('west-floor', 'Floor R', 8 + WALL / 2, 2, 18.55, { x: 1, z: 0 }, 0.75, 0.6, '#1b2330');
-  sign('east-floor', 'Floor R', 52 - WALL / 2, 2, 20.42, { x: -1, z: 0 }, 0.75, 0.6, '#1b2330');
+  sign('lobby', ROOF_NAME.toUpperCase(), 30, 2.95, LOBBY.rect[3] - WALL / 2, { x: 0, z: -1 }, 2.4, 0.46, '#1b2330');
   // A wall light over every door of the stair houses and the shed.
   for (const [id, x, z, w, d] of [['main', 37, 10 + WALL / 2 + 0.05, 0.5, 0.1], ['west', 8 + WALL / 2 + 0.05, 20.5, 0.1, 0.5], ['east', 52 - WALL / 2 - 0.05, 18.5, 0.1, 0.5],
     ['shed-n', 7.5, 29 - WALL / 2 - 0.05, 0.5, 0.1], ['shed-e', 12 + WALL / 2 + 0.05, 33, 0.1, 0.5]] as const) drawn(`door-light-${id}`, x, z, w, d, 2.95, 3.07, '#fff3cf', 'glow');
@@ -305,19 +306,35 @@ export function buildRooftop(out: Parts) {
   for (const x of [26.6, 27.8, 29, 30.2, 31.4, 32.6, 33.6]) drawn(`pergola-slat-${x}`, x, 32.5, 0.08, 4.98, 2.8, 2.9, '#a77b4f');
   for (const z of [31.3, 32.5, 33.7]) drawn(`string-lights-${z}`, 30, z, 7.1, 0.04, 2.76, 2.8, '#ffe9a8', 'glow');
   solid('pergola-bench', 30, 30.6, 6.8, 0.45, 0, 0.45, TIMBER);
-  bench('Picnic table 1', 28.2, 32.7, 1, 1.8, 0.9, TIMBER, TIMBER);
-  bench('Picnic table 2', 31.8, 32.7, 1, 1.8, 0.9, TIMBER, TIMBER);
+  picnic('Picnic table 1', 28.2, 32.7);
+  picnic('Picnic table 2', 31.8, 32.7);
+  // Park benches with backrests in the garden's east corners, facing in.
+  park('ne', 35.6, 28.55, 1);
+  park('se', 35.6, 35.5, -1);
   f.plant(21.8, 29);
   f.plant(38.2, 35);
 
   // ----- Solar panels (south-east): four tilted rows, low at the front (south) and high at the back -----
+  // Each row is one sloped panel (a coloured slope), with the frame lines between its modules. Under it, out of sight, a
+  // stepped steel frame is what stands on the deck and stops players, each step just below the panel above it.
+  const [LOW, HIGH, DEEP, LENGTH] = [0.4, 1.7, 1.6, 13];
   for (const z0 of [25, 28, 31, 34]) {
-    const heights = [1.7, 1.27, 0.83, 0.4];
-    heights.forEach((top, i) => {
-      solid(`solar-${z0}-${i}`, 50.5, z0 + 0.2 + i * 0.4, 13, 0.4, 0, top, '#3a4450');
-      drawn(`solar-${z0}-${i}-cells`, 50.5, z0 + 0.2 + i * 0.4, 12.9, 0.4, top, top + 0.02, '#2c4a78', 'glow');
-    });
-    for (let x = 44.5; x < 57; x += 1.3) drawn(`solar-${z0}-joint-${x.toFixed(1)}`, x, z0 + 0.8, 0.03, 1.6, 0.39, 1.73, '#8fb0de');
+    const panel = (id: string, x: number, width: number, lift: number, color: string) =>
+      out.slopes.push({ id: `r-solar-${z0}-${id}`, from: at(x, R + LOW + lift, z0 + DEEP), to: at(x, R + HIGH + lift, z0), width, color });
+    panel('panel', 50.5, LENGTH, 0, '#2c4a78');
+    for (let x = 44 + LENGTH / 10; x < 57 - 0.1; x += LENGTH / 10) panel(`joint-${x.toFixed(1)}`, x, 0.04, 0.006, '#9db7d9');
+    // The frame stops short of the ends, which stand on a leg at each corner, so the rack shows only in the panel's shade.
+    for (let i = 0; i < 4; i++) {
+      const top = HIGH - (HIGH - LOW) * (i + 1) / 4 - 0.03;
+      solid(`solar-${z0}-${i}`, 50.5, z0 + 0.2 + i * 0.4, LENGTH - 0.8, 0.4, 0, top, '#2a2e33');
+    }
+    for (const x of [44.06, 56.94]) {
+      solid(`solar-${z0}-leg-back-${x}`, x, z0 + 0.06, 0.08, 0.08, 0, HIGH - 0.02, '#9aa3ab');
+      solid(`solar-${z0}-leg-front-${x}`, x, z0 + DEEP - 0.06, 0.08, 0.08, 0, LOW - 0.02, '#9aa3ab');
+      drawn(`solar-${z0}-rail-${x}`, x, z0 + DEEP / 2, 0.06, DEEP - 0.1, 0, 0.06, '#9aa3ab');
+    }
+    // The back of the panel, down to the deck.
+    drawn(`solar-${z0}-back`, 50.5, z0 + 0.02, LENGTH - 0.8, 0.04, 0, HIGH - 0.02, '#2a2e33');
   }
 
   // ----- Caution signs on the parapet, and planters by the canopy -----
@@ -327,6 +344,44 @@ export function buildRooftop(out: Parts) {
   ] as const) sign(`caution-${id}`, 'CAUTION ROOF EDGE', x, 0.75, z, facing, 0.95, 0.3, '#f2c230', '#1b1b1d');
   f.planter(22.4, 13.2, 2, 'x');
   f.planter(41.6, 12.6, 2, 'x');
+
+  // A picnic table, hidden under like an office desk: a slatted top on four legs, and a bench along each side, the two
+  // joined by a rail at each end under the seats. The ends stay open, so a hider under it can be seen from there.
+  function picnic(label: string, x: number, z: number) {
+    const id = `r-${label.toLowerCase().replace(/\s+/g, '-')}`;
+    const [W, D, LEG] = [1.8, 0.9, 0.05];
+    const [SEAT_TOP, SEAT, GAP] = [0.45, 0.28, 0.12];
+    const seatZ = D / 2 + GAP + SEAT / 2;
+    const part = (name: string, dx: number, dz: number, w: number, d: number, y0: number, y1: number, color = TIMBER) =>
+      ({ id: `${id}-${name}`, center: at(x + dx, R + (y0 + y1) / 2, z + dz), size: { x: w, y: y1 - y0, z: d }, color });
+    const table = [part('top', 0, 0, W, D, DESK_HEIGHT - DESK_TOP, DESK_HEIGHT)];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      table.push(part(`leg-${sx}-${sz}`, sx * (W / 2 - LEG / 2), sz * (D / 2 - 0.06), LEG, LEG, 0, DESK_HEIGHT - DESK_TOP));
+    }
+    out.desks.push({ id, label, center: at(x, R, z), width: W, depth: D, height: DESK_HEIGHT, facing: 1, parts: table.map(box => box.id) });
+    out.solids.push(...table);
+    for (const sz of [-1, 1]) out.solids.push(part(`seat-${sz}`, 0, sz * seatZ, W, SEAT, SEAT_TOP - 0.04, SEAT_TOP));
+    for (const sx of [-1, 1]) {
+      out.solids.push(part(`rail-${sx}`, sx * (W / 2 - LEG / 2), 0, LEG, 2 * (seatZ + SEAT / 2), SEAT_TOP - 0.1, SEAT_TOP - 0.04, '#6e4a2c'));
+      for (const sz of [-1, 1]) out.solids.push(part(`seat-leg-${sx}-${sz}`, sx * (W / 2 - LEG / 2), sz * seatZ, LEG, LEG, 0, SEAT_TOP - 0.1, '#6e4a2c'));
+    }
+    // The gaps between the boards, on the top and the seats.
+    for (const dz of [-D / 4, 0, D / 4]) out.decor.push(part(`top-gap-${dz}`, 0, dz, W - 0.02, 0.015, DESK_HEIGHT, DESK_HEIGHT + 0.003, '#5a3a22'));
+    for (const sz of [-1, 1]) out.decor.push(part(`seat-gap-${sz}`, 0, sz * seatZ, W - 0.02, 0.015, SEAT_TOP, SEAT_TOP + 0.003, '#5a3a22'));
+  }
+
+  // A park bench along x, its back on the side away from `facing` (the z direction a sitter looks).
+  function park(name: string, x: number, z: number, facing: 1 | -1) {
+    const [W, D] = [1.6, 0.5];
+    const back = z - facing * (D / 2 - 0.03);
+    solid(`garden-bench-${name}-seat`, x, z, W, D, 0.41, 0.45, TIMBER);
+    solid(`garden-bench-${name}-back`, x, back, W, 0.05, 0.55, 0.9, TIMBER);
+    for (const dx of [-1, 1]) {
+      solid(`garden-bench-${name}-leg-${dx}`, x + dx * (W / 2 - 0.05), z, 0.06, D, 0, 0.41, '#3a3f44');
+      solid(`garden-bench-${name}-post-${dx}`, x + dx * (W / 2 - 0.05), back, 0.06, 0.05, 0.45, 0.55, '#3a3f44');
+    }
+    drawn(`garden-bench-${name}-gap`, x, z, W - 0.02, 0.015, 0.45, 0.453, '#5a3a22');
+  }
 
   // A table or bench that can be hidden under, like an office desk, with its stool.
   function bench(label: string, x: number, z: number, facing: 1 | -1, width: number, depth: number, color: string, stool: string) {

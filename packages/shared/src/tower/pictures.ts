@@ -14,10 +14,9 @@ import type { Side } from './build.js';
 type Hung = { id: string; wall: Side; x: number; z: number; width: number; height: number; art: string };
 
 const FLOOR_1: readonly Hung[] = [
-  // Reception and the elevator lobby: company pieces and large paintings.
+  // Reception: company pieces and large paintings. The elevator lobby's east wall has the floor plan.
   { id: 'reception-west', wall: 'w', x: 23.15, z: 31.6, width: 2, height: 1.2, art: 'mountains' },
   { id: 'reception-east', wall: 'e', x: 36.85, z: 36.2, width: 1.5, height: 1, art: 'company' },
-  { id: 'elevator-lobby', wall: 'e', x: 33.85, z: 8.7, width: 1, height: 1.3, art: 'skyline' },
   // Corridors.
   { id: 'west-corridor-notices', wall: 'n', x: 1.8, z: 30.15, width: 1.2, height: 0.9, art: 'notices' },
   { id: 'west-corridor-a', wall: 's', x: 8, z: 32.85, width: 1.4, height: 0.9, art: 'shapes' },

@@ -23,6 +23,8 @@ const GRID = 0.5;
 const OPENING_H = 2.7;
 // Walls with windows: solid up to the sill, glass up to the head, solid above.
 const GLASS = 0.06;
+// The clear gap round a room's name sign, between its board and a door frame, a window post or the end of the wall.
+const SIGN_MARGIN = 0.15;
 const SILL = 1;
 const HEAD = 2.4;
 
@@ -272,10 +274,14 @@ export function buildWalls(floor: number, rooms: readonly RoomPlan[], style: Wal
       const point = at(x, y, z);
       return out.solids.some(({ center, size }) => (['x', 'y', 'z'] as const).every(axis => Math.abs(point[axis] - center[axis]) < size[axis] / 2));
     };
-    // The whole board must lie on one face, of the wall or of its glass. Without room on either side it goes over the doorway.
-    const flat = (along: number, deep: number) => [-0.49, -0.25, 0, 0.25, 0.49].every(u => [-0.49, 0.49].every(v =>
+    // The whole board must lie on one face, of the wall or of its glass, with SIGN_MARGIN of that face clear past each edge:
+    // clear of the door frame, a window post, a corner or the next doorway. It hangs as near the door as that allows, and
+    // without room on either side it goes over the doorway.
+    const reach = 0.5 + SIGN_MARGIN;
+    const flat = (along: number, deep: number) => [-reach, -0.25, 0, 0.25, reach].every(u => [-0.49, 0.49].every(v =>
       filled(along + u, y0 + 1.72 + v * height, deep - 0.005) && !filled(along + u, y0 + 1.72 + v * height, deep + 0.005)));
-    const [along, deep, up] = [1, -1].flatMap(side => [WALL / 2, GLASS / 2].map(face => [hole.center + side * (hole.width / 2 + 0.62), face, 1.72]))
+    const near = hole.width / 2 + 0.065 + SIGN_MARGIN + 0.5;
+    const [along, deep, up] = [0, 0.15, 0.3].flatMap(slide => [1, -1].flatMap(side => [WALL / 2, GLASS / 2].map(face => [hole.center + side * (near + slide), face, 1.72])))
       .find(([u, face]) => flat(u, face)) ?? [hole.center, WALL / 2, (hole.door ? DOOR_HEIGHT : OPENING_H) + 0.35];
     const [x, z] = spot(along, deep);
     hangSign(out, {

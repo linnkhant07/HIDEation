@@ -21,9 +21,22 @@ export const OUTDOOR_FOG = new THREE.FogExp2(0xcfdde6, 0.0042);
 // How far the camera sees outdoors, past the furthest towers.
 export const OUTDOOR_FAR = 560;
 
-// A box with one color on its sides and another on its top, placed with its base at `y`.
-function block(x: number, y: number, z: number, w: number, h: number, d: number, side: THREE.Color, top: THREE.Color) {
-  const geometry = new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(x, y + h / 2, z);
+// A box with one color on its sides and another on its top, placed with its base at `y`. A `band` has only its four
+// sides: it wraps round the building, so a top or bottom would run through every room inside it.
+function block(x: number, y: number, z: number, w: number, h: number, d: number, side: THREE.Color, top: THREE.Color, band = false) {
+  let geometry = new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(x, y + h / 2, z);
+  if (band) {
+    const all = geometry;
+    const keep = (name: string) => {
+      const from = all.getAttribute(name);
+      const kept: number[] = [];
+      for (let i = 0; i < from.count; i++) if (Math.abs(all.getAttribute('normal').getY(i)) < 0.5) for (let k = 0; k < from.itemSize; k++) kept.push(from.array[i * from.itemSize + k]);
+      return new THREE.Float32BufferAttribute(kept, from.itemSize);
+    };
+    geometry = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) geometry.setAttribute(name, keep(name));
+    all.dispose();
+  }
   const normal = geometry.getAttribute('normal');
   const colors: number[] = [];
   for (let i = 0; i < normal.count; i++) {
@@ -55,7 +68,7 @@ function city(width: number, depth: number, top: number) {
   const glass = new THREE.Color('#4f6b80');
   parts.push(block(0, street, 0, wide - 0.02, DROP - 0.6, deep - 0.02, facade, facade));
   for (let y = street + 1; y < top - 2; y += STOREY) {
-    parts.push(block(0, y, 0, wide + 0.04, 1.6, deep - 1.2, glass, glass), block(0, y, 0, wide - 1.2, 1.6, deep + 0.04, glass, glass));
+    parts.push(block(0, y, 0, wide + 0.04, 1.6, deep - 1.2, glass, glass, true), block(0, y, 0, wide - 1.2, 1.6, deep + 0.04, glass, glass, true));
   }
   // Towers on the blocks between the streets: low near the building, taller and denser further out.
   for (let gx = -8; gx < 8; gx++) for (let gz = -8; gz < 8; gz++) {

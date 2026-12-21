@@ -1,4 +1,4 @@
-# Office Tower Test Map: rooms and walls
+# Test Map: rooms and walls
 
 This is the original three-floor map, kept for testing. The main map is the separate [Office Tower](OFFICE_TOWER.md).
 

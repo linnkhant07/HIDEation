@@ -206,7 +206,7 @@ export function furnishFloor4(out: Parts) {
   f.planter(40.4, 6, 2, 'z');
   f.extinguisher(11.85, 5.2, 'e');
   f.extinguisher(35.85, 15.5, 'e');
-  f.extinguisher(48.85, 32.3, 'e');
+  f.extinguisher(48.85, 32.7, 'e');
   f.extinguisher(12.15, 32.8, 'w');
   f.extinguisher(30.15, 26.5, 'w');
   f.clock(19.15, 5, 'w');

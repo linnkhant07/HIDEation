@@ -9,6 +9,7 @@ import { FLOOR_4_CAMERAS, FLOOR_4_MONITORS, FLOOR_4_ROOMS, furnishFloor4 } from 
 import { FLOOR_5_CAMERAS, FLOOR_5_ROOMS, furnishFloor5 } from './floor-5.js';
 import { coverCeiling, coverOuterWalls, wallFinish } from './finishes.js';
 import { coverFloor } from './floors.js';
+import { floorPlan } from './floor-plan.js';
 import { FLOOR_NAMES } from './names.js';
 import { TOWER_PICTURES } from './pictures.js';
 import { ROOF_CAMERAS, ROOF_PASS_SPOTS, buildRooftop, roofCeilings, roofFloors } from './rooftop.js';
@@ -32,13 +33,14 @@ export const TOWER_PLANS: readonly (readonly RoomPlan[])[] = FLOORS.map(floor =>
 
 const built = parts();
 buildShell(built);
-FLOORS.forEach((floor, index) => {
+const openings = FLOORS.map((floor, index) => {
   const number = index + 1;
-  buildWalls(number, TOWER_PLANS[index], floor, room => wallFinish(number, room), built);
+  const ways = buildWalls(number, TOWER_PLANS[index], floor, room => wallFinish(number, room), built);
   coverOuterWalls(number, TOWER_PLANS[index], floor.trim, built);
   dressFloor(number, TOWER_PLANS[index], built, floor.trim);
   floorSigns(number, FLOOR_NAMES[index], TOWER_PLANS[index], built);
   floor.furnish?.(built);
+  return ways;
 });
 FLOOR_1_CAMERAS.forEach(camera => mountCamera(1, camera, built));
 FLOOR_2_CAMERAS.forEach(camera => mountCamera(2, camera, built));
@@ -48,6 +50,13 @@ FLOOR_5_CAMERAS.forEach(camera => mountCamera(5, camera, built));
 buildRooftop(built);
 
 const ground = (x: number, z: number) => at(x, 0.06, z);
+const EXITS = [
+  { id: 'east', position: at(58.9, 1, 8.5) }, { id: 'west', position: at(1.1, 1, 31.5) }, { id: 'south', position: at(30, 1, 38.9) },
+];
+const CAMERAS = [...FLOOR_1_CAMERAS, ...FLOOR_2_CAMERAS, ...FLOOR_3_CAMERAS, ...FLOOR_4_CAMERAS, ...FLOOR_5_CAMERAS];
+// Each floor's plan, on the wall beside its elevators (none on the rooftop).
+const PLANS = FLOORS.map((_, index) => floorPlan(index + 1, `Floor ${index + 1}  ·  ${FLOOR_NAMES[index]}`, TOWER_PLANS[index], openings[index],
+  { lockers: built.lockers, cameras: CAMERAS, exits: EXITS }));
 const spot = (x: number, z: number, floor = 1) => at(x, floorY(floor) + 1, z);
 
 export const TOWER_MAP: HuntMap = {
@@ -57,6 +66,7 @@ export const TOWER_MAP: HuntMap = {
   decor: built.decor,
   signs: built.signs,
   pictures: TOWER_PICTURES,
+  plans: PLANS,
   floors: [...TOWER_PLANS.flatMap((rooms, index) => coverFloor(index + 1, rooms)), ...roofFloors()],
   ceilings: [...TOWER_PLANS.flatMap((rooms, index) => coverCeiling(index + 1, rooms)), ...roofCeilings()],
   // From the rooftop up, the view is outdoors: sky, a city skyline and sun shadows.
@@ -92,15 +102,13 @@ export const TOWER_MAP: HuntMap = {
     { id: 'tower-pass-21', position: spot(59.3, 10.7, 5) }, { id: 'tower-pass-22', position: spot(48.4, 39.3, 5) },
     ...ROOF_PASS_SPOTS.map((position, index) => ({ id: `tower-pass-R${index + 1}`, position })),
   ],
-  exits: [
-    { id: 'east', position: spot(58.9, 8.5) }, { id: 'west', position: spot(1.1, 31.5) }, { id: 'south', position: spot(30, 38.9) },
-  ],
+  exits: EXITS,
   depth: {
     stations: [
       { id: 'tower-word', game: 'word', position: spot(23.4, 10.55) },
       { id: 'tower-mines', game: 'mines', position: spot(42.5, 11) },
     ],
-    cameras: [...FLOOR_1_CAMERAS, ...FLOOR_2_CAMERAS, ...FLOOR_3_CAMERAS, ...FLOOR_4_CAMERAS, ...FLOOR_5_CAMERAS, ...ROOF_CAMERAS],
+    cameras: [...CAMERAS, ...ROOF_CAMERAS],
     monitors: [...FLOOR_1_MONITORS, ...FLOOR_4_MONITORS],
   },
 };

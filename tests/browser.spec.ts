@@ -665,7 +665,7 @@ test('opens the main Office Tower separately from the test map, and walks out of
   await page.goto('/');
   // A new room opens on the test map unless another is chosen.
   await page.getByRole('button', { name: 'Create private room' }).click();
-  await expect(page.getByRole('heading', { name: 'Office Tower Test Map' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test Map' })).toBeVisible();
   await page.getByRole('button', { name: 'Leave room' }).click();
 
   await page.getByLabel('Room mode').selectOption('tower-practice');

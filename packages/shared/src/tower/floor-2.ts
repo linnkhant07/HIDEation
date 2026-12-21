@@ -240,7 +240,8 @@ export function furnishFloor2(out: Parts) {
   f.bins(46.5, 14, 'z');
   f.plant(24.6, 31);
 
-  f.extinguisher(33.85, 4.2, 'e');
+  // Round the corner from the elevators: the lobby's east wall has the floor plan.
+  f.extinguisher(39.2, 10.15, 'n');
   f.extinguisher(24.15, 30, 'w');
   f.extinguisher(51.85, 11.2, 'e');
   f.extinguisher(27.85, 30.8, 'e');

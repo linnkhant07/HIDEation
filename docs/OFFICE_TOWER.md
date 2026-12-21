@@ -1,15 +1,15 @@
 # Office Tower: the main map
 
-Office Tower is the main map: five floors, 60 × 40 m each, and an outdoor rooftop (R) above them. It is separate from the original three-floor map, now called **Office Tower Test Map**, and shares no layout with it. Ark owns the layout.
+Office Tower is the main map: five floors, 60 × 40 m each, and an outdoor rooftop (R) above them. It is separate from the original three-floor map, now called **Test Map**, and shares no layout with it. Ark owns the layout.
 
 **Status:** all five floors and the rooftop are finished. The floor plans are in [office-tower/plan.html](office-tower/plan.html). The approved six-level plan, with the rooftop, its hiding areas and the vertical overview, is in [office-tower/six-levels.html](office-tower/six-levels.html). Both open in any browser.
 
 ## The rooftop (R)
 
-The rooftop is an open deck on the roof slab, 20 m up, with the city around it. All three staircases carry on up from floor 5 into a stair house each, and both elevators stop there: their sixth button reads **R**, and so do the displays. Inside, the elevator system still counts floors by number (R is floor index 5); only the label differs.
+The rooftop is an open deck on the roof slab, 20 m up, with the city around it. All three staircases carry on up from floor 5 into a stair house each, and both elevators stop there: their sixth button reads **R**, and so do the displays. Each stair house is marked **R** outside and on the half landing below, and has no FLOOR sign; the lift lobby's sign reads **ROOFTOP**. The top of each staircase is closed by a stairwell wall from the floor to the stair house ceiling. Inside, the elevator system still counts floors by number (R is floor index 5); only the label differs.
 
 - **Edges:** a 1.1 m concrete parapet all round, and over the garden 0.5 m of concrete with glass and a rail up to 1.2 m. Players step up at most 0.25 m and cannot jump, so nobody gets over, and nothing they could step onto stands within 1.5 m of the edge. There are no invisible walls.
-- **Layout:** an open plaza in the middle, with skylights and lamp posts, and cover round it: the plant yard (north-west), vents, water tanks and the pump shelter (north-east), comms cabinets, the maintenance shed with big lockers `6L01` and `6L02` and a workbench to hide under (south-west), the parked crane, the roof garden with its pergola and two picnic tables to hide under (south), and solar rows (south-east).
+- **Layout:** an open plaza in the middle, with skylights and lamp posts, and cover round it: the plant yard (north-west), vents, water tanks and the pump shelter (north-east), comms cabinets, the maintenance shed with big lockers `6L01` and `6L02` and a workbench to hide under (south-west), the parked crane, the roof garden with its pergola, two picnic tables to hide under (each with a bench along both sides, ends open) and two park benches (south), and four rows of sloped solar panels on legs (south-east).
 - **Cameras and passes:** three cameras (`tower-cam-R-*`) on the jail monitors, and two exit pass spots, in the pump shelter and the shed.
 - **Look:** the map's `sky` field says it is outdoors from the roof up. There, and only there, the client (`packages/client/src/outdoors.ts`) draws a sky, a city 40 m below with streets, the tower's own facade, a light haze in place of the indoor fog, and sun shadows from rooftop objects. Indoors nothing changes.
 
@@ -19,14 +19,16 @@ Choose the map under **Room mode** in the main menu. Guests join with the room c
 
 | Room mode | Map | Room type |
 | --- | --- | --- |
-| Office Tower Test Map practice (default for now) | Test map | `practice` |
-| Office Tower Test Map match | Test map | `office-hunt` |
+| Test Map practice (default for now) | Test map | `practice` |
+| Test Map match | Test map | `office-hunt` |
 | Office Tower practice | Office Tower | `tower-practice` |
 | Office Tower match | Office Tower | `tower-hunt` |
 
 ## Changing a room's name
 
-Edit the text in [names.ts](../packages/shared/src/tower/names.ts). Signs, doors, lockers and desks all take their names from there. Change only the text on the right, never the ID on the left.
+Edit the text in [names.ts](../packages/shared/src/tower/names.ts). Signs, doors, lockers, desks and the floor plans all take their names from there. Change only the text on the right, never the ID on the left. Names capitalise every word except `and`, such as `Locker Room 1A` and `HR and Payroll`; a test checks this.
+
+Each room's name hangs beside every way in from a corridor, at eye height, on the wall or the glass, with at least 15 cm (`SIGN_MARGIN` in [build.ts](../packages/shared/src/tower/build.ts)) clear between its board and the door frame, a window post or the end of the wall. Where there is no such room on either side, it goes over the doorway.
 
 ## Your own pictures
 
@@ -45,6 +47,12 @@ Coverings are only drawn. Players walk on the flat slab beneath.
 [finishes.ts](../packages/shared/src/tower/finishes.ts) chooses the wall and ceiling material for each kind of room, with separate lines for a floor or a single room that differs. Each side of a wall gets the finish of the room it faces.
 
 To use your own image, name it after the material and put it in [wall-textures](../packages/client/src/wall-textures) or [ceiling-textures](../packages/client/src/ceiling-textures). A wall image shows the whole wall from floor to ceiling and repeats along it. The built-in patterns are in [walls.ts](../packages/client/src/walls.ts) and [ceilings.ts](../packages/client/src/ceilings.ts).
+
+## Floor plans and the elevator lobby
+
+On every floor (not the rooftop), the floor's number and name, such as `5  Creative Floor`, hangs over the middle of the two elevators, above their displays. The wall beside the elevators, the lobby's east wall, has that floor's plan, with nothing else on it: no painting, no extinguisher, no sign.
+
+The plan is made from the floor itself ([floor-plan.ts](../packages/shared/src/tower/floor-plan.ts) collects it, [plans.ts](../packages/client/src/plans.ts) draws it), so it changes on its own whenever a room, a name, a doorway, a tall locker, a camera or an exit changes. It shows every room by kind and name, the stairs and elevators, doors and open ways in, big lockers, cameras, the exits on floor 1 and where you are, with a key and a north arrow. Posters, furniture and small lockers are left off. Where the board hangs and how big it is are set once, in `PLAN_BOARD`.
 
 Every staircase has three kinds of floor sign on every floor:
 
@@ -79,6 +87,7 @@ All in [packages/shared/src/tower](../packages/shared/src/tower).
 | File | What it holds |
 | --- | --- |
 | `names.ts` | Every room and floor name |
+| `floor-plan.ts` | Each floor's plan board beside the elevators |
 | `floor-1.ts` to `floor-5.ts` | Each floor's plan, furniture, cameras and monitors |
 | `rooftop.ts` | The rooftop: its houses, parapet, everything on the deck, cameras and pass spots |
 | `furniture.ts` | The furniture kit, used by every floor, and the size of toilet cubicles |
@@ -91,7 +100,7 @@ All in [packages/shared/src/tower](../packages/shared/src/tower).
 
 Plans use metres from the north-west corner: `[x0, z0, x1, z1]`. `doors` lists the sides with a door to the corridor (`n`, `s`, `e`, `w`) and the IDs of neighbouring rooms with a connecting door. Anywhere no room covers is corridor. Desks and lockers can only face north or south.
 
-`solids` are drawn and collided with. `decor` (ceiling lamps, screens, boxes on shelves), `signs`, `pictures`, `floors`, `walls`, `ceilings` and `slopes` are only drawn, so nothing a player could walk into or hide behind may go there.
+`solids` are drawn and collided with. `decor` (ceiling lamps, screens, boxes on shelves), `signs`, `pictures`, `floors`, `walls`, `ceilings` and `slopes` (stair undersides, and tilted panels such as the solar panels when a slope has a `color`) are only drawn, so nothing a player could walk into or hide behind may go there.
 
 ## Match places
 

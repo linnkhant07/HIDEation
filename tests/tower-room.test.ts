@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterEach, expect, it } from 'vitest';
-import { HUNT_PROTOCOL, IDLE, OFFICE_HUNT_ROOM, PLAN_D, PLAN_W, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_PLANS, TOWER_ROOF_Y, INTERACT_DISTANCE, carButtons, deskExitSpots, deskReach, distance, floorY, lockerReach } from '@hop/shared';
+import { HUNT_PROTOCOL, IDLE, OFFICE_HUNT_ROOM, PLAN_D, PLAN_W, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_PLANS, TOWER_ROOF_Y, INTERACT_DISTANCE, ROOM_NAMES, carButtons, deskExitSpots, deskReach, distance, floorY, lockerReach } from '@hop/shared';
 import type { CctvStatus, MapDefinition, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
@@ -141,7 +141,7 @@ it('works in a real room: shut in a cubicle, lockers by their full ID, and every
 }, 40000);
 
 it('works on floor 2 in a real room: a desk to hide under, and a small locker whose number repeats on floor 1', async () => {
-  const desk = TOWER_MAP.desks!.find(entry => entry.id.startsWith('f2-') && entry.label.startsWith('Cubicle hall'))!;
+  const desk = TOWER_MAP.desks!.find(entry => entry.id.startsWith('f2-') && entry.label.startsWith(ROOM_NAMES.cubicleHall))!;
   const first = TOWER_MAP.lockers!.find(locker => locker.id === '2A01')!;
   const reach = deskReach(desk);
   // Beside the desk, where a hider comes out, clear of its chair.
