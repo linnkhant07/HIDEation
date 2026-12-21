@@ -61,6 +61,9 @@ export type MapDefinition = Readonly<{
   elevators?: readonly ElevatorSpec[];
   // Desks a player can hide under, each with its chair. Their parts are ordinary solids. See desks.ts.
   desks?: readonly DeskSpec[];
+  // From this height up the map is outdoors (a rooftop): the client draws a sky, a distant skyline and sun shadows there.
+  // Only how it looks; nothing in play depends on it.
+  sky?: Readonly<{ from: number }>;
 }>;
 
 export type MovementMode = 'idle' | 'walk' | 'run' | 'sneak';

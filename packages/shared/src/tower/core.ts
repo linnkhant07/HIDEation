@@ -10,6 +10,11 @@ import type { Parts, Rect, RoomKind, RoomPlan } from './build.js';
 
 const TOP = floorY(FLOOR_COUNT) + ROOM_H;
 const FLOORS = Array.from({ length: FLOOR_COUNT }, (_, i) => i + 1);
+// The rooftop is a level above the top floor, reached by the same stairs and elevators. Its houses (stair houses and the
+// lift lobby) stand ROOM_H tall on the roof, and the stairs, shafts and piers run up into them.
+export const ROOF_LEVEL = FLOOR_COUNT + 1;
+export const ROOF_Y = floorY(ROOF_LEVEL);
+export const HOUSE_TOP = ROOF_Y + ROOM_H;
 const CONCRETE = '#74787d';
 const STEP = '#8d959d';
 
@@ -22,7 +27,7 @@ export const CORE: readonly RoomPlan[] = [
 
 const elevator = (id: string, label: string, x: number): ElevatorSpec => ({
   id, label, x: x - PLAN_W / 2, z: 1.5 - PLAN_D / 2, width: 2.2, depth: 2.2, facing: 1,
-  floors: FLOORS.map(floor => ({ label: String(floor), y: floorY(floor) })),
+  floors: [...FLOORS.map(floor => ({ label: String(floor), y: floorY(floor) })), { label: 'R', y: ROOF_Y }],
 });
 export const TOWER_ELEVATORS: readonly ElevatorSpec[] = [
   elevator('tower-elevator-left', 'Left Elevator', 29.2), elevator('tower-elevator-right', 'Right Elevator', 31.8),
@@ -36,7 +41,7 @@ type Stairs = { id: string; rect: Rect; entry: 's' | 'e' | 'w'; landing: number;
 // staircase follows. `text` is given the floor's number. `up` is the height of the sign's middle above the floor it
 // stands on; `along` is where its middle goes along its stretch of wall, from 0 at one end to 1 at the other.
 export type StairSignStyle = Readonly<{
-  text: (floor: number) => string;
+  text: (floor: string) => string;
   width: number; height: number; up: number; along: number;
   color: string; ink: string; font: string; board: number;
   // Only the words, painted on the wall: no background, border or board.
@@ -44,11 +49,11 @@ export type StairSignStyle = Readonly<{
 }>;
 export const STAIR_SIGNS = {
   // "FLOOR 3", inside the stairwell on the wall beside the way out, in the middle of the solid wall it hangs on.
-  floor: { text: (floor: number) => `FLOOR ${floor}`, width: 1, height: 0.42, up: 1.9, along: 0.5, color: '#1b2330', ink: '#ffffff', font: 'system-ui', board: 0.02 },
+  floor: { text: (floor: string) => `FLOOR ${floor}`, width: 1, height: 0.42, up: 1.9, along: 0.5, color: '#1b2330', ink: '#ffffff', font: 'system-ui', board: 0.02 },
   // A large "3" outside, in the corridor, on the front wall of the stairwell to the left of its doorway.
-  corridor: { text: (floor: number) => String(floor), width: 0.7, height: 0.9, up: 1.75, along: 0.5, color: '#1b2330', ink: '#ffffff', font: 'system-ui', board: 0.03 },
+  corridor: { text: (floor: string) => floor, width: 0.7, height: 0.9, up: 1.75, along: 0.5, color: '#1b2330', ink: '#ffffff', font: 'system-ui', board: 0.03 },
   // A large plain grey "3" painted on the far wall of the half landing below floor 3, in front of anyone climbing to it.
-  landing: { text: (floor: number) => String(floor), width: 1.2, height: 1.6, up: 1.7, along: 0.5, color: 'transparent', ink: '#5b6066', font: 'system-ui', board: 0, plain: true },
+  landing: { text: (floor: string) => floor, width: 1.2, height: 1.6, up: 1.7, along: 0.5, color: 'transparent', ink: '#5b6066', font: 'system-ui', board: 0, plain: true },
 } satisfies Record<string, StairSignStyle>;
 
 const STAIRS: readonly Stairs[] = [
@@ -78,7 +83,7 @@ function buildStairs(s: Stairs): Box[] {
     const [x0, z0, x1, z1] = stairRect(s, u0, u1, w0, w1);
     solids.push(box(`stairs-${s.id}-${id}`, (x0 + x1) / 2, (bottom + top) / 2, (z0 + z1) / 2, x1 - x0, top - bottom, z1 - z0, color));
   };
-  for (const floor of FLOORS.slice(0, -1)) {
+  for (const floor of FLOORS) {
     const y = floorY(floor);
     // Under the first floor's stairs is solid, so nobody can crawl in beneath them.
     const under = (top: number, thick: number) => floor === 1 ? 0 : top - thick;
@@ -90,9 +95,9 @@ function buildStairs(s: Stairs): Box[] {
     }
     add(`${floor}-half`, b, end, v0, v1, under(y + 2, 0.3), y + 2);
   }
-  add('spine', a, b, width / 2 - SPINE / 2, width / 2 + SPINE / 2, 0, TOP, '#a9afb5');
-  // The top floor has no flight up, so a wall keeps you out of the drop.
-  add('rail', a - 0.12, a, width / 2 - SPINE / 2, v1, floorY(FLOOR_COUNT), floorY(FLOOR_COUNT) + 1.1, '#c9a227');
+  add('spine', a, b, width / 2 - SPINE / 2, width / 2 + SPINE / 2, 0, HOUSE_TOP, '#a9afb5');
+  // The rooftop has no flight up, so a wall in its stair house keeps you out of the drop.
+  add('rail', a - 0.12, a, width / 2 - SPINE / 2, v1, ROOF_Y, ROOF_Y + 1.1, '#c9a227');
   return solids;
 }
 
@@ -104,7 +109,7 @@ function stairUndersides(s: Stairs): MapSlope[] {
   const half = stairSize(s).width / 2;
   const [a, b] = [s.landing, s.landing + STEPS * s.tread];
   const UNDER = 0.42;
-  return FLOORS.slice(1, -1).flatMap(floor => {
+  return FLOORS.slice(1).flatMap(floor => {
     const y = floorY(floor);
     const slope = (part: string, u0: number, y0: number, u1: number, y1: number, w0: number, w1: number): MapSlope => {
       const end2 = (u: number, height: number) => { const [x0, z0, x1, z1] = stairRect(s, u, u, w0, w1); return at((x0 + x1) / 2, height - UNDER, (z0 + z1) / 2); };
@@ -121,7 +126,8 @@ export function buildShell(out: Parts) {
     [box(id, PLAN_W / 2, top - SLAB / 2, PLAN_D / 2, PLAN_W, SLAB, PLAN_D, CONCRETE)]);
   out.solids.push(...cutHole(ground, SHAFTS));
   for (const floor of FLOORS.slice(1)) out.solids.push(...slab(`slab-${floor}-`, floorY(floor), [SHAFTS, ...holes]));
-  out.solids.push(...slab('roof-', TOP + SLAB, [SHAFTS]));
+  // The roof is the rooftop's deck: open above the stairs, like every floor below it.
+  out.solids.push(...slab('roof-', TOP + SLAB, [SHAFTS, ...holes]));
   // The outer walls, whose inner faces are the edges of the plan.
   const [bottom, top, out6] = [-SLAB, TOP + SLAB, 0.6];
   const [y, h] = [(bottom + top) / 2, top - bottom];
@@ -135,10 +141,11 @@ export function buildShell(out: Parts) {
     out.solids.push(...buildStairs(stairs));
     out.slopes.push(...stairUndersides(stairs));
   }
-  for (const spec of TOWER_ELEVATORS) out.solids.push(...elevatorShaft(spec, -SLAB, TOP));
+  // The shafts rise into the rooftop's lift lobby, so the cars stop at the roof as at any floor.
+  for (const spec of TOWER_ELEVATORS) out.solids.push(...elevatorShaft(spec, -SLAB, HOUSE_TOP));
   // Solid piers beside the shafts fill the rest of the elevator bank.
   for (const [id, x0, x1] of [['west', SHAFTS[0], 27.8], ['east', 33.2, SHAFTS[2]]] as const) {
-    out.solids.push(box(`elevator-pier-${id}`, (x0 + x1) / 2, (TOP - SLAB) / 2, 1.5, x1 - x0, TOP + SLAB, 3, '#7c838c'));
+    out.solids.push(box(`elevator-pier-${id}`, (x0 + x1) / 2, (HOUSE_TOP - SLAB) / 2, 1.5, x1 - x0, HOUSE_TOP + SLAB, 3, '#7c838c'));
   }
 }
 
@@ -149,7 +156,7 @@ export function dressFloor(floor: number, rooms: readonly RoomPlan[], out: Parts
   const y0 = floorY(floor);
   const add = (id: string, ...args: [number, number, number, number, number, number, string, Box['look']?]) => out.decor.push(box(`f${floor}-${id}`, ...args));
   const cover = box(`f${floor}-ceiling-`, PLAN_W / 2, y0 + ROOM_H - 0.005, PLAN_D / 2, PLAN_W, 0.01, PLAN_D, ceiling, 'glow');
-  const cuts = floor === FLOOR_COUNT ? [SHAFTS] : [SHAFTS, ...STAIRS.map(stairHole)];
+  const cuts = [SHAFTS, ...STAIRS.map(stairHole)];
   out.decor.push(...cuts.reduce<Box[]>((pieces, hole) => pieces.flatMap(piece => cutHole(piece, hole)), [cover]));
   const cells = planCells(rooms);
   const lamp = (id: string, x: number, z: number) => add(`lamp-${id}`, x, y0 + ROOM_H - 0.025, z, 1.3, 0.03, 0.35, '#fff8e2', 'glow');
@@ -226,13 +233,13 @@ export function mountCamera(floor: number, camera: CameraAnchor, out: Parts) {
 
 // Every staircase's floor signs on one floor (see STAIR_SIGNS). Each goes in the middle of the stretch of solid wall it
 // hangs on, which is found on each floor, since doorways and the rooms beside the stairs differ from floor to floor.
-export function stairSigns(floor: number, rooms: readonly RoomPlan[], out: Parts) {
+export function stairSigns(floor: number, rooms: readonly RoomPlan[], out: Parts, label = String(floor)) {
   const cells = planCells(rooms);
   const filled = (x: number, y: number, z: number) => {
     const point = at(x, y, z);
     return out.solids.some(({ center, size }) => (['x', 'y', 'z'] as const).every(axis => Math.abs(point[axis] - center[axis]) < size[axis] / 2));
   };
-  const hang = (s: Stairs, kind: keyof typeof STAIR_SIGNS, number: number, base: number,
+  const hang = (s: Stairs, kind: keyof typeof STAIR_SIGNS, base: number,
     // Where a point `t` along the wall is, in plan metres, with `off` metres out from its face.
     place: (t: number, off: number) => [number, number], facing: { x: number; z: number }, from: number, to: number, mustFaceCorridor = false) => {
     const style: StairSignStyle = STAIR_SIGNS[kind];
@@ -252,7 +259,7 @@ export function stairSigns(floor: number, rooms: readonly RoomPlan[], out: Parts
     const [lo, hi] = [Math.min(start, end), Math.max(start, end)];
     if (hi - lo < style.width) throw new Error(`No wall for the floor ${floor} ${kind} sign on the ${s.id} stairs`);
     const [x, z] = place(lo + style.width / 2 + (hi - lo - style.width) * style.along, 0);
-    hangSign(out, { id: `f${floor}-stairs-${s.id}-${kind}`, text: style.text(number), x, y, z, facing, width: style.width, height: style.height, color: style.color, ink: style.ink, font: style.font, ...(style.plain ? { plain: true } : {}) }, style.board);
+    hangSign(out, { id: `f${floor}-stairs-${s.id}-${kind}`, text: style.text(label), x, y, z, facing, width: style.width, height: style.height, color: style.color, ink: style.ink, font: style.font, ...(style.plain ? { plain: true } : {}) }, style.board);
   };
   for (const s of STAIRS) {
     const { v0, v1, end } = inside(s);
@@ -277,22 +284,22 @@ export function stairSigns(floor: number, rooms: readonly RoomPlan[], out: Parts
     let [lo, hi] = [near, near];
     while (lo - 0.05 > v0 && solidAt(lo - 0.05)) lo -= 0.05;
     while (hi + 0.05 < v1 && solidAt(hi + 0.05)) hi += 0.05;
-    hang(s, 'floor', floor, floorY(floor), inner, inward, lo, hi);
+    hang(s, 'floor', floorY(floor), inner, inward, lo, hi);
     // Outside, in the corridor: the front wall to the left of the doorway, from the stairwell's outer corner inwards.
-    hang(s, 'corridor', floor, floorY(floor), (t, off) => plan(-WALL / 2 - off, t), outward, -WALL / 2 + 0.03, middle, true);
+    hang(s, 'corridor', floorY(floor), (t, off) => plan(-WALL / 2 - off, t), outward, -WALL / 2 + 0.03, middle, true);
     // The half landing on the way up to this floor, on the stairwell's far wall.
-    if (floor > 1) hang(s, 'landing', floor, floorY(floor - 1) + STOREY_H / 2, (t, off) => plan(end - off, t), outward, v0, v1);
+    if (floor > 1) hang(s, 'landing', floorY(floor - 1) + STOREY_H / 2, (t, off) => plan(end - off, t), outward, v0, v1);
   }
 }
 
 // The floor's number, in the elevator lobby and beside each side staircase.
-export function floorSigns(floor: number, name: string, rooms: readonly RoomPlan[], out: Parts) {
-  stairSigns(floor, rooms, out);
+export function floorSigns(floor: number, name: string, rooms: readonly RoomPlan[], out: Parts, label = String(floor)) {
+  stairSigns(floor, rooms, out, label);
   const y = floorY(floor) + 2;
   const sign = (id: string, text: string, x: number, z: number, facing: { x: number; z: number }, width: number) =>
     hangSign(out, { id: `f${floor}-floor-${id}`, text, x, y, z, facing, width, height: 0.6, color: '#1b2330' });
-  sign('lobby', `${floor}  ${name}`, 34 - WALL / 2, 6, { x: -1, z: 0 }, 2.6);
+  sign('lobby', `${label}  ${name}`, 34 - WALL / 2, 6, { x: -1, z: 0 }, 2.6);
   for (const [id, x0] of [['west', 8 + WALL / 2], ['east', 52 - WALL / 2]] as const) {
-    sign(id, `Floor ${floor}`, x0, id === 'west' ? 18.55 : 20.42, { x: id === 'west' ? 1 : -1, z: 0 }, 0.75);
+    sign(id, `Floor ${label}`, x0, id === 'west' ? 18.55 : 20.42, { x: id === 'west' ? 1 : -1, z: 0 }, 0.75);
   }
 }

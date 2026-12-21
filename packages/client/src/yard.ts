@@ -10,6 +10,7 @@ import { createFloors } from './floors';
 import { drawnTexture } from './images';
 import { createPictures } from './pictures';
 import { createWalls } from './walls';
+import { OUTDOOR_FAR, OUTDOOR_FOG, createOutdoors } from './outdoors';
 import { createLockerViews } from './locker-view';
 import { createAim, createPlayerAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
@@ -113,8 +114,10 @@ const POST_HEIGHT = 1 + POST_TOP;
 
 export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8f9a82);
-  scene.fog = new THREE.FogExp2(0x8f9a82, 0.021);
+  const indoorBackground = new THREE.Color(0x8f9a82);
+  const indoorFog = new THREE.FogExp2(0x8f9a82, 0.021);
+  scene.background = indoorBackground;
+  scene.fog = indoorFog;
   const camera = new THREE.PerspectiveCamera(PLAYER_FOV, 1, 0.05, 100);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
@@ -126,6 +129,23 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const sun = new THREE.DirectionalLight(0xffd7a4, 2.15);
   sun.position.set(-7, 14, 10);
   scene.add(sun);
+  // Outdoors (a rooftop, from `map.sky.from` up): the sun casts shadows there, from the rooftop's objects onto the deck only.
+  // The light keeps its direction, so nothing indoors looks different.
+  const sky = map.sky;
+  const outdoors = sky ? createOutdoors(scene, 60, 40, sky.from) : undefined;
+  if (sky) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    sun.target.position.set(0, sky.from, 0);
+    sun.position.set(-7 * 4, sky.from + 14 * 4, 10 * 4);
+    scene.add(sun.target);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 140 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+  }
 
   // Desk parts are aimed at to hide under the desk.
   const deskParts = deskPartIds(map);
@@ -188,7 +208,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     if (!onRoof && Number.isFinite(storey)) blocks.push({ object, storey });
   };
   for (const [key, { look, roof: onRoof, parts }] of merged) {
-    block(new THREE.Mesh(mergeGeometries(parts), materials[look ?? 'plain']), key, onRoof);
+    const mesh = new THREE.Mesh(mergeGeometries(parts), materials[look ?? 'plain']);
+    block(mesh, key, onRoof);
+    // Out on the roof, everything up there casts a shadow and takes them, all but glass and lamps.
+    if (sky && !look && Number(key.split(' ')[1]) >= storeyOf(sky.from)) mesh.castShadow = mesh.receiveShadow = true;
     for (const part of parts) part.dispose();
   }
   for (const [key, { roof: onRoof, parts }] of outlines) {
@@ -197,7 +220,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   }
   for (const sign of map.signs ?? []) add(wallSign(sign), false);
   const sharp = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  for (const cover of [...createFloors(map.floors ?? [], sharp), ...createCeilings(map.ceilings ?? [], sharp), ...createWalls(map.walls ?? [], sharp)]) {
+  const floorCovers = createFloors(map.floors ?? [], sharp);
+  // Each floor covering is one mesh per material and height, so the rooftop's take shadows without any indoors doing so.
+  if (sky) for (const cover of floorCovers) if (new THREE.Box3().setFromObject(cover).min.y > sky.from - 0.1) cover.receiveShadow = true;
+  for (const cover of [...floorCovers, ...createCeilings(map.ceilings ?? [], sharp), ...createWalls(map.walls ?? [], sharp)]) {
     add(cover, false);
     // The stairwells can be seen into from the floors above and below.
     if (cover.name !== 'stairwell') cover.userData.storey = true;
@@ -478,6 +504,20 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     const outside = !feed && !own;
     for (const { object, storey } of storeyParts) object.visible = outside || near(storey, !!feed);
     for (const { object, storey } of blocks) object.visible = outside || (above(storey) > -6.5 && above(storey) < 5.9);
+    // Up on the roof: sky, skyline and haze instead of the indoor fog, and a stronger sun.
+    const open = !!sky && camera.position.y > sky.from + 0.3;
+    outdoors?.update(open, camera.position);
+    scene.fog = open ? OUTDOOR_FOG : indoorFog;
+    scene.background = open ? null : indoorBackground;
+    const far = open ? OUTDOOR_FAR : 100;
+    if (camera.far !== far) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+    if (open && !blackout) {
+      sun.intensity = 2.7;
+      fill.intensity = 1.7;
+    }
     aimReady = !fixed && !!own;
     self = localId;
     renderer.render(scene, camera);

@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterEach, expect, it } from 'vitest';
-import { HUNT_PROTOCOL, IDLE, OFFICE_HUNT_ROOM, PLAN_D, PLAN_W, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_PLANS, INTERACT_DISTANCE, deskExitSpots, deskReach, distance, floorY } from '@hop/shared';
+import { HUNT_PROTOCOL, IDLE, OFFICE_HUNT_ROOM, PLAN_D, PLAN_W, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_PLANS, TOWER_ROOF_Y, INTERACT_DISTANCE, carButtons, deskExitSpots, deskReach, distance, floorY, lockerReach } from '@hop/shared';
 import type { CctvStatus, MapDefinition, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
@@ -170,3 +170,51 @@ it('works on floor 2 in a real room: a desk to hide under, and a small locker wh
   await poll(() => a.state.lockers.get('2A01')?.open).toBe(true);
   expect(a.state.lockers.get('1A01')?.open).toBe(false);
 }, 30000);
+
+it('works on the rooftop in a real room: both elevators ride up to R on their own, and a shed locker hides a player for everyone', async () => {
+  const R = TOWER_ROOF_Y;
+  const [left, right] = TOWER_MAP.elevators!;
+  const locker = TOWER_MAP.lockers!.find(entry => entry.id === '6L01')!;
+  // Two players in the two cars on floor 1, and one on the roof in front of the shed's first locker.
+  const map: MapDefinition = { ...TOWER_MAP, spawns: [
+    { x: left.x, y: 0.06, z: left.z }, { x: right.x, y: 0.06, z: right.z },
+    { x: locker.front.x, y: R + 0.06, z: locker.front.z + locker.facing }, ...TOWER_MAP.spawns.slice(3),
+  ] };
+  const instance = await createServer({ handleSignals: false, map, lockerItemChance: 0 });
+  running.push(instance);
+  await instance.server.listen(0, '127.0.0.1');
+  const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  const c = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  rooms.push(...[a, b, c] as unknown as Seat[]);
+  await poll(() => c.state.players.size).toBe(3);
+  await poll(() => Math.abs(at(c).y - R) < 0.2).toBe(true);
+
+  // Each rider presses R (the sixth button) in their own car.
+  const press = async (room: Player, spec: typeof left) => {
+    const button = carButtons(spec, 0).find(entry => entry.request.kind === 'select' && entry.request.floor === 5)!;
+    await face(room, button.position);
+    room.send('elevator', { kind: 'select', elevatorId: spec.id, floor: 5 });
+  };
+  await press(a, left);
+  await press(b, right);
+  // The third player, on the roof, sees both cars arrive and open, and both riders standing at R.
+  for (const [spec, rider] of [[left, a], [right, b]] as const) {
+    await poll(() => { const car = c.state.elevators.get(spec.id)!; return Math.abs(car.y - R) < 0.01 && car.door > 0.9; }, 40000).toBe(true);
+    await poll(() => Math.abs(c.state.players.get(rider.sessionId)!.y - R) < 0.2).toBe(true);
+  }
+
+  // Out of the left car, through the lobby and onto the deck under the canopy.
+  await walkToward(a, { x: 30 - PLAN_W / 2, z: 9 - PLAN_D / 2 }, 200);
+  expect(Math.abs(at(a).y - R)).toBeLessThan(0.2);
+  expect(at(a).z + PLAN_D / 2).toBeGreaterThan(8);
+
+  // In the shed: open locker 6L01 and hide in it. Everyone sees who is inside.
+  await face(c, lockerReach(locker));
+  c.send('locker', { kind: 'toggle', lockerId: locker.id });
+  await poll(() => a.state.lockers.get(locker.id)?.open).toBe(true);
+  await delay(600);
+  c.send('locker', { kind: 'hide', lockerId: locker.id });
+  await poll(() => b.state.lockers.get(locker.id)?.occupant).toBe(c.sessionId);
+}, 90000);

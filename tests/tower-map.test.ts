@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  DOOR_OPEN_ANGLE, IDLE, INTERACT_DISTANCE, OFFICE_MAP, PLAN_D, PLAN_W, ROOM_NAMES, TOWER_CEILING_H, TOWER_FLOORS, TOWER_MAP, TOWER_PLANS,
+  DOOR_OPEN_ANGLE, IDLE, INTERACT_DISTANCE, OFFICE_MAP, PLAN_D, PLAN_W, ROOM_NAMES, TOWER_CEILING_H, TOWER_FLOORS, TOWER_MAP, TOWER_PARAPET, TOWER_PLANS, TOWER_ROOF_Y,
   deskBody, deskCavity, deskExitSpots, deskReach, distance, exitSpots, floorY, initialElevator, insideCar, leafPose, lockerReach, planCells, pressElevator, validateMap,
 } from '@hop/shared';
 import type { Box, DoorLeaf, Movement, Vec3 } from '@hop/shared';
@@ -430,10 +430,10 @@ it('hangs every camera in open air with a clear view, and puts each monitor with
 
 it('hides the steps from below with one smooth slope per flight, flush with the landings and high above the stairs beneath', () => {
   const slopes = TOWER_MAP.slopes!;
-  // Two flights and a landing, on three staircases, for floors 2 to 4: every flight with another one under it.
-  expect(slopes).toHaveLength(27);
+  // Two flights and a landing, on three staircases, for floors 2 to 5 (the last up to the roof): every flight with another one under it.
+  expect(slopes).toHaveLength(36);
   const steps = solids.filter(solid => /^stairs-(main|west|east)-\d-(up|on|half)/.test(solid.id));
-  for (const stairs of ['main', 'west', 'east']) for (const floor of [2, 3, 4]) {
+  for (const stairs of ['main', 'west', 'east']) for (const floor of [2, 3, 4, 5]) {
     const of = (part: string) => slopes.find(slope => slope.id === `stairs-${stairs}-${floor}-under-${part}`)!;
     expect(of('up').from.y).toBeCloseTo(floorY(floor) - 0.42, 6);
     expect(of('up').to.y).toBeCloseTo(of('half').from.y, 6);
@@ -469,7 +469,7 @@ it('gives every locker in the building its own ID, and shows numbers past 99 on 
   expect(TOWER_MAP.lockers!.find(locker => locker.id === '1A100')?.tag).toBe('100');
 });
 
-it('numbers every staircase on every floor: FLOOR n inside, a large n outside and a large plain n on the half landing below', () => {
+it('numbers every staircase on every floor and the roof: FLOOR n inside, a large n outside and a large plain n on the half landing below', () => {
   const solid = (x: number, y: number, z: number) => TOWER_MAP.solids.some(({ center, size }) =>
     Math.abs(x - PLAN_W / 2 - center.x) < size.x / 2 && Math.abs(y - center.y) < size.y / 2 && Math.abs(z - PLAN_D / 2 - center.z) < size.z / 2);
   // How far solid wall reaches either way from a sign's middle, along its wall, at its height: equal when it is centred.
@@ -486,17 +486,19 @@ it('numbers every staircase on every floor: FLOOR n inside, a large n outside an
   const sign = (id: string) => TOWER_MAP.signs!.find(entry => entry.id === id)!;
   for (const [stairs, inward, [x0, z0, x1, z1]] of [
     ['main', { x: 0, z: -1 }, [34, 0, 40, 10]], ['west', { x: -1, z: 0 }, [0, 18, 8, 23]], ['east', { x: 1, z: 0 }, [52, 16, 60, 21]],
-  ] as const) for (let floor = 1; floor <= 5; floor++) {
-    const where = `${stairs} stairs, floor ${floor}`;
+  ] as const) for (let floor = 1; floor <= 6; floor++) {
+    // The level above floor 5 is the rooftop, R.
+    const label = floor === 6 ? 'R' : String(floor);
+    const where = `${stairs} stairs, floor ${label}`;
     const plan = (id: string) => { const { position } = sign(id); return [position.x + PLAN_W / 2, position.z + PLAN_D / 2]; };
     // Inside, beside the way out, centred on the solid wall it hangs on.
     const inner = sign(`f${floor}-stairs-${stairs}-floor`);
-    expect([inner.text, inner.facing], where).toEqual([`FLOOR ${floor}`, inward]);
+    expect([inner.text, inner.facing], where).toEqual([`FLOOR ${label}`, inward]);
     expect(inner.position.y - floorY(floor), where).toBeCloseTo(1.9, 6);
     expect(Math.abs(reach(inner, 1) - reach(inner, -1)), `${where}: FLOOR sign centred`).toBeLessThan(0.08);
     // Outside, left of the doorway as you walk up to it, facing the corridor, centred on its stretch of wall.
     const outer = sign(`f${floor}-stairs-${stairs}-corridor`);
-    expect([outer.text, outer.facing, outer.width], where).toEqual([String(floor), { x: -inward.x, z: -inward.z }, 0.7]);
+    expect([outer.text, outer.facing, outer.width], where).toEqual([label, { x: -inward.x, z: -inward.z }, 0.7]);
     expect(outer.position.y - floorY(floor), where).toBeCloseTo(1.75, 6);
     const [ox, oz] = plan(outer.id);
     const left = { main: ox < 37, west: oz > 20.5, east: oz < 18.5 }[stairs];
@@ -505,7 +507,7 @@ it('numbers every staircase on every floor: FLOOR n inside, a large n outside an
     // The half landing on the way up to this floor: the far wall, in its middle.
     const landing = TOWER_MAP.signs!.find(entry => entry.id === `f${floor}-stairs-${stairs}-landing`);
     if (floor === 1) { expect(landing, where).toBeUndefined(); continue; }
-    expect([landing!.text, landing!.facing], where).toEqual([String(floor), { x: -inward.x, z: -inward.z }]);
+    expect([landing!.text, landing!.facing], where).toEqual([label, { x: -inward.x, z: -inward.z }]);
     expect(landing!.position.y - floorY(floor - 1), where).toBeCloseTo(3.7, 6);
     // Only the number, large and grey, painted on the wall.
     expect([landing!.plain, landing!.ink, landing!.height], where).toEqual([true, '#5b6066', 1.6]);
@@ -517,7 +519,7 @@ it('numbers every staircase on every floor: FLOOR n inside, a large n outside an
   }
 });
 
-describe('moving between all five floors', () => {
+describe('moving between all five floors and the rooftop', () => {
   // Walks toward points one after another (plan coordinates), as a running player would, and fails if one is not reached.
   const walk = (physics: LobbyPhysics, from: Vec3, route: readonly (readonly [number, number])[]) => {
     const character = physics.addCharacter(from);
@@ -542,24 +544,26 @@ describe('moving between all five floors', () => {
     east: [[53, 19.7], [59, 19.7], [59, 17.3], [53, 17.3]],
   };
   const start: Record<string, [number, number]> = { main: [37, 11], west: [9.5, 20], east: [50.5, 19] };
-  it.each(['main', 'west', 'east'])('climbs the %s stairs from floor 1 to floor 5 and back down', name => {
+  it.each(['main', 'west', 'east'])('climbs the %s stairs from floor 1 to the rooftop and back down', name => {
     const physics = new LobbyPhysics(TOWER_MAP);
-    const up = Array.from({ length: 4 }, () => lap[name]).flat();
+    const up = Array.from({ length: 5 }, () => lap[name]).flat();
+    // Out of the stair house onto the open deck.
     const top = walk(physics, at(start[name][0], 0.06, start[name][1]), [...up, start[name]]);
-    expect(top.y).toBeCloseTo(floorY(5), 1);
+    expect(top.y).toBeCloseTo(TOWER_ROOF_Y, 1);
     const bottom = walk(physics, top, [...[...up].reverse(), start[name]]);
     expect(bottom.y).toBeCloseTo(0, 1);
     physics.dispose();
   });
 
-  it.each(elevators.map(spec => spec.id))('rides %s to every floor', id => {
+  it.each(elevators.map(spec => spec.id))('rides %s to every floor and the rooftop', id => {
     const spec = elevators.find(entry => entry.id === id)!;
-    expect(spec.floors).toHaveLength(5);
+    expect(spec.floors.map(floor => floor.label)).toEqual(['1', '2', '3', '4', '5', 'R']);
+    expect(spec.floors[5].y).toBe(TOWER_ROOF_Y);
     const physics = new LobbyPhysics(TOWER_MAP);
     const state = initialElevator(spec);
     const rider = physics.addCharacter({ x: spec.x, y: 0.1, z: spec.z });
     const states = new Map([[id, state]]);
-    for (const floor of [1, 2, 3, 4, 0]) {
+    for (const floor of [1, 2, 3, 4, 5, 0, 5, 2]) {
       expect(pressElevator(spec, state, { kind: 'select', elevatorId: id, floor }, true)).toBe(true);
       for (let i = 0; i < 1800 && !(state.phase === 'open' && Math.abs(state.y - spec.floors[floor].y) < 0.01); i++) {
         physics.stepElevators(states, 1 / 30, true, [rider]);
@@ -572,16 +576,39 @@ describe('moving between all five floors', () => {
     expect(rider.pose.position.z).toBeGreaterThan(spec.z + 2);
     physics.dispose();
   });
+
+  it.each(elevators.map(spec => spec.id))('rides %s up to R and walks out through the rooftop lobby onto the deck', id => {
+    const spec = elevators.find(entry => entry.id === id)!;
+    const physics = new LobbyPhysics(TOWER_MAP);
+    const state = initialElevator(spec);
+    const rider = physics.addCharacter({ x: spec.x, y: 0.1, z: spec.z });
+    expect(pressElevator(spec, state, { kind: 'select', elevatorId: id, floor: 5 }, true)).toBe(true);
+    // It rides up the shaft past every floor: no jump in height from one step to the next.
+    let last = state.y;
+    for (let i = 0; i < 1800 && !(state.phase === 'open' && Math.abs(state.y - TOWER_ROOF_Y) < 0.01); i++) {
+      physics.stepElevators(new Map([[id, state]]), 1 / 30, true, [rider]);
+      physics.move(rider, IDLE);
+      expect(Math.abs(state.y - last)).toBeLessThan(0.2);
+      last = state.y;
+    }
+    expect(insideCar(spec, TOWER_ROOF_Y, rider.pose.position)).toBe(true);
+    // Out of the car, through the lobby's glazed front and under the canopy.
+    const out = walk(physics, rider.pose.position, [[spec.x + PLAN_W / 2, 5], [30, 6], [30, 9], [30, 14]]);
+    expect(out.y).toBeCloseTo(TOWER_ROOF_Y, 1);
+    physics.dispose();
+  });
 });
 
-it('seals the building: no way out through the shell, and a solid floor and roof', () => {
+it('seals the building: no way out through the shell or over the parapet, and a solid floor and roof deck', () => {
+  // Open above the stairs, where they carry on up to the rooftop.
+  const stairwell = (x: number, z: number) => (x > 34 && x < 40 && z < 7.5) || (x < 6 && z > 18 && z < 23) || (x > 54 && z > 16 && z < 21);
   for (let x = 0.25; x < PLAN_W; x += 0.5) for (let z = 0.25; z < PLAN_D; z += 0.5) {
     for (const y of [-0.3, floorY(5) + TOWER_CEILING_H + 0.1]) {
       const shaft = x > 27 && x < 34 && z < 3;
-      if (!shaft) expect(solids.some(solid => holds(solid, at(x, y, z))), `${x}, ${y}, ${z}`).toBe(true);
+      if (!shaft && !(y > 0 && stairwell(x, z))) expect(solids.some(solid => holds(solid, at(x, y, z))), `${x}, ${y}, ${z}`).toBe(true);
     }
   }
-  for (let y = 0.1; y < 20; y += 0.5) for (let t = 0.25; t < 60; t += 0.5) {
+  for (let y = 0.1; y < TOWER_ROOF_Y + TOWER_PARAPET; y += 0.5) for (let t = 0.25; t < 60; t += 0.5) {
     for (const [x, z] of [[t, -0.3], [t, PLAN_D + 0.3], ...(t < PLAN_D ? [[-0.3, t], [PLAN_W + 0.3, t]] : [])]) {
       expect(solids.some(solid => holds(solid, at(x, y, z)))).toBe(true);
     }

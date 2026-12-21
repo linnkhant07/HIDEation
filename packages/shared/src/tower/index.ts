@@ -1,7 +1,7 @@
 import type { HuntMap } from '../hunt.js';
 import { FLOOR_COUNT, at, buildWalls, floorY, parts } from './build.js';
 import type { RoomPlan } from './build.js';
-import { CORE, TOWER_ELEVATORS, buildShell, dressFloor, floorSigns, mountCamera } from './core.js';
+import { CORE, ROOF_Y, TOWER_ELEVATORS, buildShell, dressFloor, floorSigns, mountCamera } from './core.js';
 import { FLOOR_1_CAMERAS, FLOOR_1_MONITORS, FLOOR_1_ROOMS, furnishFloor1 } from './floor-1.js';
 import { FLOOR_2_CAMERAS, FLOOR_2_ROOMS, furnishFloor2 } from './floor-2.js';
 import { FLOOR_3_CAMERAS, FLOOR_3_ROOMS, furnishFloor3 } from './floor-3.js';
@@ -11,11 +11,11 @@ import { coverCeiling, coverOuterWalls, wallFinish } from './finishes.js';
 import { coverFloor } from './floors.js';
 import { FLOOR_NAMES } from './names.js';
 import { TOWER_PICTURES } from './pictures.js';
+import { ROOF_CAMERAS, ROOF_PASS_SPOTS, buildRooftop, roofCeilings, roofFloors } from './rooftop.js';
 
 // ---------- Office Tower: the main map ----------
 //
-// Five floors, built one at a time. Each floor has its own file with its plan and furniture. Floors that aren't built yet
-// are empty: just their slab, outer walls, stairs and elevators.
+// Five floors and a rooftop above them. Each floor has its own file with its plan and furniture; rooftop.ts has the roof.
 
 type Floor = { rooms: readonly RoomPlan[]; furnish?: (out: ReturnType<typeof parts>) => void; wall: string; trim: string; door: string };
 const EMPTY: Floor = { rooms: [], wall: '#b9bcbc', trim: '#6d7378', door: '#7b5b3a' };
@@ -45,6 +45,7 @@ FLOOR_2_CAMERAS.forEach(camera => mountCamera(2, camera, built));
 FLOOR_3_CAMERAS.forEach(camera => mountCamera(3, camera, built));
 FLOOR_4_CAMERAS.forEach(camera => mountCamera(4, camera, built));
 FLOOR_5_CAMERAS.forEach(camera => mountCamera(5, camera, built));
+buildRooftop(built);
 
 const ground = (x: number, z: number) => at(x, 0.06, z);
 const spot = (x: number, z: number, floor = 1) => at(x, floorY(floor) + 1, z);
@@ -56,8 +57,10 @@ export const TOWER_MAP: HuntMap = {
   decor: built.decor,
   signs: built.signs,
   pictures: TOWER_PICTURES,
-  floors: TOWER_PLANS.flatMap((rooms, index) => coverFloor(index + 1, rooms)),
-  ceilings: TOWER_PLANS.flatMap((rooms, index) => coverCeiling(index + 1, rooms)),
+  floors: [...TOWER_PLANS.flatMap((rooms, index) => coverFloor(index + 1, rooms)), ...roofFloors()],
+  ceilings: [...TOWER_PLANS.flatMap((rooms, index) => coverCeiling(index + 1, rooms)), ...roofCeilings()],
+  // From the rooftop up, the view is outdoors: sky, a city skyline and sun shadows.
+  sky: { from: ROOF_Y },
   walls: built.walls,
   slopes: built.slopes,
   doors: built.doors,
@@ -87,6 +90,7 @@ export const TOWER_MAP: HuntMap = {
     { id: 'tower-pass-17', position: spot(59.1, 22, 4) }, { id: 'tower-pass-18', position: spot(59.3, 5.4, 4) },
     { id: 'tower-pass-19', position: spot(0.6, 17.4, 5) }, { id: 'tower-pass-20', position: spot(45.3, 14.8, 5) },
     { id: 'tower-pass-21', position: spot(59.3, 10.7, 5) }, { id: 'tower-pass-22', position: spot(48.4, 39.3, 5) },
+    ...ROOF_PASS_SPOTS.map((position, index) => ({ id: `tower-pass-R${index + 1}`, position })),
   ],
   exits: [
     { id: 'east', position: spot(58.9, 8.5) }, { id: 'west', position: spot(1.1, 31.5) }, { id: 'south', position: spot(30, 38.9) },
@@ -96,10 +100,12 @@ export const TOWER_MAP: HuntMap = {
       { id: 'tower-word', game: 'word', position: spot(23.4, 10.55) },
       { id: 'tower-mines', game: 'mines', position: spot(42.5, 11) },
     ],
-    cameras: [...FLOOR_1_CAMERAS, ...FLOOR_2_CAMERAS, ...FLOOR_3_CAMERAS, ...FLOOR_4_CAMERAS, ...FLOOR_5_CAMERAS],
+    cameras: [...FLOOR_1_CAMERAS, ...FLOOR_2_CAMERAS, ...FLOOR_3_CAMERAS, ...FLOOR_4_CAMERAS, ...FLOOR_5_CAMERAS, ...ROOF_CAMERAS],
     monitors: [...FLOOR_1_MONITORS, ...FLOOR_4_MONITORS],
   },
 };
 export { FLOOR_COUNT as TOWER_FLOORS, ROOM_H as TOWER_CEILING_H, PLAN_D, PLAN_W, floorY, planCells } from './build.js';
 export type { RoomPlan } from './build.js';
-export { ROOM_NAMES, FLOOR_NAMES } from './names.js';
+export { ROOM_NAMES, FLOOR_NAMES, ROOF_NAME } from './names.js';
+export { ROOF_LEVEL as TOWER_ROOF_LEVEL, ROOF_Y as TOWER_ROOF_Y, HOUSE_TOP as TOWER_HOUSE_TOP } from './core.js';
+export { GLASS_SPAN as TOWER_GLASS_SPAN, PARAPET as TOWER_PARAPET, ROOF_ROOMS as TOWER_ROOF_ROOMS } from './rooftop.js';

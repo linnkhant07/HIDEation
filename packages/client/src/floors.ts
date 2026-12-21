@@ -127,6 +127,22 @@ const MATERIALS: Readonly<Record<string, Material>> = {
   'vinyl-plank': { size: 2, roughness: 0.65, draw: boards(10, ['#a88a66', '#b19470', '#9f815e', '#ab8f6c']) },
   'slate-tile': { size: 2.4, roughness: 0.85, draw: tiles(4, '#6d605e', '#554a49', { gap: 3, vary: 0.12, detail: specks(50, 0.25) }) },
   'garden-stone': { size: 2.4, roughness: 0.95, draw: tiles(3, '#8b9379', '#69745a', { gap: 8, vary: 0.12, detail: specks(80, 0.3) }) },
+  // Rooftop: large light concrete pavers on the open deck, and timber decking under the pergola.
+  'roof-paver': { size: 2.4, roughness: 0.95, draw: tiles(4, '#c4beb2', '#8f8a80', { gap: 4, vary: 0.1, detail: specks(180, 0.25) }) },
+  'deck-timber': { size: 2, roughness: 0.8, draw: (pen, random) => {
+    const boards = 8;
+    const size = PIXELS / boards;
+    pen.fillStyle = '#4a3423';
+    pen.fillRect(0, 0, PIXELS, PIXELS);
+    for (let i = 0; i < boards; i++) {
+      pen.fillStyle = ['#8b5e34', '#94673b', '#83582f', '#9a6d40'][i % 4];
+      pen.fillRect(0, i * size + 2, PIXELS, size - 4);
+      shade(pen, 0, i * size + 2, PIXELS, size - 4, (random() - 0.5) * 0.12);
+      // A butt joint somewhere along each board.
+      pen.fillStyle = '#4a3423';
+      pen.fillRect(Math.floor(random() * PIXELS), i * size, 3, size);
+    }
+  } },
 };
 export const FLOOR_MATERIALS: ReadonlySet<string> = new Set(Object.keys(MATERIALS));
 

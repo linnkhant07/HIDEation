@@ -111,7 +111,12 @@ export const ROOM_NAMES = {
   storage5: 'Storage',
   collab: 'Collaboration space',
   locker5B: 'Locker room 5B',
+  // Rooftop
+  roofLobby: 'Rooftop lobby',
+  roofShed: 'Maintenance shed',
 } as const;
 
 // What each floor is called on its signs.
 export const FLOOR_NAMES = ['Reception', 'General offices', 'Executive floor', 'Technology', 'Creative floor'] as const;
+// The level above floor 5. Its button and signs say R.
+export const ROOF_NAME = 'Rooftop';

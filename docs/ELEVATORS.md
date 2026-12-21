@@ -2,6 +2,8 @@
 
 Office Tower has two elevators side by side in the north-east corner, the **Left Elevator** and the **Right Elevator**. Each has its own shaft, car, doors and call buttons, and serves all three floors. Ark owns the shaft placement and map layout. Linn reviews the server rules, physics and synchronized state.
 
+In the main Office Tower map the same two elevators serve floors 1 to 5 and the rooftop, whose button and displays read **R** (see [OFFICE_TOWER.md](OFFICE_TOWER.md#the-rooftop-r)).
+
 To make room, Rooms 104 and 204 are 6 m wide (x 8 to 14) instead of 10 m. The lobbies in front of the elevators are open to the east corridor on each floor.
 
 ## Using an elevator
