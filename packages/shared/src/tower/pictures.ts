@@ -39,7 +39,7 @@ const FLOOR_1: readonly Hung[] = [
   { id: 'staff-coffee', wall: 'e', x: 6.85, z: 11.3, width: 0.8, height: 1.1, art: 'coffee' },
   { id: 'staff-notices', wall: 'e', x: 6.85, z: 13.5, width: 1, height: 0.75, art: 'notices' },
   { id: 'loading-safety', wall: 'w', x: 52.15, z: 11.3, width: 0.8, height: 1.1, art: 'safety' },
-  { id: 'locker-room-b', wall: 's', x: 51.6, z: 33.85, width: 0.9, height: 1.2, art: 'stairs' },
+  { id: 'locker-room-b', wall: 'e', x: 60, z: 31, width: 0.9, height: 1.2, art: 'stairs' },
 ];
 
 const FLOOR_2: readonly Hung[] = [
@@ -66,5 +66,25 @@ const FLOOR_2: readonly Hung[] = [
 const FACING = { n: { x: 0, z: 1 }, s: { x: 0, z: -1 }, w: { x: 1, z: 0 }, e: { x: -1, z: 0 } } as const;
 // The middle of every picture is at about eye height.
 const HEIGHT = 1.65;
-export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1, FLOOR_2].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
+const FLOOR_3: readonly Hung[] = [
+  // The executive floor: large framed paintings, well spaced. No posters outside the pantry.
+  { id: 'director-west', wall: 'w', x: 0, z: 3.35, width: 1, height: 1, art: 'mountains' },
+  { id: 'director-north', wall: 'n', x: 3.5, z: 0, width: 1.2, height: 0.9, art: 'sea' },
+  { id: 'assistant-north', wall: 'n', x: 17, z: 0, width: 0.8, height: 0.7, art: 'company' },
+  { id: 'lounge-north', wall: 'n', x: 13.5, z: 10.15, width: 2, height: 1.2, art: 'skyline-wide' },
+  { id: 'lounge-west', wall: 'w', x: 8.15, z: 16.2, width: 1, height: 1.3, art: 'leaves' },
+  { id: 'conference-east', wall: 'e', x: 60, z: 3.5, width: 1.2, height: 1, art: 'growth' },
+  { id: 'partner-1-east', wall: 'e', x: 50.85, z: 13.2, width: 1, height: 0.8, art: 'shapes-warm' },
+  { id: 'partner-2-east', wall: 'e', x: 60, z: 10, width: 0.8, height: 1, art: 'waves' },
+  { id: 'boardroom-north', wall: 'n', x: 33, z: 23.15, width: 0.8, height: 0.9, art: 'skyline' },
+  { id: 'gallery-north', wall: 'n', x: 21.3, z: 10.15, width: 1.2, height: 0.9, art: 'shapes' },
+  { id: 'gallery-east', wall: 'e', x: 42.85, z: 13.6, width: 1, height: 0.9, art: 'mountains' },
+  { id: 'waiting-south', wall: 's', x: 16, z: 40, width: 0.8, height: 0.6, art: 'sea' },
+  { id: 'finance-director-west', wall: 'w', x: 0, z: 27, width: 1.2, height: 0.9, art: 'shapes-blue' },
+  { id: 'ops-director-south', wall: 's', x: 3.35, z: 40, width: 1, height: 1, art: 'skyline-wide' },
+  { id: 'guest-east', wall: 'e', x: 60, z: 27.65, width: 1, height: 0.6, art: 'leaves' },
+  { id: 'pantry-south', wall: 's', x: 34, z: 40, width: 0.8, height: 0.9, art: 'coffee' },
+];
+
+export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1, FLOOR_2, FLOOR_3].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
   ({ id: `f${index + 1}-${id}`, position: at(x, floorY(index + 1) + HEIGHT, z), facing: FACING[wall], ...rest })));

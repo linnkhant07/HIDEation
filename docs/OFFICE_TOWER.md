@@ -2,7 +2,7 @@
 
 Office Tower is the main map: five floors, 60 × 40 m each. It is separate from the original three-floor map, now called **Office Tower Test Map**, and shares no layout with it. Ark owns the layout.
 
-**Status:** floors 1 and 2 are finished. Floors 3–5 have only their slabs, outer walls, stairs and elevators so far. Their plan is in [office-tower/plan.html](office-tower/plan.html), which opens in any browser.
+**Status:** floors 1, 2 and 3 are finished. Floors 4 and 5 have only their slabs, outer walls, stairs and elevators so far. Their plan is in [office-tower/plan.html](office-tower/plan.html), which opens in any browser.
 
 ## Opening each map
 
@@ -37,18 +37,21 @@ Coverings are only drawn. Players walk on the flat slab beneath.
 
 To use your own image, name it after the material and put it in [wall-textures](../packages/client/src/wall-textures) or [ceiling-textures](../packages/client/src/ceiling-textures). A wall image shows the whole wall from floor to ceiling and repeats along it. The built-in patterns are in [walls.ts](../packages/client/src/walls.ts) and [ceilings.ts](../packages/client/src/ceilings.ts).
 
+Every staircase landing has a `FLOOR 1` to `FLOOR 5` sign on the wall beside its way out, facing the stairs. Its words, size, height and colours are set once, in `STAIR_SIGN` in [core.ts](../packages/shared/src/tower/core.ts).
+
 The undersides of the stairs are smooth slopes in `ceiling-plaster`. They are drawn just below the steps and block nothing: the steps themselves are unchanged boxes.
 
 Beams, ducts, pipes, mouldings and light frames come from the kind of room, in `dressFloor` in [core.ts](../packages/shared/src/tower/core.ts). They are only drawn.
 
 ## Lockers
 
-Every locker room has 56 small lockers and no big ones. Big lockers, the ones players can hide in, stand in other rooms.
+Every locker room has at least 100 small lockers, five high, and no big ones. Big lockers, the ones players can hide in, stand in other rooms.
 
 | | ID used by the game | Shown on the door |
 | --- | --- | --- |
 | Small locker 7 in locker room 1A | `1A07` | `07` |
 | Small locker 7 in locker room 1B | `1B07` | `07` |
+| Small locker 100 in locker room 1A | `1A100` | `100` |
 | Big locker 7 on floor 1 | `1L07` | `07` |
 
 Use the ID in code. The number on the door repeats from room to room.
@@ -60,7 +63,7 @@ All in [packages/shared/src/tower](../packages/shared/src/tower).
 | File | What it holds |
 | --- | --- |
 | `names.ts` | Every room and floor name |
-| `floor-1.ts`, `floor-2.ts` | Each floor's plan, furniture, cameras and monitors |
+| `floor-1.ts`, `floor-2.ts`, `floor-3.ts` | Each floor's plan, furniture, cameras and monitors |
 | `furniture.ts` | The furniture kit, used by every floor, and the size of toilet cubicles |
 | `pictures.ts` | Where posters and paintings hang |
 | `floors.ts` | Which floor material each room gets |
@@ -75,10 +78,10 @@ Plans use metres from the north-west corner: `[x0, z0, x1, z1]`. `doors` lists t
 
 ## Match places
 
-Both teams start inside the jail in the middle of floor 1. The jail has a double door on each side. Jailed hiders can't leave through any of them, open or shut. The exits are west, east and south on floor 1. The passes are spread over floors 1 and 2, and more are added as each floor is built.
+Both teams start inside the jail in the middle of floor 1. The jail has a double door on each side. Jailed hiders can't leave through any of them, open or shut. The exits are west, east and south on floor 1. The passes are spread over floors 1 to 3, and more are added as each floor is built.
 
 ## Verification
 
-`tests/tower-map.test.ts` checks every finished floor: walls up to the ceiling, no overlaps, every door's full swing clear, every room reachable on foot, every desk and tall locker usable, all three stairs walked from floor 1 to 5 and back, both elevators ridden to every floor, clear camera views, and a sealed building. It also checks that cubicle doors shut from every spot a step inside, that locker rooms have at least 50 small lockers and no big ones, that floor, wall and ceiling finishes leave no gap or overlap and never cover a window, that beams and hanging signs are out of a jumping player's way, that fire extinguishers are flat against a solid wall, that nothing floats (every object touches something that leads back to a wall, floor or ceiling, and every sign lies on a board), that smooth slopes hide the undersides of the stairs, and that pictures hang on solid wall clear of everything else. `tests/tower-decor.test.ts` checks that every material and placeholder exists and that images keep their shape. `tests/tower-room.test.ts` plays the start of a real match, and uses a cubicle, a locker and every camera in a real room. The browser suite opens both maps.
+`tests/tower-map.test.ts` checks every finished floor: walls up to the ceiling, no overlaps, every door's full swing clear, every room reachable on foot, every desk and tall locker usable, all three stairs walked from floor 1 to 5 and back, both elevators ridden to every floor, clear camera views, and a sealed building. It also checks that cubicle doors shut from every spot a step inside, that locker rooms have at least 100 small lockers and no big ones, that every locker ID in the building is unique, that every staircase landing shows its floor number, that floor, wall and ceiling finishes leave no gap or overlap and never cover a window, that beams and hanging signs are out of a jumping player's way, that fire extinguishers are flat against a solid wall, that nothing floats (every object touches something that leads back to a wall, floor or ceiling, and every sign lies on a board), that smooth slopes hide the undersides of the stairs, and that pictures hang on solid wall clear of everything else. `tests/tower-decor.test.ts` checks that every material and placeholder exists and that images keep their shape. `tests/tower-room.test.ts` plays the start of a real match, and uses a cubicle, a locker and every camera in a real room. The browser suite opens both maps.
 
 After changing the plan in `docs/office-tower/floor-plans.mjs`, run `pnpm build` and then `node docs/office-tower/build-plan.mjs`. It checks the plan and redraws `plan.html`.

@@ -94,9 +94,11 @@ export function furnishFloor1(out: Parts) {
   f.cabinet(14.6, 11.55, 2, 0.45, 0.8, '#8a6a48');
   f.plant(16.4, 7.6);
 
-  // Locker room 1A: two islands of small lockers, 56 in all, with benches along the walls. No tall lockers.
-  for (const [x, cols] of [[10.2, 4], [14, 3]] as const) for (const facing of [-1, 1] as const) smallLockers('A', x, 15, facing, cols);
-  for (const [x, z] of [[9.2, 12.45], [14.8, 12.45], [9.6, 17.55], [15, 17.55]] as const) f.solid('bench', x, z, 2, 0.4, 0.45, '#a9784a');
+  // Locker room 1A: 120 small lockers along the north and south walls, clear of all four doors, with benches between. No
+  // tall lockers.
+  for (const [x, cols] of [[9.2, 6], [14.9, 6]] as const) smallLockers('A', x, 12.15, 1, cols);
+  for (const [x, cols] of [[9.45, 7], [15.2, 5]] as const) smallLockers('A', x, 17.85, -1, cols);
+  for (const x of [9.8, 14.9]) f.solid('bench', x, 15, 2, 0.4, 0.45, '#a9784a');
 
   // Washrooms, each with a way in from the west corridor and from the elevator lobby.
   f.cubicles(NAMES.female1, 21.2, 0, 1, 4);
@@ -232,11 +234,10 @@ export function furnishFloor1(out: Parts) {
   f.cabinet(59.7, 27, 0.5, 1.4);
   f.copier(51, 27.4);
 
-  // Locker room 1B: 56 small lockers along the north wall, with benches and open floor in front. No tall lockers.
+  // Locker room 1B: 140 small lockers along the north and south walls, with benches between them. No tall lockers.
   for (const x of [51.7, 57.3]) smallLockers('B', x, 28.15, 1, 7);
-  f.solid('bench', 51.7, 31.6, 2, 0.4, 0.45, '#a9784a');
-  f.solid('bench', 57.3, 31.6, 2, 0.4, 0.45, '#a9784a');
-  f.solid('bench', 57.3, 33.55, 2, 0.4, 0.45, '#a9784a');
+  for (const x of [51.7, 57.3]) smallLockers('B', x, 33.85, -1, 7);
+  for (const x of [52.4, 57.3]) f.solid('bench', x, 31, 2, 0.4, 0.45, '#a9784a');
 
   // Archive: long rows of shelves with aisles between them.
   for (const x of [51.6, 53.3]) f.shelves(x, 37.4, 3.4, 'z');

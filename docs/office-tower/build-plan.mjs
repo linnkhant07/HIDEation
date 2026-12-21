@@ -8,7 +8,7 @@ const [W, D, G] = [60, 40, 0.5];
 const [NX, NZ] = [W / G, D / G];
 const CORE = [['Main stairs', 34, 0, 40, 10, 'stair', 'S', [0, 0, 0, 0]], ['West stairs', 0, 18, 8, 23, 'stair', 'E', [0, 0, 0, 0]],
   ['East stairs', 52, 16, 60, 21, 'stair', 'W', [0, 0, 0, 0]], ['Elevators', 27, 0, 34, 3, 'lift', 'S', [0, 0, 0, 0]]];
-const SMALL = 56;
+const SMALL = 100;
 // Floors finished so far, which are read from the map instead of the plan.
 const BUILT = TOWER_PLANS.filter(rooms => rooms.length > CORE.length).length;
 const problems = [];
@@ -118,11 +118,12 @@ for (const f of F) {
   };
 
   f.rooms.forEach(([name, x0, z0, x1, z1, kind, , [, , cubicles]], i) => {
-    // Small lockers stand in banks along the north and south walls, 4 high and 0.6 m wide, and in double rows between them.
+    // Small lockers stand in banks along the north and south walls, 5 high and 0.6 m wide, and in double rows between them.
     if (kind === 'locker') {
       const cols = ['N', 'S'].reduce((sum, side) => sum + stretches(i, side).reduce((s, [a, b]) => s + Math.floor((b - a) / 0.6), 0), 0);
-      const rows = z1 - z0 >= 5.5 ? 2 * Math.max(0, Math.floor((x1 - x0 - 4) / 0.6) - 2) : 0;
-      if ((cols + rows) * 4 < SMALL) note(`${name} has room for only ${(cols + rows) * 4} small lockers`);
+      // One island, with a way round each end, in a room deep enough for aisles either side of it.
+      const rows = z1 - z0 >= 5.5 ? 2 * Math.max(0, Math.floor((x1 - x0 - 2.3) / 0.6)) : 0;
+      if ((cols + rows) * 5 < SMALL) note(`${name} has room for only ${(cols + rows) * 5} small lockers`);
     }
     // Cubicles are 1.4 m wide and 2.1 m deep, between the swings of the doors at either end.
     if (kind === 'wash' && cubicles * 1.4 + 0.1 > x1 - x0 - (f.n === 1 ? 1.2 : 2.3) + 0.01) note(`${name} is too short for ${cubicles} cubicles`);

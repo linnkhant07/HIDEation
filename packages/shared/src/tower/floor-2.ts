@@ -85,9 +85,10 @@ export function furnishFloor2(out: Parts) {
   locker(12.3, 17.85, -1);
   f.plant(7.5, 12.6);
 
-  // Locker room 2A: 56 small lockers in four banks round the walls, with a bench in the middle. No tall lockers.
-  for (const [x, cols] of [[14.55, 4], [18.6, 3]] as const) { smallLockers('A', x, 12.15, 1, cols); smallLockers('A', x, 17.85, -1, cols); }
-  f.solid('bench', 16.5, 15, 2.2, 0.4, 0.45, '#a9784a');
+  // Locker room 2A: 120 small lockers, in four banks along the walls and two short islands between the doors. No tall
+  // lockers.
+  for (const x of [14.4, 18.45]) { smallLockers('A', x, 12.15, 1, 4); smallLockers('A', x, 17.85, -1, 4); }
+  for (const x of [15.1, 17.9]) for (const facing of [-1, 1] as const) smallLockers('A', x, 15, facing, 2);
 
   // The island of meeting rooms.
   f.meeting(30.5, 18.5, 3, 1.1, 3);
@@ -124,10 +125,11 @@ export function furnishFloor2(out: Parts) {
   f.shelves(59.7, 4.8, 1.5, 'z', 2.1, '#6b4a32');
   f.plant(59.5, 0.5);
 
-  // Locker room 2B: 56 small lockers along the north and south walls, with benches between them. No tall lockers.
-  for (const x of [53.7, 58.2]) smallLockers('B', x, 8.15, 1, 4);
-  smallLockers('B', 57, 15.85, -1, 6);
-  for (const x of [55, 57.8]) f.solid('bench', x, 12.2, 2, 0.4, 0.45, '#a9784a');
+  // Locker room 2B: 120 small lockers along the north and south walls and on a short island, with a bench. No tall lockers.
+  for (const x of [53.7, 58.3]) smallLockers('B', x, 8.15, 1, 4);
+  smallLockers('B', 56, 15.85, -1, 12);
+  for (const facing of [-1, 1] as const) smallLockers('B', 56, 12.1, facing, 2);
+  f.solid('bench', 58.6, 12.1, 1.6, 0.4, 0.45, '#a9784a');
 
   // Team room and project room.
   for (const x of [39.4, 43.8]) { desk(NAMES.team, x, 15.4, -1); desk(NAMES.team, x, 16.5, 1); }

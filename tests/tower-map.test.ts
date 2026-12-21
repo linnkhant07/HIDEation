@@ -174,9 +174,13 @@ describe.each(BUILT)('floor %i', floor => {
     expect(cubicles.length).toBeGreaterThanOrEqual(6);
     for (const door of cubicles) {
       const { inward } = door.leaves[0];
+      // A player in the cubicle can only touch what is a few metres away, so the physics holds only that: building the
+      // whole tower for every spot is slow.
+      const near = { ...TOWER_MAP, solids: TOWER_MAP.solids.filter(({ center, size }) =>
+        Math.abs(center.x - door.center.x) < size.x / 2 + 4 && Math.abs(center.z - door.center.z) < size.z / 2 + 4 && Math.abs(center.y - y0) < size.y / 2 + 4) };
       let spots = 0;
       for (let dx = -0.6; dx <= 0.61; dx += 0.15) for (let into = 0.8; into < 1.8; into += 0.1) {
-        const physics = new LobbyPhysics(TOWER_MAP);
+        const physics = new LobbyPhysics(near);
         const feet = { x: door.center.x + dx, y: y0 + 0.06, z: door.center.z + inward.z * into };
         const body: Box = { id: 'body', color: '', center: { ...feet, y: y0 + 0.95 }, size: { x: 0.62, y: 1.5, z: 0.62 } };
         const character = physics.addCharacter(feet);
@@ -210,7 +214,7 @@ describe.each(BUILT)('floor %i', floor => {
     }
   }, 60_000);
 
-  it('fills each locker room with at least 50 small lockers and no tall ones, numbered from 01 on their doors', () => {
+  it('fills each locker room with at least 100 small lockers and no tall ones, numbered from 01 on their doors', () => {
     const within = ({ rect: [x0, z0, x1, z1] }: (typeof rooms)[number], p: Vec3) => p.x + PLAN_W / 2 > x0 && p.x + PLAN_W / 2 < x1 && p.z + PLAN_D / 2 > z0 && p.z + PLAN_D / 2 < z1;
     const free = reachable();
     const physics = new LobbyPhysics(TOWER_MAP);
@@ -218,12 +222,12 @@ describe.each(BUILT)('floor %i', floor => {
     const lockerRooms = rooms.filter(room => room.kind === 'locker');
     for (const room of lockerRooms) {
       const inside = onFloor.filter(locker => within(room, locker.front));
-      expect(inside.length, room.id).toBeGreaterThanOrEqual(50);
+      expect(inside.length, room.id).toBeGreaterThanOrEqual(100);
       expect(inside.filter(locker => locker.hideable), room.id).toEqual([]);
       const code = `${floor}${room.id.slice(-1)}`;
       const numbers = inside.map((_, n) => String(n + 1).padStart(2, '0'));
-      expect(inside.map(locker => locker.tag).sort()).toEqual(numbers);
-      expect(inside.map(locker => locker.id).sort()).toEqual(numbers.map(n => `${code}${n}`));
+      expect(inside.map(locker => locker.tag).sort()).toEqual([...numbers].sort());
+      expect(inside.map(locker => locker.id).sort()).toEqual(numbers.map(n => `${code}${n}`).sort());
       for (const locker of inside) {
         // Reached and seen from a step in front, and its door swings clear of everything, however many others are open.
         const stand = { x: locker.front.x, y: y0 + 1, z: locker.front.z + locker.facing * 0.95 };
@@ -240,7 +244,7 @@ describe.each(BUILT)('floor %i', floor => {
     const homes = tall.map(locker => rooms.find(room => within(room, locker.front))?.id);
     expect(new Set(homes).size, 'rooms with tall lockers').toBeGreaterThanOrEqual(8);
     expect(new Set(lockers.map(locker => locker.id)).size).toBe(lockers.length);
-    for (const locker of onFloor) expect(locker.tag).toMatch(/^\d\d$/);
+    for (const locker of onFloor) expect(locker.tag).toMatch(/^\d{2,3}$/);
   });
 
   it('covers the whole floor once, apart from the stairs and elevators', () => {
@@ -453,6 +457,30 @@ it('hides the steps from below with one smooth slope per flight, flush with the 
         expect(p.y - (under.center.y + under.size.y / 2)).toBeGreaterThan(3.3);
       }
     }
+  }
+});
+
+it('gives every locker in the building its own ID, and shows numbers past 99 on the doors as they are', () => {
+  const ids = TOWER_MAP.lockers!.map(locker => locker.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  const past = TOWER_MAP.lockers!.filter(locker => locker.tag.length > 2);
+  expect(past.length).toBeGreaterThan(0);
+  for (const locker of past) expect(locker.id.endsWith(locker.tag), locker.id).toBe(true);
+  expect(TOWER_MAP.lockers!.find(locker => locker.id === '1A100')?.tag).toBe('100');
+});
+
+it('marks every staircase landing on all five floors with its floor number, on solid wall facing the stairs', () => {
+  for (let floor = 1; floor <= 5; floor++) for (const [stairs, facing, inside] of [
+    ['main', { x: 0, z: -1 }, [34, 0, 40, 10]], ['west', { x: -1, z: 0 }, [0, 18, 8, 23]], ['east', { x: 1, z: 0 }, [52, 16, 60, 21]],
+  ] as const) {
+    const signs = TOWER_MAP.signs!.filter(sign => sign.id === `f${floor}-stairs-${stairs}-floor`);
+    expect(signs, `${stairs} ${floor}`).toHaveLength(1);
+    const [{ text, position, facing: faces }] = signs;
+    expect(text).toBe(`FLOOR ${floor}`);
+    expect(faces).toEqual(facing);
+    expect(position.y - floorY(floor)).toBeCloseTo(1.9, 6);
+    const [x, z] = [position.x + PLAN_W / 2, position.z + PLAN_D / 2];
+    expect(x >= inside[0] && x <= inside[2] && z >= inside[1] && z <= inside[3], `${stairs} ${floor} inside the stairwell`).toBe(true);
   }
 });
 

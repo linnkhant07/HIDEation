@@ -89,7 +89,8 @@ export function furnish(floor: number, out: Parts) {
     },
     // A bank of small lockers for items. Nobody fits inside. `room` is the locker room's letter: its lockers have the IDs
     // 1A01, 1A02 and so on, counted on from bank to bank, and their doors show just 01, 02...
-    smallLockers(room: string, x: number, back: number, facing: Facing, cols: number, rows = 4) {
+    // A bank of small lockers, 0.6 m wide and five high (2.3 m), numbered on from the last bank in the same room.
+    smallLockers(room: string, x: number, back: number, facing: Facing, cols: number, rows = 5) {
       const id = name('bank');
       const bank = counts.get('bank')!;
       const before = counts.get(`lockers in ${room}`) ?? 0;

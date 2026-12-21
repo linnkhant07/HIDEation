@@ -32,6 +32,13 @@ const SHAFTS: Rect = [27 + WALL / 2, 0, 34 - WALL / 2, 3];
 // Two flights per floor with a landing halfway, side by side round a solid wall. `entry` is the side you walk in from:
 // the flight up starts on the right as you walk in, and the flight down on the left.
 type Stairs = { id: string; rect: Rect; entry: 's' | 'e' | 'w'; landing: number; tread: number };
+// The floor sign on every staircase landing. Change its words, size, height or colours here; every landing on every
+// staircase follows. `text` is given the floor's number.
+export const STAIR_SIGN = {
+  text: (floor: number) => `FLOOR ${floor}`,
+  width: 1, height: 0.42, up: 1.9, color: '#1b2330', board: 0.02,
+};
+
 const STAIRS: readonly Stairs[] = [
   { id: 'main', rect: [34, 0, 40, 10], entry: 's', landing: 2.5, tread: 0.5 },
   { id: 'west', rect: [0, 18, 8, 23], entry: 'e', landing: 2, tread: 0.4 },
@@ -205,8 +212,38 @@ export function mountCamera(floor: number, camera: CameraAnchor, out: Parts) {
   out.decor.push(...cameraMount(camera, floorY(floor) + ROOM_H));
 }
 
+// The floor's number inside each staircase, on the wall beside its way out to the corridor. Everyone arriving at a landing,
+// from above or below, walks towards that wall, so the sign faces the stairs. Its place along the wall is found on each
+// floor, since the way out is not in the same place on every floor: the stretch of solid wall nearest the landing's middle.
+export function stairSigns(floor: number, out: Parts) {
+  const y = floorY(floor) + STAIR_SIGN.up;
+  const filled = (x: number, yy: number, z: number) => {
+    const point = at(x, yy, z);
+    return out.solids.some(({ center, size }) => (['x', 'y', 'z'] as const).every(axis => Math.abs(point[axis] - center[axis]) < size[axis] / 2));
+  };
+  for (const s of STAIRS) {
+    const { v0, v1 } = inside(s);
+    const half = STAIR_SIGN.width / 2;
+    const spot = (v: number, u: number): [number, number] => { const [x0, z0] = stairRect(s, u, u, v, v); return [x0, z0]; };
+    const fits = (v: number) => [-0.49, -0.25, 0, 0.25, 0.49].every(t => [-0.49, 0.49].every(h => {
+      const yy = y + h * STAIR_SIGN.height;
+      return filled(...spot(v + t * STAIR_SIGN.width, WALL / 2 - 0.005).flatMap((c, i) => i ? [yy, c] : [c]) as [number, number, number])
+        && !filled(...spot(v + t * STAIR_SIGN.width, WALL / 2 + 0.005).flatMap((c, i) => i ? [yy, c] : [c]) as [number, number, number]);
+    }));
+    const middle = stairSize(s).width / 2;
+    const options: number[] = [];
+    for (let v = v0 + half + 0.05; v <= v1 - half - 0.05 + 1e-9; v += 0.05) options.push(v);
+    const v = options.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle)).find(fits);
+    if (v === undefined) throw new Error(`No wall for the floor ${floor} sign on the ${s.id} stairs`);
+    const [x, z] = spot(v, WALL / 2);
+    const facing = { s: { x: 0, z: -1 }, e: { x: -1, z: 0 }, w: { x: 1, z: 0 } }[s.entry as 's' | 'e' | 'w'];
+    hangSign(out, { id: `f${floor}-stairs-${s.id}-floor`, text: STAIR_SIGN.text(floor), x, y, z, facing, width: STAIR_SIGN.width, height: STAIR_SIGN.height, color: STAIR_SIGN.color }, STAIR_SIGN.board);
+  }
+}
+
 // The floor's number, in the elevator lobby and beside each side staircase.
 export function floorSigns(floor: number, name: string, out: Parts) {
+  stairSigns(floor, out);
   const y = floorY(floor) + 2;
   const sign = (id: string, text: string, x: number, z: number, facing: { x: number; z: number }, width: number) =>
     hangSign(out, { id: `f${floor}-floor-${id}`, text, x, y, z, facing, width, height: 0.6, color: '#1b2330' });

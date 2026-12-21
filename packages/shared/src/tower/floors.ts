@@ -15,11 +15,14 @@ const BY_KIND: Partial<Record<RoomKind, string>> = {
 const BY_ROOM: Readonly<Record<string, string>> = {
   deputy: 'parquet', conference: 'parquet',
   openNorth: 'carpet-tile', cubicleHall: 'carpet-tile', sales: 'carpet-tile', openSouth: 'carpet-tile',
+  director: 'parquet', partner1: 'parquet', partner2: 'parquet', conferenceSuite: 'parquet', boardroom: 'parquet', meeting3A: 'parquet', meeting3B: 'parquet',
+  lawLibrary: 'carpet-fine', execLounge: 'parquet', guest: 'carpet-fine',
 };
-const CORRIDOR = 'corridor-tile';
+// Each floor's corridors: the third floor's gallery is polished stone.
+const CORRIDORS = ['corridor-tile', 'corridor-tile', 'polished-stone', 'corridor-tile', 'corridor-tile'];
 
 export const coverFloor = (floor: number, rooms: readonly RoomPlan[]): MapFloor[] =>
-  coverPlan(`f${floor}-cover`, floorY(floor) + 0.01, rooms, room => room ? BY_ROOM[room.id] ?? BY_KIND[room.kind] : CORRIDOR);
+  coverPlan(`f${floor}-cover`, floorY(floor) + 0.01, rooms, room => room ? BY_ROOM[room.id] ?? BY_KIND[room.kind] : CORRIDORS[floor - 1]);
 
 // Covers a whole storey at height `y` with the material each room asks for. Called without a room for the corridors.
 export function coverPlan(prefix: string, y: number, rooms: readonly RoomPlan[], materialOf: (room?: RoomPlan) => string | undefined): MapFloor[] {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { deskCavity } from '@hop/shared';
 import type { DeskSpec, MapDefinition, Vec3 } from '@hop/shared';
-import { createLockerViews } from './locker-view';
+import { LOCKER_STILL_LAYER, createLockerViews } from './locker-view';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 import { createDoorViews } from './door-view';
 import type { DoorHit } from './door-view';
@@ -61,6 +61,8 @@ type Spots = ReturnType<typeof createUseSpots>;
 // any other solid in `blockers` stop it, so nothing behind them can be targeted.
 export function createAim(views: Views, blockers: readonly THREE.Object3D[], doors?: Doors, spots?: Spots) {
   const ray = new THREE.Raycaster();
+  // Shut lockers are drawn from a shared mesh; their own doors, which the ray tests, are on this layer.
+  ray.layers.enable(LOCKER_STILL_LAYER);
   const center = new THREE.Vector2(0, 0);
   const cast = (): AimHit | undefined => {
     ray.far = AIM_RANGE;
@@ -101,6 +103,7 @@ const LYING = { x: 1.5, y: 0.65, z: 0.65 };
 // Which players the center dot is on, nearest first, with the middle of each. Anything solid in front hides them.
 export function createPlayerAim(blockers: readonly THREE.Object3D[]) {
   const ray = new THREE.Raycaster();
+  ray.layers.enable(LOCKER_STILL_LAYER);
   const center = new THREE.Vector2(0, 0);
   const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   const standing = new THREE.Mesh(new THREE.CylinderGeometry(BODY.radius, BODY.radius, BODY.height), material);
