@@ -16,8 +16,11 @@ export type Vec3 = Readonly<{ x: number; y: number; z: number }>;
 // and glow is drawn at full brightness, for lamps and windows.
 export type Box = Readonly<{ id: string; center: Vec3; size: Vec3; color: string; look?: 'glass' | 'glow' }>;
 // A sign on a wall. `position` is its middle and `facing` the direction it is read from.
+// `ink` is the colour of its words and `font` their font family, white and system-ui when left out. A `plain` sign is
+// only its words, painted straight on the wall: no background, border or board, and they fill its height.
 export type MapSign = Readonly<{
   id: string; text: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number; color: string;
+  ink?: string; font?: string; plain?: boolean;
 }>;
 // A poster or painting on a wall. `width` and `height` are the most space it may take: the frame takes the shape of its
 // image. `art` names the placeholder drawn when no image file has the picture's ID.

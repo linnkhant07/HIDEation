@@ -37,7 +37,7 @@ FLOORS.forEach((floor, index) => {
   buildWalls(number, TOWER_PLANS[index], floor, room => wallFinish(number, room), built);
   coverOuterWalls(number, TOWER_PLANS[index], floor.trim, built);
   dressFloor(number, TOWER_PLANS[index], built, floor.trim);
-  floorSigns(number, FLOOR_NAMES[index], built);
+  floorSigns(number, FLOOR_NAMES[index], TOWER_PLANS[index], built);
   floor.furnish?.(built);
 });
 FLOOR_1_CAMERAS.forEach(camera => mountCamera(1, camera, built));

@@ -112,7 +112,10 @@ export type WallStyle = { wall: string; trim: string; door: string };
 // A sign on a board fixed to a wall or window. (x, z) is the point on its face, in plan coordinates, and y the sign's middle.
 export function hangSign(out: Parts, { x, y, z, ...sign }: Omit<MapSign, 'position'> & { x: number; y: number; z: number }, depth = 0.02) {
   const { id, facing, width, height, color } = sign;
-  out.decor.push(box(`${id}-plate`, x + facing.x * depth / 2, y, z + facing.z * depth / 2, facing.x ? depth : width, height, facing.x ? width : depth, color));
+  // A plain sign is painted on the wall itself, so it has no board. It stands 2 cm off the wall's face all the same, well
+  // clear of the wall finish 4 mm out, or from far off the finish would be drawn over it.
+  if (sign.plain) depth = 0.014;
+  else out.decor.push(box(`${id}-plate`, x + facing.x * depth / 2, y, z + facing.z * depth / 2, facing.x ? depth : width, height, facing.x ? width : depth, color));
   out.signs.push({ ...sign, position: at(x + facing.x * (depth + 0.006), y, z + facing.z * (depth + 0.006)) });
 }
 

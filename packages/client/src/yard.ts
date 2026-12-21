@@ -68,32 +68,40 @@ function avatar(player: PlayerState, local: boolean): Avatar {
 }
 
 // A sign flat on a wall, with its text shrunk to fit.
-function wallSign({ text, position, facing, width, height, color }: MapSign) {
+function wallSign({ text, position, facing, width, height, color, ink = '#ffffff', font = 'system-ui', plain = false }: MapSign) {
   const canvas = document.createElement('canvas');
   canvas.width = 384;
   canvas.height = Math.round(384 * height / width);
   const pen = canvas.getContext('2d')!;
-  pen.fillStyle = color;
-  pen.fillRect(0, 0, canvas.width, canvas.height);
-  pen.strokeStyle = '#f2f0e8';
-  pen.lineWidth = 5;
-  pen.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
-  const size = Math.floor(canvas.height * 0.52);
-  pen.font = `700 ${size}px system-ui`;
+  // A plain sign is only its words, large, on a see-through background.
+  if (!plain) {
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.strokeStyle = '#f2f0e8';
+    pen.lineWidth = 5;
+    pen.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+  }
+  const size = Math.floor(canvas.height * (plain ? 0.9 : 0.52));
+  pen.font = `700 ${size}px ${font}`;
   const fit = Math.min(1, (canvas.width - 36) / pen.measureText(text).width);
-  pen.font = `700 ${Math.floor(size * fit)}px system-ui`;
-  pen.fillStyle = '#ffffff';
+  pen.font = `700 ${Math.floor(size * fit)}px ${font}`;
+  pen.fillStyle = ink;
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
   pen.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: texture }));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+    // Pulled toward the viewer in the depth test as well, so the wall behind never shows through from far off.
+    new THREE.MeshBasicMaterial(plain ? { map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 } : { map: texture }));
   sign.position.set(position.x, position.y, position.z);
   sign.rotation.y = Math.atan2(facing.x, facing.z);
   sign.updateMatrix();
   sign.userData.reach = 32;
+  // A sign belongs to every floor it reaches, from its bottom edge to its top, so a number on a half landing shows from
+  // the floor below and the floor above it.
+  sign.userData.span = [position.y - height / 2, position.y + height / 2];
   return sign;
 }
 
@@ -335,7 +343,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   // be seen, in metres, as `userData.reach`. Beyond that, or on another floor, they are not drawn. Doors, lockers
   // and finishes have `userData.storey` instead: they are drawn at any distance, but not from another floor. From halfway up the stairs both
   // floors count as near.
-  const details: { object: THREE.Object3D; at: THREE.Vector3; reach: number; storey: number }[] = [];
+  const details: { object: THREE.Object3D; at: THREE.Vector3; reach: number; storeys: readonly number[] }[] = [];
   const storeyParts: { object: THREE.Object3D; storey: number }[] = [];
   // How far a storey's middle is above the camera. CCTV cameras hang near the ceiling, so for them a little above is already
   // the next floor.
@@ -347,7 +355,11 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     if (!reach && !object.userData.storey) return;
     // A finish is one mesh for its whole storey, placed by its shape.
     const at = object instanceof THREE.Mesh && object.userData.storey ? new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3()) : object.getWorldPosition(new THREE.Vector3());
-    if (reach) details.push({ object, at, reach, storey: storeyOf(at.y) });
+    if (reach) {
+      const [low, high] = (object.userData.span as [number, number] | undefined) ?? [at.y, at.y];
+      const storeys = Array.from({ length: storeyOf(high) - storeyOf(low) + 1 }, (_, i) => storeyOf(low) + i);
+      details.push({ object, at, reach, storeys });
+    }
     else storeyParts.push({ object, storey: storeyOf(at.y) });
   });
 
@@ -459,8 +471,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.lookAt(0, 0, -1);
     }
     for (const mesh of roof) mesh.visible = !!feed || !!own;
-    for (const { object, at, reach, storey } of details) {
-      object.visible = near(storey, !!feed) && Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < reach;
+    for (const { object, at, reach, storeys } of details) {
+      object.visible = storeys.some(storey => near(storey, !!feed)) && Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < reach;
     }
     // From outside, before joining, everything shows.
     const outside = !feed && !own;

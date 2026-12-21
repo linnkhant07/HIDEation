@@ -32,12 +32,24 @@ const SHAFTS: Rect = [27 + WALL / 2, 0, 34 - WALL / 2, 3];
 // Two flights per floor with a landing halfway, side by side round a solid wall. `entry` is the side you walk in from:
 // the flight up starts on the right as you walk in, and the flight down on the left.
 type Stairs = { id: string; rect: Rect; entry: 's' | 'e' | 'w'; landing: number; tread: number };
-// The floor sign on every staircase landing. Change its words, size, height or colours here; every landing on every
-// staircase follows. `text` is given the floor's number.
-export const STAIR_SIGN = {
-  text: (floor: number) => `FLOOR ${floor}`,
-  width: 1, height: 0.42, up: 1.9, color: '#1b2330', board: 0.02,
-};
+// The floor signs of every staircase, on every floor. Change their words, font, colours, size or place here and every
+// staircase follows. `text` is given the floor's number. `up` is the height of the sign's middle above the floor it
+// stands on; `along` is where its middle goes along its stretch of wall, from 0 at one end to 1 at the other.
+export type StairSignStyle = Readonly<{
+  text: (floor: number) => string;
+  width: number; height: number; up: number; along: number;
+  color: string; ink: string; font: string; board: number;
+  // Only the words, painted on the wall: no background, border or board.
+  plain?: boolean;
+}>;
+export const STAIR_SIGNS = {
+  // "FLOOR 3", inside the stairwell on the wall beside the way out, in the middle of the solid wall it hangs on.
+  floor: { text: (floor: number) => `FLOOR ${floor}`, width: 1, height: 0.42, up: 1.9, along: 0.5, color: '#1b2330', ink: '#ffffff', font: 'system-ui', board: 0.02 },
+  // A large "3" outside, in the corridor, on the front wall of the stairwell to the left of its doorway.
+  corridor: { text: (floor: number) => String(floor), width: 0.7, height: 0.9, up: 1.75, along: 0.5, color: '#1b2330', ink: '#ffffff', font: 'system-ui', board: 0.03 },
+  // A large plain grey "3" painted on the far wall of the half landing below floor 3, in front of anyone climbing to it.
+  landing: { text: (floor: number) => String(floor), width: 1.2, height: 1.6, up: 1.7, along: 0.5, color: 'transparent', ink: '#5b6066', font: 'system-ui', board: 0, plain: true },
+} satisfies Record<string, StairSignStyle>;
 
 const STAIRS: readonly Stairs[] = [
   { id: 'main', rect: [34, 0, 40, 10], entry: 's', landing: 2.5, tread: 0.5 },
@@ -212,38 +224,70 @@ export function mountCamera(floor: number, camera: CameraAnchor, out: Parts) {
   out.decor.push(...cameraMount(camera, floorY(floor) + ROOM_H));
 }
 
-// The floor's number inside each staircase, on the wall beside its way out to the corridor. Everyone arriving at a landing,
-// from above or below, walks towards that wall, so the sign faces the stairs. Its place along the wall is found on each
-// floor, since the way out is not in the same place on every floor: the stretch of solid wall nearest the landing's middle.
-export function stairSigns(floor: number, out: Parts) {
-  const y = floorY(floor) + STAIR_SIGN.up;
-  const filled = (x: number, yy: number, z: number) => {
-    const point = at(x, yy, z);
+// Every staircase's floor signs on one floor (see STAIR_SIGNS). Each goes in the middle of the stretch of solid wall it
+// hangs on, which is found on each floor, since doorways and the rooms beside the stairs differ from floor to floor.
+export function stairSigns(floor: number, rooms: readonly RoomPlan[], out: Parts) {
+  const cells = planCells(rooms);
+  const filled = (x: number, y: number, z: number) => {
+    const point = at(x, y, z);
     return out.solids.some(({ center, size }) => (['x', 'y', 'z'] as const).every(axis => Math.abs(point[axis] - center[axis]) < size[axis] / 2));
   };
+  const hang = (s: Stairs, kind: keyof typeof STAIR_SIGNS, number: number, base: number,
+    // Where a point `t` along the wall is, in plan metres, with `off` metres out from its face.
+    place: (t: number, off: number) => [number, number], facing: { x: number; z: number }, from: number, to: number, mustFaceCorridor = false) => {
+    const style: StairSignStyle = STAIR_SIGNS[kind];
+    const y = base + style.up;
+    // Solid wall behind and open air in front, at the sign's top and bottom, and the corridor in front where asked.
+    const wall = (t: number) => [-0.49, 0, 0.49].every(h => {
+      const [bx, bz] = place(t, -0.005);
+      const [fx, fz] = place(t, 0.005);
+      return filled(bx, y + h * style.height, bz) && !filled(fx, y + h * style.height, fz) && (!mustFaceCorridor || corridorAt(cells, ...place(t, 0.3)));
+    });
+    // The first stretch of such wall from `from` towards `to`, in steps of 5 cm.
+    const step = Math.sign(to - from) * 0.05;
+    let start = from;
+    while ((to - start) * step > 0 && !wall(start)) start += step;
+    let end = start;
+    while ((to - end - step) * step >= 0 && wall(end + step)) end += step;
+    const [lo, hi] = [Math.min(start, end), Math.max(start, end)];
+    if (hi - lo < style.width) throw new Error(`No wall for the floor ${floor} ${kind} sign on the ${s.id} stairs`);
+    const [x, z] = place(lo + style.width / 2 + (hi - lo - style.width) * style.along, 0);
+    hangSign(out, { id: `f${floor}-stairs-${s.id}-${kind}`, text: style.text(number), x, y, z, facing, width: style.width, height: style.height, color: style.color, ink: style.ink, font: style.font, ...(style.plain ? { plain: true } : {}) }, style.board);
+  };
   for (const s of STAIRS) {
-    const { v0, v1 } = inside(s);
-    const half = STAIR_SIGN.width / 2;
-    const spot = (v: number, u: number): [number, number] => { const [x0, z0] = stairRect(s, u, u, v, v); return [x0, z0]; };
-    const fits = (v: number) => [-0.49, -0.25, 0, 0.25, 0.49].every(t => [-0.49, 0.49].every(h => {
-      const yy = y + h * STAIR_SIGN.height;
-      return filled(...spot(v + t * STAIR_SIGN.width, WALL / 2 - 0.005).flatMap((c, i) => i ? [yy, c] : [c]) as [number, number, number])
-        && !filled(...spot(v + t * STAIR_SIGN.width, WALL / 2 + 0.005).flatMap((c, i) => i ? [yy, c] : [c]) as [number, number, number]);
-    }));
-    const middle = stairSize(s).width / 2;
-    const options: number[] = [];
-    for (let v = v0 + half + 0.05; v <= v1 - half - 0.05 + 1e-9; v += 0.05) options.push(v);
-    const v = options.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle)).find(fits);
-    if (v === undefined) throw new Error(`No wall for the floor ${floor} sign on the ${s.id} stairs`);
-    const [x, z] = spot(v, WALL / 2);
-    const facing = { s: { x: 0, z: -1 }, e: { x: -1, z: 0 }, w: { x: 1, z: 0 } }[s.entry as 's' | 'e' | 'w'];
-    hangSign(out, { id: `f${floor}-stairs-${s.id}-floor`, text: STAIR_SIGN.text(floor), x, y, z, facing, width: STAIR_SIGN.width, height: STAIR_SIGN.height, color: STAIR_SIGN.color }, STAIR_SIGN.board);
+    const { v0, v1, end } = inside(s);
+    const { width } = stairSize(s);
+    // Stair coordinates: u runs in from the doorway, v across from the staircase's left side as you walk in.
+    const plan = (u: number, v: number): [number, number] => { const [x, z] = stairRect(s, u, u, v, v); return [x, z]; };
+    const inward = { s: { x: 0, z: -1 }, e: { x: -1, z: 0 }, w: { x: 1, z: 0 } }[s.entry as 's' | 'e' | 'w'];
+    const outward = { x: -inward.x, z: -inward.z };
+    const middle = width / 2;
+    // Inside, beside the way out: the stretch nearest the middle of the wall, then centred on it.
+    const inner = (t: number, off: number) => plan(WALL / 2 + off, t);
+    const solidAt = (t: number) => [-0.49, 0.49].every(h => {
+      const y = floorY(floor) + STAIR_SIGNS.floor.up + h * STAIR_SIGNS.floor.height;
+      const [bx, bz] = inner(t, -0.005);
+      const [fx, fz] = inner(t, 0.005);
+      return filled(bx, y, bz) && !filled(fx, y, fz);
+    });
+    // The solid wall nearest the middle of the wall, and how far it reaches either way.
+    const near = Array.from({ length: Math.ceil(width * 20) }, (_, i) => middle + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.05)
+      .find(t => t > v0 && t < v1 && solidAt(t));
+    if (near === undefined) throw new Error(`No wall for the floor ${floor} sign on the ${s.id} stairs`);
+    let [lo, hi] = [near, near];
+    while (lo - 0.05 > v0 && solidAt(lo - 0.05)) lo -= 0.05;
+    while (hi + 0.05 < v1 && solidAt(hi + 0.05)) hi += 0.05;
+    hang(s, 'floor', floor, floorY(floor), inner, inward, lo, hi);
+    // Outside, in the corridor: the front wall to the left of the doorway, from the stairwell's outer corner inwards.
+    hang(s, 'corridor', floor, floorY(floor), (t, off) => plan(-WALL / 2 - off, t), outward, -WALL / 2 + 0.03, middle, true);
+    // The half landing on the way up to this floor, on the stairwell's far wall.
+    if (floor > 1) hang(s, 'landing', floor, floorY(floor - 1) + STOREY_H / 2, (t, off) => plan(end - off, t), outward, v0, v1);
   }
 }
 
 // The floor's number, in the elevator lobby and beside each side staircase.
-export function floorSigns(floor: number, name: string, out: Parts) {
-  stairSigns(floor, out);
+export function floorSigns(floor: number, name: string, rooms: readonly RoomPlan[], out: Parts) {
+  stairSigns(floor, rooms, out);
   const y = floorY(floor) + 2;
   const sign = (id: string, text: string, x: number, z: number, facing: { x: number; z: number }, width: number) =>
     hangSign(out, { id: `f${floor}-floor-${id}`, text, x, y, z, facing, width, height: 0.6, color: '#1b2330' });

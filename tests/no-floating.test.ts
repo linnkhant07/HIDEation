@@ -30,10 +30,12 @@ describe.each(MAPS)('%s', (_, map, building) => {
   }, 30_000);
 
   it('puts every sign on a board, and hangs every camera from the ceiling', () => {
-    // Signs are flat pictures: each lies on a board, which is one of the objects checked above.
-    for (const { id, position, facing, width, height } of map.signs ?? []) for (const u of [-0.49, 0, 0.49]) for (const v of [-0.49, 0.49]) {
-      const behind = { x: position.x - facing.x * 0.01 + facing.z * u * width, y: position.y + v * height, z: position.z - facing.z * 0.01 + facing.x * u * width };
-      expect(map.decor!.some(box => holds(box, behind)), id).toBe(true);
+    // Signs are flat pictures: each lies on a board, which is one of the objects checked above. A plain one, only its
+    // words, is painted on a solid wall, 2 cm off its face.
+    for (const { id, position, facing, width, height, plain } of map.signs ?? []) for (const u of [-0.49, 0, 0.49]) for (const v of [-0.49, 0.49]) {
+      const back = plain ? 0.03 : 0.01;
+      const behind = { x: position.x - facing.x * back + facing.z * u * width, y: position.y + v * height, z: position.z - facing.z * back + facing.x * u * width };
+      expect((plain ? map.solids : map.decor!).some(box => holds(box, behind)), id).toBe(true);
     }
     for (const { id } of map.depth!.cameras) expect(map.decor!.some(box => box.id === `${id}-rod`), id).toBe(true);
   });

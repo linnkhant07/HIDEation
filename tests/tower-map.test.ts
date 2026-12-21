@@ -469,18 +469,51 @@ it('gives every locker in the building its own ID, and shows numbers past 99 on 
   expect(TOWER_MAP.lockers!.find(locker => locker.id === '1A100')?.tag).toBe('100');
 });
 
-it('marks every staircase landing on all five floors with its floor number, on solid wall facing the stairs', () => {
-  for (let floor = 1; floor <= 5; floor++) for (const [stairs, facing, inside] of [
+it('numbers every staircase on every floor: FLOOR n inside, a large n outside and a large plain n on the half landing below', () => {
+  const solid = (x: number, y: number, z: number) => TOWER_MAP.solids.some(({ center, size }) =>
+    Math.abs(x - PLAN_W / 2 - center.x) < size.x / 2 && Math.abs(y - center.y) < size.y / 2 && Math.abs(z - PLAN_D / 2 - center.z) < size.z / 2);
+  // How far solid wall reaches either way from a sign's middle, along its wall, at its height: equal when it is centred.
+  const reach = (sign: { position: Vec3; facing: { x: number; z: number } }, side: 1 | -1) => {
+    const [x, z] = [sign.position.x + PLAN_W / 2 - sign.facing.x * 0.05, sign.position.z + PLAN_D / 2 - sign.facing.z * 0.05];
+    const along = { x: -sign.facing.z, z: sign.facing.x };
+    let d = 0;
+    // Behind the face, and not yet into a wall that meets it.
+    const wall = (t: number) => solid(x + along.x * side * t, sign.position.y, z + along.z * side * t) &&
+      !solid(x + along.x * side * t + sign.facing.x * 0.1, sign.position.y, z + along.z * side * t + sign.facing.z * 0.1);
+    while (d < 12 && wall(d + 0.01)) d += 0.01;
+    return d;
+  };
+  const sign = (id: string) => TOWER_MAP.signs!.find(entry => entry.id === id)!;
+  for (const [stairs, inward, [x0, z0, x1, z1]] of [
     ['main', { x: 0, z: -1 }, [34, 0, 40, 10]], ['west', { x: -1, z: 0 }, [0, 18, 8, 23]], ['east', { x: 1, z: 0 }, [52, 16, 60, 21]],
-  ] as const) {
-    const signs = TOWER_MAP.signs!.filter(sign => sign.id === `f${floor}-stairs-${stairs}-floor`);
-    expect(signs, `${stairs} ${floor}`).toHaveLength(1);
-    const [{ text, position, facing: faces }] = signs;
-    expect(text).toBe(`FLOOR ${floor}`);
-    expect(faces).toEqual(facing);
-    expect(position.y - floorY(floor)).toBeCloseTo(1.9, 6);
-    const [x, z] = [position.x + PLAN_W / 2, position.z + PLAN_D / 2];
-    expect(x >= inside[0] && x <= inside[2] && z >= inside[1] && z <= inside[3], `${stairs} ${floor} inside the stairwell`).toBe(true);
+  ] as const) for (let floor = 1; floor <= 5; floor++) {
+    const where = `${stairs} stairs, floor ${floor}`;
+    const plan = (id: string) => { const { position } = sign(id); return [position.x + PLAN_W / 2, position.z + PLAN_D / 2]; };
+    // Inside, beside the way out, centred on the solid wall it hangs on.
+    const inner = sign(`f${floor}-stairs-${stairs}-floor`);
+    expect([inner.text, inner.facing], where).toEqual([`FLOOR ${floor}`, inward]);
+    expect(inner.position.y - floorY(floor), where).toBeCloseTo(1.9, 6);
+    expect(Math.abs(reach(inner, 1) - reach(inner, -1)), `${where}: FLOOR sign centred`).toBeLessThan(0.08);
+    // Outside, left of the doorway as you walk up to it, facing the corridor, centred on its stretch of wall.
+    const outer = sign(`f${floor}-stairs-${stairs}-corridor`);
+    expect([outer.text, outer.facing, outer.width], where).toEqual([String(floor), { x: -inward.x, z: -inward.z }, 0.7]);
+    expect(outer.position.y - floorY(floor), where).toBeCloseTo(1.75, 6);
+    const [ox, oz] = plan(outer.id);
+    const left = { main: ox < 37, west: oz > 20.5, east: oz < 18.5 }[stairs];
+    expect(left, `${where}: corridor number left of the doorway`).toBe(true);
+    expect(Math.abs(reach(outer, 1) - reach(outer, -1)) < 0.08 || Math.min(reach(outer, 1), reach(outer, -1)) > outer.width / 2, `${where}: corridor number on its wall`).toBe(true);
+    // The half landing on the way up to this floor: the far wall, in its middle.
+    const landing = TOWER_MAP.signs!.find(entry => entry.id === `f${floor}-stairs-${stairs}-landing`);
+    if (floor === 1) { expect(landing, where).toBeUndefined(); continue; }
+    expect([landing!.text, landing!.facing], where).toEqual([String(floor), { x: -inward.x, z: -inward.z }]);
+    expect(landing!.position.y - floorY(floor - 1), where).toBeCloseTo(3.7, 6);
+    // Only the number, large and grey, painted on the wall.
+    expect([landing!.plain, landing!.ink, landing!.height], where).toEqual([true, '#5b6066', 1.6]);
+    expect(TOWER_MAP.decor!.some(box => box.id === `${landing!.id}-plate`), `${where}: no board`).toBe(false);
+    const [lx, lz] = plan(landing!.id);
+    if (inward.x) expect(lz, `${where}: half-landing number centred`).toBeCloseTo((z0 + z1) / 2, 1);
+    else expect(lx, `${where}: half-landing number centred`).toBeCloseTo((x0 + x1) / 2, 1);
+    expect(inward.x ? Math.abs(lx - (inward.x < 0 ? x0 : x1)) : Math.abs(lz - (inward.z < 0 ? z0 : z1)), `${where}: on the far wall`).toBeLessThan(0.1);
   }
 });
 
