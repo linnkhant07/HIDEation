@@ -17,6 +17,7 @@ const BY_ROOM: Readonly<Record<string, string>> = {
   openNorth: 'carpet-tile', cubicleHall: 'carpet-tile', sales: 'carpet-tile', openSouth: 'carpet-tile',
   director: 'parquet', partner1: 'parquet', partner2: 'parquet', conferenceSuite: 'parquet', boardroom: 'parquet', meeting3A: 'parquet', meeting3B: 'parquet',
   lawLibrary: 'carpet-fine', execLounge: 'parquet', guest: 'carpet-fine',
+  workstations: 'carpet-tile',
 };
 // Each floor's corridors: the third floor's gallery is polished stone.
 const CORRIDORS = ['corridor-tile', 'corridor-tile', 'polished-stone', 'corridor-tile', 'corridor-tile'];

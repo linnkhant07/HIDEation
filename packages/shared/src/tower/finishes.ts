@@ -30,6 +30,8 @@ const WALLS_BY_ROOM: Readonly<Record<string, string>> = {
   manager: 'panelling', quiet: 'paper-leaf', privateOffice: 'paper-damask', sales: 'colour-blocks-warm', cubicleHall: 'colour-blocks-green', records: 'brick-grey', locker2B: 'two-tone-teal',
   project: 'brick-white', breakKitchen: 'metro-tile-green',
   lawLibrary: 'panelling', director: 'panelling-green', boardroom: 'wood-slats', pantry: 'brick-white', support: 'paper-sage', guest: 'paper-leaf',
+  // Floor 4
+  breakRoom: 'brick-red', development: 'colour-blocks', workstations: 'paper-lines', hardware: 'block-grey', airPlant: 'block-grey', workshop: 'brick-grey',
 };
 
 const CEILINGS: Finish = {
@@ -43,7 +45,7 @@ const CEILINGS_BY_FLOOR: readonly Finish[] = [
   { corridor: 'ceiling-deck', office: 'ceiling-metal' },
   { corridor: 'ceiling-slats', open: 'ceiling-acoustic' },
 ];
-const CEILINGS_BY_ROOM: Readonly<Record<string, string>> = { boardroom: 'ceiling-coffer', director: 'ceiling-coffer', pantry: 'ceiling-tile', deputy: 'ceiling-coffer', manager: 'ceiling-coffer', conference: 'ceiling-slats', cubicleHall: 'ceiling-acoustic-blue', sales: 'ceiling-slats' };
+const CEILINGS_BY_ROOM: Readonly<Record<string, string>> = { breakRoom: 'ceiling-slats', development: 'ceiling-acoustic', workstations: 'ceiling-acoustic', boardroom: 'ceiling-coffer', director: 'ceiling-coffer', pantry: 'ceiling-tile', deputy: 'ceiling-coffer', manager: 'ceiling-coffer', conference: 'ceiling-slats', cubicleHall: 'ceiling-acoustic-blue', sales: 'ceiling-slats' };
 
 const pick = (own: Readonly<Record<string, string>>, byFloor: readonly Finish[], all: Finish, floor: number, room?: RoomPlan) => {
   const kind = room?.kind ?? 'corridor';

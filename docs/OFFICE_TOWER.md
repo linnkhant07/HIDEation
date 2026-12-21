@@ -2,7 +2,7 @@
 
 Office Tower is the main map: five floors, 60 × 40 m each. It is separate from the original three-floor map, now called **Office Tower Test Map**, and shares no layout with it. Ark owns the layout.
 
-**Status:** floors 1, 2 and 3 are finished. Floors 4 and 5 have only their slabs, outer walls, stairs and elevators so far. Their plan is in [office-tower/plan.html](office-tower/plan.html), which opens in any browser.
+**Status:** floors 1 to 4 are finished. Floor 5 has only its slab, outer walls, stairs and elevators so far. Their plan is in [office-tower/plan.html](office-tower/plan.html), which opens in any browser.
 
 ## Opening each map
 
@@ -63,7 +63,7 @@ All in [packages/shared/src/tower](../packages/shared/src/tower).
 | File | What it holds |
 | --- | --- |
 | `names.ts` | Every room and floor name |
-| `floor-1.ts`, `floor-2.ts`, `floor-3.ts` | Each floor's plan, furniture, cameras and monitors |
+| `floor-1.ts` to `floor-4.ts` | Each floor's plan, furniture, cameras and monitors |
 | `furniture.ts` | The furniture kit, used by every floor, and the size of toilet cubicles |
 | `pictures.ts` | Where posters and paintings hang |
 | `floors.ts` | Which floor material each room gets |
@@ -78,7 +78,7 @@ Plans use metres from the north-west corner: `[x0, z0, x1, z1]`. `doors` lists t
 
 ## Match places
 
-Both teams start inside the jail in the middle of floor 1. The jail has a double door on each side. Jailed hiders can't leave through any of them, open or shut. The exits are west, east and south on floor 1. The passes are spread over floors 1 to 3, and more are added as each floor is built.
+Both teams start inside the jail in the middle of floor 1. The jail has a double door on each side. Jailed hiders can't leave through any of them, open or shut. The exits are west, east and south on floor 1. The passes are spread over floors 1 to 4, and more are added as each floor is built. Floor 4's security monitoring room has a second CCTV monitor, which shows the same cameras as the one on floor 1.
 
 ## Verification
 

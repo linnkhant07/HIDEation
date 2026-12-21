@@ -86,5 +86,21 @@ const FLOOR_3: readonly Hung[] = [
   { id: 'pantry-south', wall: 's', x: 34, z: 40, width: 0.8, height: 0.9, art: 'coffee' },
 ];
 
-export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1, FLOOR_2, FLOOR_3].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
+const FLOOR_4: readonly Hung[] = [
+  // The technology floor: network diagrams, safety notices and equipment posters. Casual posters only in the break room.
+  { id: 'development-east', wall: 'e', x: 60, z: 3, width: 0.7, height: 0.9, art: 'network' },
+  { id: 'test-lab-east', wall: 'e', x: 50.85, z: 7.6, width: 0.8, height: 0.7, art: 'network' },
+  { id: 'break-room-east', wall: 'e', x: 60, z: 12.67, width: 0.8, height: 1, art: 'coffee' },
+  { id: 'break-room-south', wall: 's', x: 55.4, z: 15.85, width: 1.4, height: 0.9, art: 'team' },
+  { id: 'cctv-west', wall: 'w', x: 36.15, z: 21, width: 1, height: 0.75, art: 'notices' },
+  { id: 'server-hall-west', wall: 'w', x: 15.15, z: 26.5, width: 0.8, height: 1.1, art: 'voltage' },
+  { id: 'workshop-west', wall: 'w', x: 0, z: 26, width: 0.7, height: 1, art: 'safety' },
+  { id: 'network-lab-north', wall: 'n', x: 38.5, z: 24.15, width: 0.9, height: 0.7, art: 'network' },
+  { id: 'it-support-south', wall: 's', x: 39.5, z: 40, width: 0.8, height: 0.7, art: 'kanban' },
+  { id: 'workstations-east', wall: 'e', x: 60, z: 36.5, width: 1.2, height: 0.8, art: 'ideas' },
+  { id: 'locker-room-4b-east', wall: 'e', x: 60, z: 30.5, width: 0.8, height: 1.1, art: 'aisles' },
+  { id: 'locker-street', wall: 'e', x: 11.85, z: 16.5, width: 0.7, height: 1, art: 'aisles' },
+];
+
+export const TOWER_PICTURES: readonly MapPicture[] = [FLOOR_1, FLOOR_2, FLOOR_3, FLOOR_4].flatMap((list, index) => list.map(({ id, wall, x, z, ...rest }) =>
   ({ id: `f${index + 1}-${id}`, position: at(x, floorY(index + 1) + HEIGHT, z), facing: FACING[wall], ...rest })));

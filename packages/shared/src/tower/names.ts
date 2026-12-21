@@ -70,6 +70,26 @@ export const ROOM_NAMES = {
   private3: 'Private office',
   guest: 'Guest suite',
   locker3B: 'Locker room 3B',
+  // Floor 4
+  equipment: 'Equipment storage',
+  spares: 'Spares store',
+  male4: 'Male washroom',
+  female4: 'Female washroom',
+  helpDesk: 'IT help desk',
+  development: 'Development office',
+  testLab: 'Test lab',
+  breakRoom: 'Staff break room',
+  locker4A: 'Locker room 4A',
+  opsControl: 'Operations control room',
+  cctvRoom: 'Security monitoring (CCTV)',
+  serverHall: 'Server hall',
+  workshop: 'Maintenance workshop',
+  airPlant: 'Air handling plant',
+  networkLab: 'Network lab',
+  itSupport: 'IT support office',
+  hardware: 'Hardware store',
+  locker4B: 'Locker room 4B',
+  workstations: 'Staff workstations',
 } as const;
 
 // What each floor is called on its signs.

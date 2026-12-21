@@ -26,7 +26,8 @@ describe.each(MAPS)('%s', (_, map, building) => {
     }
     expect(reached.length).toBeGreaterThan(50);
     expect(loose.map(box => box.id)).toEqual([]);
-  });
+  // It walks every object in the building, which takes a few seconds while other tests run.
+  }, 30_000);
 
   it('puts every sign on a board, and hangs every camera from the ceiling', () => {
     // Signs are flat pictures: each lies on a board, which is one of the objects checked above.

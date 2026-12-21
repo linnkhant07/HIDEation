@@ -421,7 +421,7 @@ it('hangs every camera in open air with a clear view, and puts each monitor with
     expect(physics.hasLineOfSight(camera.position, half), camera.id).toBe(true);
   }
   for (const monitor of TOWER_MAP.depth!.monitors!) {
-    const stand = { x: monitor.position.x + monitor.facing.x * 1.1, y: 1.1, z: monitor.position.z + monitor.facing.z * 1.1 };
+    const stand = { x: monitor.position.x + monitor.facing.x * 1.1, y: monitor.position.y - 0.05, z: monitor.position.z + monitor.facing.z * 1.1 };
     expect(solids.find(solid => holds(solid, stand, 0.3) && !solid.id.startsWith('ground'))?.id, monitor.id).toBeUndefined();
     expect(physics.hasLineOfSight(stand, monitor.position), monitor.id).toBe(true);
   }

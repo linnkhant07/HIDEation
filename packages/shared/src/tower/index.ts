@@ -5,6 +5,7 @@ import { CORE, TOWER_ELEVATORS, buildShell, dressFloor, floorSigns, mountCamera 
 import { FLOOR_1_CAMERAS, FLOOR_1_MONITORS, FLOOR_1_ROOMS, furnishFloor1 } from './floor-1.js';
 import { FLOOR_2_CAMERAS, FLOOR_2_ROOMS, furnishFloor2 } from './floor-2.js';
 import { FLOOR_3_CAMERAS, FLOOR_3_ROOMS, furnishFloor3 } from './floor-3.js';
+import { FLOOR_4_CAMERAS, FLOOR_4_MONITORS, FLOOR_4_ROOMS, furnishFloor4 } from './floor-4.js';
 import { coverCeiling, coverOuterWalls, wallFinish } from './finishes.js';
 import { coverFloor } from './floors.js';
 import { FLOOR_NAMES } from './names.js';
@@ -21,7 +22,8 @@ const FLOORS: readonly Floor[] = [
   { rooms: FLOOR_1_ROOMS, furnish: furnishFloor1, wall: '#c9bfa9', trim: '#6b4a32', door: '#7b5b3a' },
   { rooms: FLOOR_2_ROOMS, furnish: furnishFloor2, wall: '#c3cad0', trim: '#3f5163', door: '#5d7a90' },
   { rooms: FLOOR_3_ROOMS, furnish: furnishFloor3, wall: '#c8bfb2', trim: '#4a3628', door: '#5a3c2a' },
-  EMPTY, EMPTY,
+  { rooms: FLOOR_4_ROOMS, furnish: furnishFloor4, wall: '#bfc4c6', trim: '#3a4046', door: '#56606a' },
+  EMPTY,
 ];
 
 // Each floor's rooms with its stairs and elevators: the whole plan.
@@ -40,6 +42,7 @@ FLOORS.forEach((floor, index) => {
 FLOOR_1_CAMERAS.forEach(camera => mountCamera(1, camera, built));
 FLOOR_2_CAMERAS.forEach(camera => mountCamera(2, camera, built));
 FLOOR_3_CAMERAS.forEach(camera => mountCamera(3, camera, built));
+FLOOR_4_CAMERAS.forEach(camera => mountCamera(4, camera, built));
 
 const ground = (x: number, z: number) => at(x, 0.06, z);
 const spot = (x: number, z: number, floor = 1) => at(x, floorY(floor) + 1, z);
@@ -78,6 +81,8 @@ export const TOWER_MAP: HuntMap = {
     { id: 'tower-pass-9', position: spot(5.4, 13.6, 2) }, { id: 'tower-pass-10', position: spot(48.4, 3.4, 2) },
     { id: 'tower-pass-11', position: spot(1.3, 2.8, 3) }, { id: 'tower-pass-12', position: spot(59.3, 11, 3) },
     { id: 'tower-pass-13', position: spot(26.4, 3, 3) }, { id: 'tower-pass-14', position: spot(0.8, 39.2, 3) },
+    { id: 'tower-pass-15', position: spot(18.6, 26.95, 4) }, { id: 'tower-pass-16', position: spot(11.2, 39.3, 4) },
+    { id: 'tower-pass-17', position: spot(59.1, 22, 4) }, { id: 'tower-pass-18', position: spot(59.3, 5.4, 4) },
   ],
   exits: [
     { id: 'east', position: spot(58.9, 8.5) }, { id: 'west', position: spot(1.1, 31.5) }, { id: 'south', position: spot(30, 38.9) },
@@ -87,8 +92,8 @@ export const TOWER_MAP: HuntMap = {
       { id: 'tower-word', game: 'word', position: spot(23.4, 10.55) },
       { id: 'tower-mines', game: 'mines', position: spot(42.5, 11) },
     ],
-    cameras: [...FLOOR_1_CAMERAS, ...FLOOR_2_CAMERAS, ...FLOOR_3_CAMERAS],
-    monitors: FLOOR_1_MONITORS,
+    cameras: [...FLOOR_1_CAMERAS, ...FLOOR_2_CAMERAS, ...FLOOR_3_CAMERAS, ...FLOOR_4_CAMERAS],
+    monitors: [...FLOOR_1_MONITORS, ...FLOOR_4_MONITORS],
   },
 };
 export { FLOOR_COUNT as TOWER_FLOORS, ROOM_H as TOWER_CEILING_H, PLAN_D, PLAN_W, floorY, planCells } from './build.js';

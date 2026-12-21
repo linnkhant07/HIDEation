@@ -201,6 +201,25 @@ const ART: Readonly<Record<string, Art>> = {
   stairs: poster('#dfe8d6', '#3b6b45', 'TAKE THE STAIRS', 'Every step counts', (pen, x, y, r, ink) => {
     for (let i = 0; i < 5; i++) fill(pen, ink, x - r + i * r * 0.4, y + r * (0.6 - i * 0.35), r * 0.42, r * (0.35 + i * 0.35));
   }),
+  voltage: poster('#f2c230', '#1d2126', 'DANGER', 'High voltage. Staff only', (pen, x, y, r, ink) => {
+    pen.fillStyle = ink; pen.beginPath();
+    for (const [dx, dy] of [[0.15, -1], [-0.45, 0.1], [0, 0.1], [-0.15, 1], [0.45, -0.1], [0, -0.1]]) pen.lineTo(x + dx * r, y + dy * r);
+    pen.fill();
+  }),
+  aisles: poster('#e8ecee', '#c0392b', 'KEEP AISLES CLEAR', 'Fire route. Do not block', (pen, x, y, r, ink) => {
+    fill(pen, ink, x - r, y - r * 0.12, r * 2, r * 0.24);
+    pen.fillStyle = ink; pen.beginPath(); pen.moveTo(x + r * 1.1, y); pen.lineTo(x + r * 0.55, y - r * 0.5); pen.lineTo(x + r * 0.55, y + r * 0.5); pen.fill();
+  }),
+  network: { shape: 1.4, draw(pen, w, h) {
+    fill(pen, '#14283a', 0, 0, w, h);
+    const nodes = [[0.5, 0.2], [0.22, 0.48], [0.5, 0.5], [0.78, 0.48], [0.12, 0.8], [0.34, 0.8], [0.66, 0.8], [0.88, 0.8]];
+    pen.strokeStyle = '#5aa8e0'; pen.lineWidth = Math.max(2, h * 0.012);
+    for (const [a, b] of [[0, 1], [0, 2], [0, 3], [1, 4], [1, 5], [2, 5], [2, 6], [3, 6], [3, 7]]) {
+      pen.beginPath(); pen.moveTo(nodes[a][0] * w, nodes[a][1] * h); pen.lineTo(nodes[b][0] * w, nodes[b][1] * h); pen.stroke();
+    }
+    nodes.forEach(([nx, ny], i) => fill(pen, i ? '#5fd38a' : '#f0c24b', nx * w - h * 0.05, ny * h - h * 0.035, h * 0.1, h * 0.07));
+    words(pen, 'NETWORK MAP', w / 2, h * 0.07, h * 0.07, w * 0.8, '#dfe8ee', 800);
+  } },
 };
 function shapesPoster(back: string, title: string): Art {
   return { shape: 1.5, draw(pen, w, h) {
