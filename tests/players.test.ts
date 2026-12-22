@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { MAX_NAME, MAX_PLAYERS, SUITS, cleanName, nameSoFar, pickSuit } from '@hop/shared';
 import { SNEAK_HEIGHT, avatarPoints, createAvatar, poseLook, poseWalk } from '../packages/client/src/avatar.js';
+import { CHARACTERS } from '../packages/client/src/character.js';
+import type { CharacterName } from '../packages/client/src/character.js';
 
 it('keeps names to 12 English letters, digits and simple marks', () => {
   expect(MAX_NAME).toBe(12);
@@ -23,18 +25,22 @@ it('gives everyone in a full room a different suit, and every suit a turn', () =
   expect(SUITS.map((_, i) => pickSuit([], (i + 0.5) / SUITS.length))).toEqual(SUITS.map((_, i) => i));
 });
 
-it('is the same size whatever it wears, no wider than the body that collides, with its feet on the floor', () => {
+it('is the same size whoever it is and whatever it wears, no wider than the body that collides, with its feet on the floor', () => {
   const span = (avatar: ReturnType<typeof createAvatar>, axis: 'x' | 'y' | 'z') => {
     const values = avatarPoints(avatar).map(point => point[axis]);
     return [Math.min(...values), Math.max(...values)];
   };
-  for (const { color } of SUITS) {
-    const avatar = createAvatar(color);
+  const everyone = Object.keys(CHARACTERS) as CharacterName[];
+  expect(everyone).toEqual(['Default', 'LKTY', 'AKMK']);
+  const looks = [...SUITS.map(({ color }) => [color, 'Default'] as const), ...everyone.map(name => [SUITS[0].color, name] as const)];
+  for (const [color, name] of looks) {
+    const avatar = createAvatar(color, name);
     const [low, high] = span(avatar, 'y');
-    expect(low).toBeCloseTo(0, 3);
-    expect(high).toBeCloseTo(1.71, 2);
+    expect(low, name).toBeCloseTo(0, 3);
+    expect(high, name).toBeCloseTo(1.71, 2);
     const [left, right] = span(avatar, 'x');
-    expect(Math.max(-left, right)).toBeLessThan(0.31);
+    expect(Math.max(-left, right), name).toBeLessThan(0.31);
+    expect(avatar.head.children.some(part => part.name === 'glasses'), name).toBe(name === 'AKMK');
   }
   // In every part of a step the lower foot is on the floor, and sneaking comes down to the height the camera does.
   const avatar = createAvatar(SUITS[0].color);

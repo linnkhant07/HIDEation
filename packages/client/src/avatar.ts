@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { HeadLook } from '@hop/shared';
-import { DEFAULT_LOOK, SKELETON, createCharacter } from './character';
-import type { Character } from './character';
+import { SKELETON, createCharacter } from './character';
+import type { Character, CharacterName } from './character';
 
 // Poses a player's character (character.ts): walking, running, sneaking, looking around and lying under a desk. The origin
 // is on the floor between the feet; the figure faces -z. Nameplates hang on `root`; everything else drawn is in `figure`.
@@ -19,9 +19,9 @@ export type Avatar = Character & {
   look: { headYaw: number; pitch: number };
 };
 
-export function createAvatar(suit: string): Avatar {
+export function createAvatar(suit: string, character: CharacterName = 'Default'): Avatar {
   const avatar: Avatar = {
-    ...createCharacter({ ...DEFAULT_LOOK, suit }),
+    ...createCharacter(suit, character),
     phase: 0, stride: 0, crouch: 0, tuck: 0, side: 1, look: { headYaw: 0, pitch: 0 },
   };
   poseWalk(avatar);

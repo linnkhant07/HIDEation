@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { along, at, ball, loft, onLoft, sheet, surfaceOf, tube } from './body-shapes';
 import type { Ring } from './body-shapes';
+import { AKMK, LKTY } from './friends';
+import { CLOTH_WHITE, palette, piece } from './pieces';
+import type { Head, Look, Paint, Piece } from './pieces';
 
-// The default character: a cartoon man in a tracksuit, on a humanoid skeleton. This file is only how a character is built
-// and looks; avatar.ts poses it, and nothing in play depends on it. See docs/CHARACTER.md for adding characters.
+// The body every character shares, a cartoon man in a tracksuit on a humanoid skeleton, and the default character's head.
+// This file is only how a character is built and looks; avatar.ts poses it, and nothing in play depends on it. The other
+// characters' heads are in friends.ts. See docs/CHARACTER.md for adding characters.
 //
 // The origin is on the floor between the feet and the figure faces -z, so its right is +x. Metres.
 
@@ -14,42 +17,6 @@ export const SKELETON = {
   shoulder: 1.118, shoulderX: 0.2, elbow: 0.915, wrist: 0.705, neck: 1.19, head: 1.46,
 } as const;
 const S = SKELETON;
-
-// What makes one character look different from another.
-export type Look = Readonly<{ suit: string; skin: string; hair: string; iris: string }>;
-export const DEFAULT_LOOK: Omit<Look, 'suit'> = { skin: '#e8b08a', hair: '#4a2c1c', iris: '#5a3a22' };
-
-const tint = (color: string, by: number) => new THREE.Color(color).multiplyScalar(by);
-const mix = (a: string, b: string, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), t);
-// The lights are warm: whites are bluer and brighter than white so that they look white.
-export const CLOTH_WHITE = new THREE.Color(1.02, 1.17, 1.6);
-
-// Every colour on the body, from the few in a look.
-const palette = ({ suit, skin, hair, iris }: Look) => ({
-  suit: new THREE.Color(suit), rib: tint(suit, 0.76), white: CLOTH_WHITE,
-  skin: new THREE.Color(skin), neck: tint(skin, 0.95), lid: tint(skin, 0.93), lip: tint(skin, 0.84),
-  nose: mix(skin, '#d9805c', 0.07), ear: mix(skin, '#b5553c', 0.35), cheek: mix(skin, '#e06a4c', 0.15), mouth: new THREE.Color('#6b2a22'),
-  hair: new THREE.Color(hair), streak: mix(hair, '#a8683c', 0.3), brow: tint(hair, 0.8), lash: new THREE.Color('#2a1a16'),
-  eye: new THREE.Color('#fffaf0'), iris: new THREE.Color(iris), pupil: new THREE.Color('#15100e'), glint: new THREE.Color(2.5, 2.5, 2.5),
-  zip: new THREE.Color('#b9b9b6'), shoe: new THREE.Color('#eeece8'), sole: new THREE.Color('#ffffff'), lace: new THREE.Color('#a9aeb6'),
-});
-type Paint = keyof ReturnType<typeof palette>;
-
-// ---------- Shapes ----------
-
-// One separate piece of the body: its shapes, each in one paint, merged into a single geometry.
-type Piece = { geometry: THREE.BufferGeometry; paints: { paint: Paint; count: number }[] };
-function piece(add: (put: (paint: Paint, ...shapes: THREE.BufferGeometry[]) => void) => void): Piece {
-  const shapes: THREE.BufferGeometry[] = [];
-  const paints: Piece['paints'] = [];
-  add((paint, ...more) => {
-    for (const geometry of more) {
-      shapes.push(geometry);
-      paints.push({ paint, count: geometry.attributes.position.count });
-    }
-  });
-  return { geometry: mergeGeometries(shapes), paints };
-}
 
 const HEAD: readonly Ring[] = [
   { y: -0.215, x: 0.03, f: 0.035, cz: -0.055 }, { y: -0.205, x: 0.075, f: 0.07, b: 0.06, cz: -0.05, p: 2.2 },
@@ -317,19 +284,27 @@ const foot = () => piece(put => {
 
 // ---------- Putting a character together ----------
 
+// Who a player can look like. Everyone has the same body and any suit; the head and skin are the character's own.
+const DEFAULT: Head = { colors: { skin: '#e8b08a', hair: '#4a2c1c', iris: '#5a3a22' }, head, face, hair };
+export const CHARACTERS = { Default: DEFAULT, LKTY, AKMK } as const satisfies Record<string, Head>;
+export type CharacterName = keyof typeof CHARACTERS;
+
 // The shapes are the same for everyone, so they are made once and shared; only the colours differ.
 const SIDES = [-1, 1] as const;
 const pair = (make: (s: number) => Piece) => SIDES.map(make) as [Piece, Piece];
 const makeKit = () => ({
-  head: head(), face: face(), hair: hair(), neck: neck(), torso: torso(), tag: tag(), pelvis: pelvis(),
+  neck: neck(), torso: torso(), tag: tag(), pelvis: pelvis(),
   upperArm: pair(upperArm), forearm: pair(forearm), hand: pair(hand), thigh: pair(thigh), shin: pair(shin), foot: pair(foot),
 });
 let kit: ReturnType<typeof makeKit> | undefined;
+// A head is made the first time somebody wears it.
+const makeHead = ({ head, face, hair, glasses }: Head) => ({ head: head(), face: face(), hair: hair(), glasses: glasses?.() });
+const heads = new Map<Head, ReturnType<typeof makeHead>>();
 
 // `piece` with a look's colours on it. The same look reuses what it painted before.
 const painted = new Map<string, WeakMap<Piece, THREE.BufferGeometry>>();
 function paint(made: Piece, look: Look) {
-  const key = JSON.stringify([look.suit, look.skin, look.hair, look.iris]);
+  const key = JSON.stringify(look);
   if (!painted.has(key)) painted.set(key, new WeakMap());
   const done = painted.get(key)!;
   let geometry = done.get(made);
@@ -347,9 +322,13 @@ function paint(made: Piece, look: Look) {
 
 export type Character = ReturnType<typeof createCharacter>;
 
-export function createCharacter(look: Look) {
+export function createCharacter(suit: string, name: CharacterName = 'Default') {
   kit ??= makeKit();
   const shapes = kit;
+  const design: Head = CHARACTERS[name];
+  if (!heads.has(design)) heads.set(design, makeHead(design));
+  const own = heads.get(design)!;
+  const look: Look = { ...design.colors, suit };
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   const bone = (name: string, parent: THREE.Object3D, x: number, y: number, z = 0) => {
     const joint = new THREE.Bone();
@@ -358,8 +337,8 @@ export function createCharacter(look: Look) {
     parent.add(joint);
     return joint;
   };
-  const wear = (name: string, joint: THREE.Object3D, made: Piece) => {
-    const mesh = new THREE.Mesh(paint(made, look), material);
+  const wear = (name: string, joint: THREE.Object3D, made: Piece, finish: THREE.Material = material) => {
+    const mesh = new THREE.Mesh(paint(made, look), finish);
     mesh.name = name;
     // Other characters use the same geometry: it is not thrown away with this one.
     mesh.userData.shared = true;
@@ -374,9 +353,15 @@ export function createCharacter(look: Look) {
   const upper = bone('spine', hips, 0, 0);
   const neck = bone('neck', upper, 0, S.neck - S.hip);
   const head = bone('head', neck, 0, S.head - S.neck);
-  wear('head', head, shapes.head);
-  wear('face', head, shapes.face);
-  wear('hair', head, shapes.hair);
+  wear('head', head, own.head);
+  wear('face', head, own.face);
+  wear('hair', head, own.hair);
+  if (own.glasses) {
+    wear('glasses', head, own.glasses.frame, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.35 }));
+    wear('lenses', head, own.glasses.lenses, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.15, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide,
+    }));
+  }
   wear('neck', neck, shapes.neck);
   const torso = wear('torso', upper, shapes.torso);
   wear('pelvis', hips, shapes.pelvis);
