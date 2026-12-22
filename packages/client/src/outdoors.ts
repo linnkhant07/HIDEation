@@ -125,6 +125,8 @@ const WHITE = color('#ffffff');
 // Detailed up to this far from the tower: nearer buildings get shop fronts, ledges, parapets, balconies and clutter on
 // their roofs; past it, only their textures and their tallest parts.
 const NEAR = 150;
+// No building stands nearer the tower's walls than this, which leaves room for its paving and a street.
+const GAP = 26;
 
 // The shapes of the city round a building whose plan is `width` by `depth`, centred on the origin: one for each facade
 // style and one for everything plain, and where the water tanks and antennas stand.
@@ -140,8 +142,9 @@ export function cityParts(width: number, depth: number) {
   const cars: Piece[] = [];
   const footprints: [number, number, number, number][] = [];
   let shops = 0;
-  const [PLAZA_W, PLAZA_D] = [width + 30, depth + 30];
-  const clear = (x: number, z: number, size: number) => Math.abs(x) < width / 2 + 26 + size && Math.abs(z) < depth / 2 + 26 + size;
+  // The square round the tower: the four blocks it stands between, out to the first roads, paved as one.
+  const [PLAZA_W, PLAZA_D] = [84, 84];
+  const clear = (x: number, z: number, size: number) => Math.abs(x) < width / 2 + GAP + size && Math.abs(z) < depth / 2 + GAP + size;
   const pick = <T,>(list: readonly T[]) => list[Math.floor(detail() * list.length)];
   // Streets: a ring road round the block, then a grid out to the haze, with a raised pavement on every block.
   const road = color('#4b5054');
@@ -154,10 +157,10 @@ export function cityParts(width: number, depth: number) {
     plain.box(at, street, 0, 12, 0.04, 900, road);
     plain.box(0, street, at, 900, 0.05, 12, road);
   }
-  plain.box(0, street, 0, PLAZA_W, 0.06, PLAZA_D, pavement);
+  plain.box(0, street, 0, PLAZA_W, 0.15, PLAZA_D, kerb, pavement);
   for (let gx = -8; gx < 8; gx++) for (let gz = -8; gz < 8; gz++) {
     const [cx, cz] = [gx * 48 + 24, gz * 48 + 24];
-    if (Math.hypot(cx, cz) > 400) continue;
+    if (Math.hypot(cx, cz) > 400 || (Math.abs(cx) < PLAZA_W / 2 && Math.abs(cz) < PLAZA_D / 2)) continue;
     plain.box(cx, street, cz, 36, 0.15, 36, kerb, pavement);
   }
   // Towers on the blocks between the streets: low near the building, taller and denser further out.
@@ -286,8 +289,11 @@ export function cityParts(width: number, depth: number) {
     const placed = (x: number, z: number, angle: number, scale = 1) =>
       new THREE.Matrix4().compose(new THREE.Vector3(x, street + 0.15, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle), new THREE.Vector3(scale, scale, scale));
     const free = (x: number, z: number, margin: number) =>
-      !(Math.abs(x) < width / 2 + 3 + margin && Math.abs(z) < depth / 2 + 3 + margin)
+      !(Math.abs(x) < width / 2 + TOWER_CLEAR + margin && Math.abs(z) < depth / 2 + TOWER_CLEAR + margin)
       && footprints.every(([x0, z0, x1, z1]) => x < x0 - margin || x > x1 + margin || z < z0 - margin || z > z1 + margin);
+    // Nothing stands this near the tower's walls: the view out of its windows is drawn from the middle of the tower, and
+    // from there anything close by would stand in front of the paving just outside, smeared across it.
+    const TOWER_CLEAR = 9;
     // The paving round the tower, which covers the roads where they would run under it.
     const onPlaza = (x: number, z: number, margin: number) => Math.abs(x) < PLAZA_W / 2 + margin && Math.abs(z) < PLAZA_D / 2 + margin;
     const shade = () => new THREE.Color().setScalar(0.82 + detail() * 0.18);
@@ -450,6 +456,48 @@ function sky() {
 const VIEW_PIXELS = 1024;
 const VIEW_SAMPLES = 4;
 
+// The glass of the outside windows. A pane shows the cube's view along the line of sight through it, corrected for
+// where the cube was drawn from (a box-projected cube map): the line of sight is followed out to where it meets the
+// pavement or the first row of buildings across the street, and the cube is read in the direction of that point from
+// its own centre. Without that, a player at the glass looking down would see what lies below the middle of the tower.
+function windowMaterial(views: THREE.Texture, centre: THREE.Vector3, width: number, depth: number) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      views: { value: views },
+      centre: { value: centre },
+      ground: { value: -DROP + 0.15 },
+      reach: { value: new THREE.Vector2(width / 2 + GAP, depth / 2 + GAP) },
+      tint: { value: new THREE.Color('#e9f1f5') },
+    },
+    vertexShader: `
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: `
+      uniform samplerCube views;
+      uniform vec3 centre;
+      uniform float ground;
+      uniform vec2 reach;
+      uniform vec3 tint;
+      varying vec3 vWorld;
+      void main() {
+        vec3 look = normalize(vWorld - cameraPosition);
+        // How far along the line of sight it meets the first row of buildings, then the pavement if that is nearer.
+        float far = 1e6;
+        if (abs(look.x) > 1e-4) far = min(far, (sign(look.x) * reach.x - vWorld.x) / look.x);
+        if (abs(look.z) > 1e-4) far = min(far, (sign(look.z) * reach.y - vWorld.z) / look.z);
+        if (look.y < -1e-4) far = min(far, (ground - vWorld.y) / look.y);
+        vec3 seen = vWorld + look * max(far, 0.0) - centre;
+        gl_FragColor = vec4(textureCube(views, seen).rgb * tint, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 export function createOutdoors(scene: THREE.Scene, width: number, depth: number, top: number, sharp = 1) {
   const dome = sky();
   const town = city(width, depth, sharp);
@@ -463,10 +511,10 @@ export function createOutdoors(scene: THREE.Scene, width: number, depth: number,
   const views = new THREE.WebGLCubeRenderTarget(VIEW_PIXELS, {
     colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
   });
-  views.texture.mapping = THREE.CubeRefractionMapping;
   // The cube's six cameras, one a face. A cube target cannot be multisampled, so each face is drawn smoothed into a
   // flat picture first, then copied onto the cube by a quad that fills it.
   const eye = new THREE.CubeCamera(0.5, OUTDOOR_FAR, views);
+  const centre = new THREE.Vector3();
   const copy = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ fog: false, depthTest: false, depthWrite: false }));
   const copying = new THREE.Scene().add(copy);
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -477,11 +525,12 @@ export function createOutdoors(scene: THREE.Scene, width: number, depth: number,
       if (open) dome.position.copy(at);
     },
     // The material for the outside window panes: the view, seen straight through (a refraction that does not bend).
-    window: new THREE.MeshBasicMaterial({ envMap: views.texture, refractionRatio: 1, color: '#e9f1f5' }),
+    window: windowMaterial(views.texture, centre, width, depth),
     // Draws the view from `height`, with only the outdoors and the lights showing, as they are lit on the roof, then
     // puts everything back.
     paintViews(renderer: THREE.WebGLRenderer, height: number) {
       eye.position.set(0, height, 0);
+      centre.copy(eye.position);
       const hidden = scene.children.filter(child => child !== group && child.visible && !(child as THREE.Light).isLight);
       for (const child of hidden) child.visible = false;
       const [fog, background, wasShown] = [scene.fog, scene.background, group.visible];
