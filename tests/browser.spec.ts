@@ -735,6 +735,8 @@ test('opens a Reception desk drawer that both players see, takes its envelope, a
   const errors: string[] = [];
   const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
   const guest = await other.newPage();
+  // Smaller windows, so that software rendering draws both players nearly twice as often.
+  for (const player of [page, guest]) await player.setViewportSize({ width: 800, height: 500 });
   for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto('/');
@@ -923,6 +925,45 @@ function controls(page: Page) {
     await expect(position).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
     return (await position.textContent())!.split(',').map(Number);
   };
+  const nextFrame = () => page.evaluate(() => new Promise<number>(resolve => { requestAnimationFrame(resolve); }));
+  // Holds keys down for `seconds` of the game's own time. The game reads the keys once a frame and moves the player at most
+  // a tenth of a second for each. With two players drawn in software, at 2 frames a second, a short press timed by the
+  // clock can fall between frames and do nothing, and one let go from here can last a frame too long. So the page itself
+  // presses and lets go, on the exact frames.
+  const hold = (keys: readonly string[], seconds: number) => page.evaluate(([codes, goal]) => new Promise<void>(resolve => {
+    const send = (type: 'keydown' | 'keyup') => {
+      for (const code of codes) window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+    };
+    let [last, played] = [0, 0];
+    const frame = (now: number) => {
+      if (!last) send('keydown');
+      else {
+        const step = Math.min((now - last) / 1000, 0.1);
+        played += step;
+        if (played >= goal - step / 2) {
+          send('keyup');
+          resolve();
+          return;
+        }
+      }
+      last = now;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }), [keys, seconds] as const);
+  // Where the player has come to a stop. The readout trails behind the player, by half a second or more when frames are
+  // slow, so a single reading taken after a walk can still be of somewhere along the way.
+  const settled = async () => {
+    let last = await read();
+    for (let wait = 0; wait < 20; wait++) {
+      await page.waitForTimeout(200);
+      await nextFrame();
+      const now = await read();
+      if (now.every((value, axis) => value === last[axis])) return now;
+      last = now;
+    }
+    return last;
+  };
   const view = async () => {
     await expect(angles).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+$/);
     return (await angles.textContent())!.split(',').map(Number) as [number, number];
@@ -964,10 +1005,13 @@ function controls(page: Page) {
       }
       await turnTo(yaw, pitch);
       const [nowYaw, nowPitch] = await view();
-      if (Math.abs(nowYaw - yaw) < 0.005 && Math.abs(nowPitch - pitch) < 0.005) return;
+      // Aimed from somewhere the player has since moved on from: aim again.
+      const now = await read();
+      const moved = Math.hypot(now[0] - x, now[1] - y, now[2] - z) > 0.02;
+      if (!moved && Math.abs(nowYaw - yaw) < 0.005 && Math.abs(nowPitch - pitch) < 0.005) return;
     }
   }
-  // Walk along one axis in timed steps, checking the server position after each, until within 10 cm of the goal.
+  // Walk along one axis in timed steps, checking where the player stops after each, until within 10 cm of the goal.
   // Short steps sneak for precision. Timing is open-loop because the on-screen position lags behind.
   // The keys are chosen for facing north, so the view turns back north first if it was turned to aim.
   async function walk(axis: 'x' | 'z', goal: number) {
@@ -975,17 +1019,13 @@ function controls(page: Page) {
     if (Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw))) > 0.003) await turnTo(0, pitch);
     const index = axis === 'x' ? 0 : 2;
     for (let step = 0; step < 12; step++) {
-      const gap = goal - (await read())[index];
+      const gap = goal - (await settled())[index];
       if (Math.abs(gap) < 0.1) return;
       const key = axis === 'x' ? (gap > 0 ? 'KeyD' : 'KeyA') : (gap > 0 ? 'KeyS' : 'KeyW');
       const sneak = Math.abs(gap) < 1.5;
       const seconds = sneak ? Math.abs(gap) / 1.75 : (Math.abs(gap) - 0.6) / 4.2;
-      if (sneak) await page.keyboard.down('KeyC');
-      await page.keyboard.down(key);
-      await page.waitForTimeout(seconds * 1000);
-      await page.keyboard.up(key);
-      await page.keyboard.up('KeyC');
-      await page.waitForTimeout(450);
+      await hold(sneak ? ['KeyC', key] : [key], seconds);
+      await page.waitForTimeout(300);
     }
     // The last step may still be settling: give the position a moment to arrive before giving up.
     for (let wait = 0; wait < 5; wait++) {

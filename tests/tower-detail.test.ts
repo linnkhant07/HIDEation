@@ -42,9 +42,9 @@ function sharedFaces(pieces: readonly Piece[], around: readonly Piece[]) {
 describe('furniture detail in the Office Tower', () => {
   it('has no two faces of one piece of furniture in the same plane, shut drawers and doors included', () => {
     const groups = new Map<string, Piece[]>();
-    for (const box of [...TOWER_MAP.solids, ...TOWER_MAP.decor]) {
+    for (const box of [...TOWER_MAP.solids, ...TOWER_MAP.decor ?? []]) {
       const key = FURNITURE.exec(box.id)?.[1];
-      if (key && !box.rotation) groups.set(key, [...groups.get(key) ?? [], box]);
+      if (key) groups.set(key, [...groups.get(key) ?? [], box]);
     }
     for (const spec of TOWER_MAP.storage ?? []) {
       const key = FURNITURE.exec(spec.desk ?? spec.id)?.[1];
@@ -60,7 +60,7 @@ describe('furniture detail in the Office Tower', () => {
       groups.get(key)?.push({ id: spec.id, center: pose.center, size, color: spec.panel.color + '-panel' });
     }
     expect(groups.size).toBeGreaterThan(100);
-    const building = [...TOWER_MAP.solids, ...TOWER_MAP.decor].filter(box => !FURNITURE.test(box.id) && !box.rotation);
+    const building = [...TOWER_MAP.solids, ...TOWER_MAP.decor ?? []].filter(box => !FURNITURE.test(box.id));
     const found = [...groups.values()].flatMap(pieces => {
       const low = AXES.map(axis => Math.min(...pieces.map(p => p.center[axis] - p.size[axis] / 2)) - 0.01);
       const high = AXES.map(axis => Math.max(...pieces.map(p => p.center[axis] + p.size[axis] / 2)) + 0.01);
