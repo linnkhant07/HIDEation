@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PLAN_D, PLAN_W, TOWER_PLANS, floorY, towerOuterWindows } from '@hop/shared';
 import { CITY_STOREY, FACADE_SIZE, FACADE_STYLES, SHOP_HEIGHT, facadeTextures, type FacadeStyle } from './city-facades';
 import { seeded } from './images';
 
@@ -15,7 +16,6 @@ import { seeded } from './images';
 const DROP = 0.3;
 // The square round the tower: the four blocks it stands between, out to the first roads.
 const PLAZA = 84;
-const STOREY = 4;
 
 const SKY_RADIUS = 420;
 const HORIZON = new THREE.Color('#dce7ec');
@@ -769,19 +769,101 @@ function city(width: number, depth: number, sharp: number, light: Daylight) {
   return { meshes, nearby };
 }
 
-// The building's own facade, from the street up to its roof, just outside its outer walls, with a band of windows on
-// every storey.
-// It is kept apart from the city so that the views out of the windows can be drawn without it.
-function ownFacade(width: number, depth: number, top: number) {
-  const street = -DROP;
-  const [wide, deep] = [width + 1.24, depth + 1.24];
-  const facade = new THREE.Color('#8a8f98');
-  const glass = new THREE.Color('#4f6b80');
-  // A plinth from the street up to the ground floor, then the window bands, one a storey from 1 m above each floor.
-  const parts = [block(0, street, 0, wide - 0.02, DROP, deep - 0.02, facade, facade)];
-  for (let y = 1; y < top - 2; y += STOREY) {
-    parts.push(block(0, y, 0, wide + 0.04, 1.6, deep - 1.2, glass, glass, true), block(0, y, 0, wide - 1.2, 1.6, deep + 0.04, glass, glass, true));
+// The tower's own outside, from the street up to its roof, on the faces of its outer walls: a warm stone skin over a darker
+// base, a line at every floor, narrow columns at the corners, a cornice under the parapet, and every outside window where
+// `towerOuterWindows` puts it, the reception's glass front and doors among them. It is kept apart from the city so that
+// the views out of the windows can be drawn without it. It is drawn only from outside: on the roof and for the menu's
+// picture.
+type Wall = 'n' | 's' | 'w' | 'e';
+// The outer walls are 0.6 m thick, and their inner faces are the plan's edges.
+const OUTER = 0.6;
+const COLUMN = 0.3;
+const ACROSS: Record<Wall, boolean> = { n: true, s: true, w: false, e: false };
+const LENGTH = (side: Wall) => ACROSS[side] ? PLAN_W : PLAN_D;
+
+// A box standing out from one of the outer faces: `u0` to `u1` along it (plan x on the north and south, plan z on the
+// west and east), `y0` to `y1` up and `d0` to `d1` out from it. Each end named in `corners` runs on to the outer corner of
+// the walls; on the north and south faces further, as far as the box stands out, so that it closes the corner and the
+// west or east one meets it there without overlapping.
+function onFace(side: Wall, u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, color: THREE.Color,
+  { top = color, band = false, corners = '' as '' | 'start' | 'end' | 'both' } = {}) {
+  const past = OUTER + (ACROSS[side] ? d1 : 0);
+  if (corners === 'start' || corners === 'both') u0 -= past;
+  if (corners === 'end' || corners === 'both') u1 += past;
+  const out = side === 'n' || side === 'w' ? -1 : 1;
+  const d = out * ((ACROSS[side] ? PLAN_D : PLAN_W) / 2 + OUTER + (d0 + d1) / 2);
+  const [u, w, t] = [(u0 + u1) / 2 - LENGTH(side) / 2, u1 - u0, d1 - d0];
+  return ACROSS[side] ? block(u, y0, d, w, y1 - y0, t, color, top, band) : block(d, y0, u, t, y1 - y0, w, color, top, band);
+}
+
+// Glass that catches the sky: pale at its top, darker below.
+function glassy(geometry: THREE.BufferGeometry, y0: number, y1: number) {
+  const [low, high] = [new THREE.Color('#3f5a6c'), new THREE.Color('#a9c3d3')];
+  const position = geometry.getAttribute('position');
+  const color = geometry.getAttribute('color');
+  const c = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    c.copy(low).lerp(high, THREE.MathUtils.clamp((position.getY(i) - y0) / (y1 - y0), 0, 1));
+    color.setXYZ(i, c.r, c.g, c.b);
   }
+  return geometry;
+}
+
+// Each window: a frame, the glass, a post down the middle and a stone sill. The entrance instead: posts across its glass
+// front, a bar under the glass above the doors, and the doors in their own frame with a meeting post.
+function facadeWindows(parts: THREE.BufferGeometry[]) {
+  const frame = new THREE.Color('#2f3439');
+  const stone = new THREE.Color('#d8cfbd');
+  TOWER_PLANS.forEach((rooms, index) => {
+    const y = floorY(index + 1);
+    for (const { side, along, width, sill, head, entrance } of towerOuterWindows(rooms)) {
+      const [u0, u1, y0, y1] = [along - width / 2, along + width / 2, y + sill, y + head];
+      parts.push(onFace(side, u0 - 0.08, u1 + 0.08, y0 - 0.08, y1 + 0.08, 0, 0.05, frame));
+      parts.push(glassy(onFace(side, u0, u1, y0, y1, 0.05, 0.06, frame), y0, y1));
+      if (entrance) {
+        const panes = Math.round(width / 2.2);
+        for (let i = 1; i < panes; i++) parts.push(onFace(side, u0 + i * width / panes - 0.06, u0 + i * width / panes + 0.06, y0, y1, 0.06, 0.1, frame));
+        parts.push(onFace(side, u0, u1, y0 + 2.5, y0 + 2.6, 0.06, 0.1, frame));
+        parts.push(onFace(side, along - 1.25, along + 1.25, y0, y0 + 2.5, 0.06, 0.12, frame));
+        parts.push(glassy(onFace(side, along - 1.15, along + 1.15, y0, y0 + 2.4, 0.12, 0.13, frame), y0, y0 + 2.4));
+        parts.push(onFace(side, along - 0.03, along + 0.03, y0, y0 + 2.4, 0.13, 0.15, frame));
+        continue;
+      }
+      parts.push(onFace(side, along - 0.04, along + 0.04, y0, y1, 0.06, 0.09, frame));
+      parts.push(onFace(side, u0 - 0.15, u1 + 0.15, y0 - 0.14, y0 - 0.02, 0, 0.14, stone));
+    }
+  });
+}
+
+// The walls themselves. The base stops either side of the glass entrance, which comes down to the floor. Windows come
+// within 0.45 m of the plan's corners, so the columns reach only COLUMN past them.
+function facadeWalls(parts: THREE.BufferGeometry[], top: number) {
+  const skin = new THREE.Color('#b3a894');
+  const base = new THREE.Color('#6f6a62');
+  const line = new THREE.Color('#c9bfab');
+  const column = new THREE.Color('#a69a84');
+  const entrance = towerOuterWindows(TOWER_PLANS[0]).find(window => window.entrance);
+  const BASE = 0.9;
+  for (const side of ['n', 's', 'w', 'e'] as const) {
+    const length = LENGTH(side);
+    parts.push(onFace(side, 0, length, BASE, top, 0, 0.02, skin, { band: true, corners: 'both' }));
+    if (entrance?.side === side) {
+      const [from, until] = [entrance.along - entrance.width / 2 - 0.08, entrance.along + entrance.width / 2 + 0.08];
+      parts.push(onFace(side, 0, from, -DROP, BASE, 0, 0.1, base, { corners: 'start' }), onFace(side, until, length, -DROP, BASE, 0, 0.1, base, { corners: 'end' }));
+    } else parts.push(onFace(side, 0, length, -DROP, BASE, 0, 0.1, base, { corners: 'both' }));
+    for (let floor = 2; floor <= TOWER_PLANS.length; floor++) parts.push(onFace(side, 0, length, floorY(floor) - 0.35, floorY(floor) - 0.1, 0, 0.08, line, { corners: 'both' }));
+    parts.push(onFace(side, 0, length, top - 0.55, top - 0.05, 0, 0.3, line, { corners: 'both' }));
+    const reach = OUTER + (ACROSS[side] ? 0.12 : 0);
+    parts.push(onFace(side, -reach, COLUMN, BASE, top - 0.55, 0, 0.12, column), onFace(side, length - COLUMN, length + reach, BASE, top - 0.55, 0, 0.12, column));
+  }
+}
+
+export function towerFacade(top: number) {
+  const plinth = new THREE.Color('#8a8f98');
+  // Under the ground floor, from the street up to it.
+  const parts = [block(0, -DROP, 0, PLAN_W + 2 * OUTER - 0.02, DROP, PLAN_D + 2 * OUTER - 0.02, plinth, plinth)];
+  facadeWalls(parts, top);
+  facadeWindows(parts);
   const geometry = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   return new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
@@ -892,7 +974,7 @@ const DRAW_STREET = 12;
 export function createOutdoors(scene: THREE.Scene, width: number, depth: number, top: number, light: Daylight, sharp = 1) {
   const dome = sky();
   const { meshes: town, nearby } = city(width, depth, sharp, light);
-  const facade = ownFacade(width, depth, top);
+  const facade = towerFacade(top);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2).translate(0, -DROP - 0.02, 0),
     new THREE.MeshLambertMaterial({ color: '#6c7669' }));
   const group = new THREE.Group();

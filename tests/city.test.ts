@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { RING, beforeTheBuildings, cityParts, surroundings, unplanted } from '../packages/client/src/outdoors';
+import { PLAN_D, PLAN_W, TOWER_PLANS, TOWER_ROOF_Y, floorY, towerOuterWindows } from '@hop/shared';
+import { RING, beforeTheBuildings, cityParts, surroundings, towerFacade, unplanted } from '../packages/client/src/outdoors';
 
 // The Office Tower's plan, which its rooftop's city is built round.
 const [WIDTH, DEPTH] = [60, 40];
@@ -122,6 +123,53 @@ describe('the city round the Office Tower', () => {
       }
       expect(inside).toEqual([]);
     }
+  });
+
+  it('shows every outside window from outside, its glass the nearest thing in front of it', () => {
+    const { geometry } = towerFacade(TOWER_ROOF_Y);
+    const position = geometry.getAttribute('position');
+    const color = geometry.getAttribute('color');
+    // What is seen at a point of one face, looking straight at it from outside: the outermost triangle facing out that
+    // covers it, and its color.
+    const seen = (side: string, u: number, y: number) => {
+      const across = side === 'n' || side === 's';
+      const out = side === 'n' || side === 'w' ? -1 : 1;
+      const [px, pz] = across ? [u - PLAN_W / 2, 0] : [0, u - PLAN_D / 2];
+      let best: { d: number; blue: boolean } | undefined;
+      for (let i = 0; i < position.count; i += 3) {
+        const p = [0, 1, 2].map(k => [position.getX(i + k), position.getY(i + k), position.getZ(i + k)]);
+        const along = (q: number[]) => across ? q[0] : q[2];
+        const depth = (q: number[]) => (across ? q[2] : q[0]) * out;
+        if (Math.abs(depth(p[0]) - depth(p[1])) > 1e-6 || Math.abs(depth(p[0]) - depth(p[2])) > 1e-6) continue;
+        // Facing out: its corners go round anticlockwise seen from outside.
+        const [a, b, c] = p.map(q => [along(q) * (across ? out : -out), q[1]]);
+        const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (cross <= 0) continue;
+        const v = [(across ? px : pz) * (across ? out : -out), y];
+        const inside = [[a, b], [b, c], [c, a]].every(([e0, e1]) => (e1[0] - e0[0]) * (v[1] - e0[1]) - (e1[1] - e0[1]) * (v[0] - e0[0]) >= -1e-9);
+        if (!inside || (best && best.d >= depth(p[0]))) continue;
+        best = { d: depth(p[0]), blue: color.getZ(i) > color.getX(i) + 0.05 };
+      }
+      return best;
+    };
+    let checked = 0;
+    TOWER_PLANS.forEach((rooms, index) => {
+      for (const { id, side, along, width, sill, head, entrance } of towerOuterWindows(rooms)) {
+        const y = floorY(index + 1);
+        // Each half of the window (either side of its post), near its edges and middle; the entrance's first pane and
+        // its doors.
+        const spots = entrance
+          ? [[along - width / 2 + 1.1, y + 0.5], [along - width / 2 + 1.1, y + 2], [along + 0.6, y + 1.2], [along - 0.6, y + 0.3]]
+          : [-0.95, -0.5, 0.5, 0.95].flatMap(f => [[along + f * width / 2, y + sill + 0.1], [along + f * width / 2, y + head - 0.1]]);
+        for (const [u, at] of spots) {
+          expect(seen(side, u, at)?.blue, `${id} on floor ${index + 1} at ${u.toFixed(2)}, ${at.toFixed(2)}`).toBe(true);
+          checked++;
+        }
+      }
+    });
+    expect(checked).toBeGreaterThan(1000);
+    // And the wall between windows is not glass.
+    expect(seen('s', 1.5, 3.2)?.blue).toBe(false);
   });
 
   it('stays within its budget of triangles', () => {

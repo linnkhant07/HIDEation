@@ -57,10 +57,13 @@ function App() {
         setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
       }
     };
-    // The menu's view starts at once. A room's map takes seconds to build, all at once, and the page cannot draw while it
-    // does, so the loading screen is drawn first: its bar moves on the compositor, which carries on through the build.
-    // Once the map's first frame is drawn, the screen fades out.
-    if (!room || isFixture) return start();
+    // The menu shows a saved picture of the Office Tower (public/menu-tower.jpg, from `pnpm menu-picture`): drawing the
+    // tower itself would take seconds, with the page unable to answer meanwhile. The fixture preview draws at once.
+    // A room's map takes seconds to build, all at once, and the page cannot draw while it does, so the loading screen is
+    // drawn first: its bar moves on the compositor, which carries on through the build. Once the map's first frame is
+    // drawn, the screen fades out.
+    if (isFixture) return start();
+    if (!room) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
     const pending = new Set<() => void>();

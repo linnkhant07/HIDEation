@@ -12,7 +12,8 @@
     "typecheck": "pnpm --filter @hop/shared build && pnpm --recursive typecheck && tsc --noEmit",
     "start": "HOP_SERVE_CLIENT=1 pnpm --filter @hop/server start",
     "test": "pnpm --filter @hop/shared build && vitest run",
-    "test:e2e": "pnpm build && PLAYWRIGHT_BROWSERS_PATH=$PWD/.hop-tooling/browsers playwright test"
+    "test:e2e": "pnpm build && PLAYWRIGHT_BROWSERS_PATH=$PWD/.hop-tooling/browsers playwright test",
+    "menu-picture": "pnpm --filter @hop/shared build && PLAYWRIGHT_BROWSERS_PATH=$PWD/.hop-tooling/browsers node scripts/menu-picture.mjs"
   },
   "devDependencies": {
     "@colyseus/sdk": "0.17.43",

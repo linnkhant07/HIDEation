@@ -40,6 +40,17 @@ test('creates a room on the default map and joins and leaves in an independent b
   }
 });
 
+test('shows the saved Office Tower picture behind the menu instead of building a map', async ({ page }) => {
+  const picture = page.waitForResponse(response => response.url().endsWith('/menu-tower.jpg'));
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Main menu' })).toBeVisible();
+  const response = await picture;
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('image/jpeg');
+  expect(await page.locator('.yard').evaluate(yard => getComputedStyle(yard).backgroundImage)).toContain('menu-tower.jpg');
+  await expect(page.locator('canvas')).toHaveCount(0);
+});
+
 test('renders the map fixture without opening a multiplayer connection', async ({ page }, info) => {
   const sockets: string[] = [];
   page.on('websocket', socket => sockets.push(socket.url()));
@@ -671,7 +682,8 @@ test('opens the main Office Tower separately from the test map, and walks out of
 
   await page.getByLabel('Room mode').selectOption('tower-practice');
   await page.getByRole('button', { name: 'Create private room' }).click();
-  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible();
+  // The server builds the tower for each new room: about six seconds with nothing else running.
+  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible({ timeout: 30_000 });
   // The loading screen covers the room while the tower is built, then gets out of the way.
   await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Diagnostics' }).click();
@@ -710,7 +722,8 @@ test('opens the main Office Tower separately from the test map, and walks out of
 
   await page.getByLabel('Room mode').selectOption('tower-hunt');
   await page.getByRole('button', { name: 'Create private room' }).click();
-  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible();
+  // The server builds the tower for each new room: about six seconds with nothing else running.
+  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
   expect(errors).toEqual([]);

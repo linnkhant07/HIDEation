@@ -119,7 +119,9 @@ const ROOF_FILL = 1.7;
 // How high above its floor a storey's view out of the windows is drawn: a standing player's eyes.
 const VIEW_EYE = 1.7;
 
-export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
+// `everything` draws every storey whatever the camera's height, as the building looks from outside: for the menu's
+// picture of it, taken from high above the roof, where the roof's things would otherwise count as another floor.
+export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, { everything = false } = {}) {
   const scene = new THREE.Scene();
   const indoorBackground = new THREE.Color(0x8f9a82);
   const indoorFog = new THREE.FogExp2(0x8f9a82, 0.021);
@@ -539,7 +541,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       object.visible = storeys.some(storey => near(storey, !!feed)) && Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < reach;
     }
     // From outside, before joining, everything shows.
-    const outside = !feed && !own;
+    const outside = everything || (!feed && !own);
     for (const { object, storey } of storeyParts) object.visible = outside || near(storey, !!feed);
     for (const { object, storey } of blocks) object.visible = outside || (above(storey) > -6.5 && above(storey) < 5.9);
     // Up on the roof: sky, skyline and haze instead of the indoor fog, and a stronger sun.

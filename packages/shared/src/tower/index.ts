@@ -117,5 +117,7 @@ export const TOWER_MAP: HuntMap = {
 export { FLOOR_COUNT as TOWER_FLOORS, ROOM_H as TOWER_CEILING_H, PLAN_D, PLAN_W, floorY, planCells } from './build.js';
 export type { RoomPlan } from './build.js';
 export { ROOM_NAMES, FLOOR_NAMES, ROOF_NAME } from './names.js';
+export { outerWindows as towerOuterWindows } from './windows.js';
+export type { OuterWindow as TowerOuterWindow } from './windows.js';
 export { ROOF_LEVEL as TOWER_ROOF_LEVEL, ROOF_Y as TOWER_ROOF_Y, HOUSE_TOP as TOWER_HOUSE_TOP } from './core.js';
 export { GLASS_SPAN as TOWER_GLASS_SPAN, PARAPET as TOWER_PARAPET, ROOF_ROOMS as TOWER_ROOF_ROOMS } from './rooftop.js';
