@@ -377,10 +377,57 @@ const CAR = () => model([
   [new THREE.BoxGeometry(1.85, 0.6, 0.6).translate(0, 0.3, -1.35), '#1d1f22'],
 ]);
 
-// The city as meshes: a mesh for each facade style and one for everything plain, plus water tanks and antennas drawn
-// as instances. `sharp` is the anisotropic filtering for the facades.
-function city(width: number, depth: number, sharp: number) {
-  const { plain, facades, tanks, antennas, trees, benches, cars } = cityParts(width, depth);
+// Whether a point lies between the tower and the first row of buildings round it, which is where the windows' view
+// meets the pavement (see windowMaterial).
+export function beforeTheBuildings(width: number, depth: number, x: number, z: number) {
+  return Math.abs(x) < width / 2 + GAP && Math.abs(z) < depth / 2 + GAP;
+}
+
+// How the roof is lit, for the street furniture that is lit once, when it is built (see `street`).
+export type Daylight = { sun: THREE.Color; sunIntensity: number; sunFrom: THREE.Vector3; sky: THREE.Color; ground: THREE.Color; fillIntensity: number };
+
+// Lights a geometry's vertex colors as a Lambert material would be lit by `light`: a hemisphere light from straight up
+// and a directional sun, each irradiance over π.
+function bake(geometry: THREE.BufferGeometry, light: Daylight) {
+  const [normal, colors] = [geometry.getAttribute('normal'), geometry.getAttribute('color')];
+  const towards = light.sunFrom.clone().normalize();
+  const [n, sky, lit] = [new THREE.Vector3(), new THREE.Color(), new THREE.Color()];
+  for (let i = 0; i < normal.count; i++) {
+    n.fromBufferAttribute(normal, i).normalize();
+    sky.copy(light.ground).lerp(light.sky, 0.5 * n.y + 0.5).multiplyScalar(light.fillIntensity);
+    lit.copy(light.sun).multiplyScalar(light.sunIntensity * Math.max(0, n.dot(towards))).add(sky).multiplyScalar(1 / Math.PI);
+    colors.setXYZ(i, colors.getX(i) * lit.r, colors.getY(i) * lit.g, colors.getZ(i) * lit.b);
+  }
+}
+
+// The street furniture before the buildings, as one mesh that is drawn indoors as well, seen through the windows. The
+// windows' view lays everything there onto the pavement, which is right for the pavement but would stretch a tree,
+// a bench or a car along it, so these are left out of that view and drawn for real. Their light is baked in, so a
+// blackout indoors does not darken them, and they take the outdoor haze only out on the roof.
+function street(pieces: [THREE.BufferGeometry, Piece[]][], light: Daylight) {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const [model, placed] of pieces) for (const { matrix, color } of placed) {
+    const part = model.clone().applyMatrix4(matrix);
+    const colors = part.getAttribute('color');
+    for (let i = 0; i < colors.count; i++) colors.setXYZ(i, colors.getX(i) * color.r, colors.getY(i) * color.g, colors.getZ(i) * color.b);
+    bake(part, light);
+    parts.push(part);
+  }
+  const mesh = new THREE.Mesh(parts.length ? mergeGeometries(parts) : new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+  for (const part of parts) part.dispose();
+  return mesh;
+}
+
+// The city as meshes: a mesh for each facade style and one for everything plain, plus water tanks, antennas and the
+// street furniture further off drawn as instances, and apart from those the street furniture nearer the tower. `sharp`
+// is the anisotropic filtering for the facades.
+function city(width: number, depth: number, sharp: number, light: Daylight) {
+  const parts = cityParts(width, depth);
+  const { plain, facades, tanks, antennas } = parts;
+  const near = (piece: Piece) => beforeTheBuildings(width, depth, piece.matrix.elements[12], piece.matrix.elements[14]);
+  const [trees, benches, cars] = [parts.trees, parts.benches, parts.cars].map(list => list.filter(piece => !near(piece)));
+  const models = [TREE(), BENCH(), CAR()];
+  const nearby = street([[models[0], parts.trees.filter(near)], [models[1], parts.benches.filter(near)], [models[2], parts.cars.filter(near)]], light);
   const meshes: THREE.Object3D[] = [new THREE.Mesh(plain.geometry(false), new THREE.MeshLambertMaterial({ vertexColors: true }))];
   const textures = facadeTextures(sharp);
   for (const style of [...FACADE_STYLES, 'shop'] as const) {
@@ -402,7 +449,7 @@ function city(width: number, depth: number, sharp: number) {
     instances.computeBoundingSphere();
     meshes.push(instances);
   }
-  for (const [geometry, pieces] of [[TREE(), trees], [BENCH(), benches], [CAR(), cars]] as const) {
+  for (const [geometry, pieces] of [[models[0], trees], [models[1], benches], [models[2], cars]] as const) {
     const instances = new THREE.InstancedMesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }), pieces.length);
     pieces.forEach(({ matrix, color }, i) => {
       instances.setMatrixAt(i, matrix);
@@ -411,7 +458,7 @@ function city(width: number, depth: number, sharp: number) {
     instances.computeBoundingSphere();
     meshes.push(instances);
   }
-  return meshes;
+  return { meshes, nearby };
 }
 
 // The building's own facade, from the street up to its roof, just outside its outer walls, with a band of windows on
@@ -469,6 +516,7 @@ function windowMaterial(views: THREE.Texture, centre: THREE.Vector3, width: numb
       reach: { value: new THREE.Vector2(width / 2 + GAP, depth / 2 + GAP) },
       tint: { value: new THREE.Color('#e9f1f5') },
     },
+
     vertexShader: `
       varying vec3 vWorld;
       void main() {
@@ -498,16 +546,54 @@ function windowMaterial(views: THREE.Texture, centre: THREE.Vector3, width: numb
   });
 }
 
-export function createOutdoors(scene: THREE.Scene, width: number, depth: number, top: number, sharp = 1) {
+// A window here is a pane just inside a solid wall, so nothing outside could show through it. Once everything else is
+// drawn, the panes are drawn twice more, unseen. MARK sets the stencil wherever a pane is the nearest thing on screen;
+// OPEN then sets the depth as far as it goes in just those pixels, which opens them. (OPEN cannot test the depth
+// itself: the depth it writes is the one it would be tested with.) The street furniture before the buildings, drawn
+// after that, shows in them and nowhere else, since everywhere else the walls and what is in the room are nearer. The
+// renderer needs a stencil buffer for this.
+const MARK = new THREE.ShaderMaterial({
+  // The same transform as the glass, and a nudge towards the camera, so it passes wherever the glass is nearest.
+  vertexShader: 'void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }',
+  colorWrite: false,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -4,
+  stencilWrite: true,
+  stencilRef: 1,
+  stencilFunc: THREE.AlwaysStencilFunc,
+  stencilZPass: THREE.ReplaceStencilOp,
+});
+const OPEN = new THREE.ShaderMaterial({
+  vertexShader: 'void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'void main() { gl_FragDepth = 1.0; gl_FragColor = vec4(0.0); }',
+  colorWrite: false,
+  depthFunc: THREE.AlwaysDepth,
+  stencilWrite: true,
+  stencilRef: 1,
+  stencilFunc: THREE.EqualStencilFunc,
+  stencilZPass: THREE.ZeroStencilOp,
+});
+// The order in which the openings and the street furniture are drawn, after everything else that is solid.
+export const DRAW_MARK = 10;
+export const DRAW_OPEN = 11;
+const DRAW_STREET = 12;
+
+export function createOutdoors(scene: THREE.Scene, width: number, depth: number, top: number, light: Daylight, sharp = 1) {
   const dome = sky();
-  const town = city(width, depth, sharp);
+  const { meshes: town, nearby } = city(width, depth, sharp, light);
   const facade = ownFacade(width, depth, top);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2).translate(0, -DROP - 0.02, 0),
     new THREE.MeshLambertMaterial({ color: '#6c7669' }));
   const group = new THREE.Group();
   group.add(dome, ...town, facade, ground);
   group.visible = false;
-  scene.add(group);
+  // The street furniture before the buildings shows from indoors too, through the windows: it is not in the group.
+  nearby.matrixAutoUpdate = false;
+  nearby.renderOrder = DRAW_STREET;
+  scene.add(group, nearby);
   const views = new THREE.WebGLCubeRenderTarget(VIEW_PIXELS, {
     colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
   });
@@ -523,9 +609,17 @@ export function createOutdoors(scene: THREE.Scene, width: number, depth: number,
     update(open: boolean, at: THREE.Vector3) {
       group.visible = open;
       if (open) dome.position.copy(at);
+      const haze = nearby.material as THREE.MeshBasicMaterial;
+      if (haze.fog !== open) {
+        haze.fog = open;
+        haze.needsUpdate = true;
+      }
     },
     // The material for the outside window panes: the view, seen straight through (a refraction that does not bend).
     window: windowMaterial(views.texture, centre, width, depth),
+    // The materials that open the panes, for a copy of each pane drawn at DRAW_MARK and another at DRAW_OPEN.
+    mark: MARK,
+    open: OPEN,
     // Draws the view from `height`, with only the outdoors and the lights showing, as they are lit on the roof, then
     // puts everything back.
     paintViews(renderer: THREE.WebGLRenderer, height: number) {

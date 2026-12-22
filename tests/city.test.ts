@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cityParts } from '../packages/client/src/outdoors';
+import { beforeTheBuildings, cityParts } from '../packages/client/src/outdoors';
 
 // The Office Tower's plan, which its rooftop's city is built round.
 const [WIDTH, DEPTH] = [60, 40];
@@ -74,6 +74,17 @@ describe('the city round the Office Tower', () => {
       const [x, z] = at(piece);
       expect(Math.min(offRoad(x), offRoad(z))).toBeGreaterThan(6);
     }
+  });
+
+  it('keeps every building out of the space before the first row, where the windows\' view meets the pavement', () => {
+    // Footprints carry 1.2 m for awnings and balconies; the walls themselves are what the view takes as the first row.
+    for (const [x0, z0, x1, z1] of footprints) {
+      const corners = [[x0 + 1.2, z0 + 1.2], [x1 - 1.2, z0 + 1.2], [x1 - 1.2, z1 - 1.2], [x0 + 1.2, z1 - 1.2]];
+      const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+      expect([...corners, [cx, cz]].some(([x, z]) => beforeTheBuildings(WIDTH, DEPTH, x, z))).toBe(false);
+    }
+    // And some street furniture stands there, which is drawn for real.
+    expect([...trees, ...cars].some(({ matrix }) => beforeTheBuildings(WIDTH, DEPTH, matrix.elements[12], matrix.elements[14]))).toBe(true);
   });
 
   it('stays within its budget of triangles', () => {

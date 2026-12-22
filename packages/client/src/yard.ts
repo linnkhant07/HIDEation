@@ -11,7 +11,7 @@ import { drawnTexture } from './images';
 import { createPictures } from './pictures';
 import { createPlans } from './plans';
 import { createWalls } from './walls';
-import { OUTDOOR_FAR, OUTDOOR_FOG, createOutdoors } from './outdoors';
+import { DRAW_MARK, DRAW_OPEN, OUTDOOR_FAR, OUTDOOR_FOG, createOutdoors } from './outdoors';
 import { createLockerViews } from './locker-view';
 import { createAim, createPlayerAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
@@ -126,7 +126,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   scene.background = indoorBackground;
   scene.fog = indoorFog;
   const camera = new THREE.PerspectiveCamera(PLAYER_FOV, 1, 0.05, 100);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // The stencil opens the outside windows for what is drawn for real beyond them (see outdoors.ts).
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   renderer.domElement.setAttribute('aria-label', `${map.name} 3D view`);
   host.append(renderer.domElement);
@@ -139,7 +140,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   // Outdoors (a rooftop, from `map.sky.from` up): the sun casts shadows there, from the rooftop's objects onto the deck only.
   // The light keeps its direction, so nothing indoors looks different.
   const sky = map.sky;
-  const outdoors = sky ? createOutdoors(scene, 60, 40, sky.from, Math.min(8, renderer.capabilities.getMaxAnisotropy())) : undefined;
+  const daylight = { sun: sun.color, sunIntensity: ROOF_SUN, sunFrom: new THREE.Vector3(-7, 14, 10), sky: fill.color, ground: fill.groundColor, fillIntensity: ROOF_FILL };
+  const outdoors = sky ? createOutdoors(scene, 60, 40, sky.from, daylight, Math.min(8, renderer.capabilities.getMaxAnisotropy())) : undefined;
   if (sky) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -236,7 +238,14 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   }
   if (outdoors) {
     for (const [key, parts] of panes) {
-      block(new THREE.Mesh(mergeGeometries(parts), outdoors.window), key, false);
+      const geometry = mergeGeometries(parts);
+      block(new THREE.Mesh(geometry, outdoors.window), key, false);
+      // The same panes twice more, which open them for the street furniture outside to show through.
+      for (const [material, order] of [[outdoors.mark, DRAW_MARK], [outdoors.open, DRAW_OPEN]] as const) {
+        const opening = new THREE.Mesh(geometry, material);
+        opening.renderOrder = order;
+        block(opening, key, false);
+      }
       for (const part of parts) part.dispose();
     }
   }
