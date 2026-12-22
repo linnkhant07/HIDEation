@@ -125,6 +125,8 @@ const MATERIALS: Readonly<Record<string, Material>> = {
   'small-ceramic': { size: 1.6, roughness: 0.35, draw: tiles(8, '#d3dcda', '#a9b5b3', { gap: 3, second: '#c6d2d0', vary: 0.05 }) },
   'access-floor': { size: 2.4, roughness: 0.7, draw: tiles(4, '#646c77', '#4b525b', { gap: 3, vary: 0.05, detail: specks(120, 0.3) }) },
   'vinyl-plank': { size: 2, roughness: 0.65, draw: boards(10, ['#a88a66', '#b19470', '#9f815e', '#ab8f6c']) },
+  // The stairwells' landings, in the same dark stone as the steps.
+  'stair-stone': { size: 2, roughness: 0.85, draw: tiles(2, '#625c55', '#4f4a44', { gap: 3, vary: 0.06, detail: specks(120, 0.2) }) },
   'slate-tile': { size: 2.4, roughness: 0.85, draw: tiles(4, '#6d605e', '#554a49', { gap: 3, vary: 0.12, detail: specks(50, 0.25) }) },
   'garden-stone': { size: 2.4, roughness: 0.95, draw: tiles(3, '#8b9379', '#69745a', { gap: 8, vary: 0.12, detail: specks(80, 0.3) }) },
   // Rooftop: large light concrete pavers on the open deck, and timber decking under the pergola.

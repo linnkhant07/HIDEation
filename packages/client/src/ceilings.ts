@@ -58,12 +58,14 @@ export const createCeilings = (ceilings: readonly MapFloor[], anisotropy: number
 
 // The smooth undersides of stairs, as one mesh. Sloped parts are a little lighter than flat ones, so the two can be told apart.
 export function createSlopes(slopes: readonly MapSlope[], anisotropy: number): THREE.Mesh[] {
-  const quad = ({ from, to, width }: MapSlope, up: boolean) => {
+  const quad = ({ from, to, width, upright }: MapSlope, up: boolean) => {
     const [a, b] = [new THREE.Vector3(from.x, from.y, from.z), new THREE.Vector3(to.x, to.y, to.z)];
     const along = b.clone().sub(a);
-    const across = new THREE.Vector3(-along.z, 0, along.x).normalize().multiplyScalar(width / 2);
     const part = new THREE.BufferGeometry();
-    const corners = [a.clone().sub(across), a.clone().add(across), b.clone().sub(across), b.clone().add(across)];
+    // Upright: from the bottom edge straight up. Flat: across either side of the line from `from` to `to`.
+    const across = upright ? new THREE.Vector3(0, width, 0) : new THREE.Vector3(-along.z, 0, along.x).normalize().multiplyScalar(width / 2);
+    const corners = upright ? [a, a.clone().add(across), b, b.clone().add(across)]
+      : [a.clone().sub(across), a.clone().add(across), b.clone().sub(across), b.clone().add(across)];
     part.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(point => point.toArray()), 3));
     // Facing up, or facing down.
     part.setIndex(up ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3]);
@@ -86,7 +88,7 @@ export function createSlopes(slopes: readonly MapSlope[], anisotropy: number): T
     }), new THREE.MeshBasicMaterial({ map, vertexColors: true }), 'stair-undersides'));
   }
   // Tilted panels, in their own colours and lit like any surface.
-  const panels = slopes.filter(slope => slope.color);
+  const panels = slopes.filter(slope => slope.color && !slope.upright);
   if (panels.length) {
     const mesh = joined(panels.map(slope => {
       const { part } = quad(slope, true);
@@ -98,6 +100,19 @@ export function createSlopes(slopes: readonly MapSlope[], anisotropy: number): T
     }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide }), 'panels');
     mesh.castShadow = true;
     meshes.push(mesh);
+  }
+  // Upright bands on walls, such as skirting up a flight of stairs: matte, like the map's boxes, so a band and the board
+  // it meets look the same.
+  const bands = slopes.filter(slope => slope.color && slope.upright);
+  if (bands.length) {
+    meshes.push(joined(bands.map(slope => {
+      const { part } = quad(slope, true);
+      const { r, g, b } = new THREE.Color(slope.color);
+      part.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: 4 }, () => [r, g, b]).flat(), 3));
+      part.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
+      part.computeVertexNormals();
+      return part;
+    }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), 'bands'));
   }
   return meshes;
 }

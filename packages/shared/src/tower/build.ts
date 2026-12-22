@@ -222,8 +222,13 @@ export function buildWalls(floor: number, rooms: readonly RoomPlan[], style: Wal
       const first = x > 0 && !across(x - 1, z) ? WALL / 2 : 0;
       const last = end < NX && !across(end, z) ? WALL / 2 : 0;
       run('x', z * GRID, x * GRID - first, end * GRID + last, kind);
-      // The end of the wall, where it turns a corner.
-      const tip = (side: 1 | -1, x2: number, beyond: number) => panel(kind === 3 ? inJail : finish(rooms[cell(beyond, z)]), 'z', side, x2, z * GRID - WALL / 2, z * GRID + WALL / 2, 0, ROOM_H);
+      // The end of the wall, where it turns a corner. The skirting goes round the corner piece on every side, so it meets the
+      // skirting of the wall that carries on from it, and wraps a wall's free end.
+      const tip = (side: 1 | -1, x2: number, beyond: number) => {
+        panel(kind === 3 ? inJail : finish(rooms[cell(beyond, z)]), 'z', side, x2, z * GRID - WALL / 2, z * GRID + WALL / 2, 0, ROOM_H);
+        const thick = WALL + 0.03;
+        out.decor.push(box(`f${floor}-skirting-corner-${x2}-${z}`, x2 - side * WALL / 2, y0 + 0.06, z * GRID, thick, 0.12, thick, kind === 3 ? '#5c211d' : style.trim));
+      };
       if (first) tip(-1, x * GRID - first, x - 1);
       if (last) tip(1, end * GRID + last, end);
     }

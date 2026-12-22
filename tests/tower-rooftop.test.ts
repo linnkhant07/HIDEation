@@ -251,4 +251,22 @@ describe('the rooftop', () => {
     const glow = decor.filter(box => box.look === 'glow' && box.center.y > R);
     for (const part of ['lamp-post', 'canopy-light', 'string-lights', 'door-light']) expect(glow.some(box => box.id.includes(part)), part).toBe(true);
   });
+
+  it('meets cleanly at every corner: hazard stripes in an L and parapet copings in one straight edge, none overlapping', () => {
+    const stripes = decor.filter(box => box.id.startsWith('r-hazard-'));
+    const copings = decor.filter(box => box.id.startsWith('r-parapet-') && box.id.endsWith('-coping'));
+    for (const group of [stripes, copings]) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+      expect(overlap(group[i], group[j], 1e-6), `${group[i].id} and ${group[j].id}`).toBe(false);
+    }
+    const covering = (group: readonly Box[], x: number, y: number, z: number) => group.filter(box => holds(box, at(x, y, z))).length;
+    const top = R + TOWER_PARAPET + 0.025;
+    for (const [x, z, sx, sz] of [[0, 0, 1, 1], [PLAN_W, 0, -1, 1], [0, PLAN_D, 1, -1], [PLAN_W, PLAN_D, -1, -1]]) {
+      // The stripe's corner, and either arm of the L just beyond it, are each covered once.
+      for (const [u, v] of [[0.38, 0.38], [0.38, 0.6], [0.6, 0.38]]) expect(covering(stripes, x + sx * u, R + 0.01, z + sz * v), `stripe at ${x}, ${z}`).toBe(1);
+      // The coping reaches the outer corner of the parapet, overhang and all, and its two arms are one line.
+      for (const [u, v] of [[-0.63, -0.63], [-0.63, 0.5], [0.5, -0.63], [0.03, 0.03]]) expect(covering(copings, x + sx * u, top, z + sz * v), `coping at ${x}, ${z}`).toBe(1);
+      expect(covering(copings, x - sx * 0.66, top, z - sz * 0.3), `coping edge at ${x}, ${z}`).toBe(0);
+      expect(covering(copings, x - sx * 0.3, top, z - sz * 0.66), `coping edge at ${x}, ${z}`).toBe(0);
+    }
+  });
 });

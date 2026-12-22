@@ -288,7 +288,16 @@ describe.each(BUILT)('floor %i', floor => {
   });
 
   it('covers the whole floor once, apart from the stairs and elevators', () => {
-    const covers = TOWER_MAP.floors!.filter(cover => here(cover.center.y));
+    const covers = TOWER_MAP.floors!.filter(cover => here(cover.center.y) && cover.material !== 'stair-stone');
+    // Each stairwell's way in, and its half landing, has its own stone floor, inside the stairwell.
+    const stairs = TOWER_MAP.floors!.filter(cover => here(cover.center.y) && cover.material === 'stair-stone');
+    expect(stairs.map(cover => cover.id).sort()).toEqual(['east', 'main', 'west'].flatMap(id => ['flat', 'half', 'landing', 'turn'].map(part => `f${floor}-stairs-${id}-${part}-floor`)));
+    // A half landing's floor lies on it, just above its top, and covers it from wall to wall.
+    for (const cover of stairs.filter(entry => entry.id.endsWith('-half-floor'))) {
+      const landing = TOWER_MAP.solids.find(b => b.id === cover.id.replace(/^f(\d)-stairs-(\w+)-half-floor$/, 'stairs-$2-$1-half'))!;
+      expect(cover.center.y - (landing.center.y + landing.size.y / 2), cover.id).toBeCloseTo(0.01, 6);
+      expect([cover.width, cover.depth], cover.id).toEqual([landing.size.x, landing.size.z].map(v => expect.closeTo(v, 6)));
+    }
     const cells = planCells(rooms);
     for (let z = 0; z < PLAN_D * 2; z++) for (let x = 0; x < PLAN_W * 2; x++) {
       const p = at(x / 2 + 0.25, 0, z / 2 + 0.25);
@@ -370,6 +379,45 @@ describe.each(BUILT)('floor %i', floor => {
       }
     }
     expect(beside).toBeGreaterThan(0);
+  });
+
+  it('runs skirting along every face of every wall at floor level, round corners, stopping only at doorways and where the floor ends', () => {
+    const y = y0 + 0.06;
+    const inside = (b: Box, p: Vec3, grow = 0) => (['x', 'y', 'z'] as const).every(axis => Math.abs(p[axis] - b.center[axis]) <= b.size[axis] / 2 + grow);
+    // Floor, or a step level with it, just under a point: none over the stairs coming up from below.
+    const floored = (p: Vec3) => TOWER_MAP.solids.some(b => inside(b, { ...p, y: y0 - 0.02 }));
+    const walls = floorSolids.filter(b => /^f\d-wall-/.test(b.id) && inside(b, { ...b.center, y }));
+    const low = floorSolids.filter(b => inside(b, { ...b.center, y }));
+    const skirting = TOWER_MAP.decor!.filter(b => b.id.startsWith(`f${floor}-skirting`));
+    const ways = TOWER_MAP.plans![floor - 1].ways;
+    // Beside a gap in the wall: the side of a doorway, where skirting stops.
+    const byWay = (p: Vec3) => ways.some(way => {
+      const [along, across] = way.axis === 'x' ? [p.x + PLAN_W / 2, p.z + PLAN_D / 2] : [p.z + PLAN_D / 2, p.x + PLAN_W / 2];
+      return Math.abs(across - way.line) < 0.3 && Math.abs(Math.abs(along - way.center) - way.width / 2) < 0.2;
+    });
+    const bare: string[] = [];
+    const near = (wall: Box, boxes: readonly Box[]) => boxes.filter(b => (['x', 'z'] as const).every(axis => Math.abs(b.center[axis] - wall.center[axis]) < (b.size[axis] + wall.size[axis]) / 2 + 0.05));
+    for (const wall of walls) for (const [axis, other] of [['x', 'z'], ['z', 'x']] as const) for (const side of [-1, 1]) {
+      const [solid, skirt] = [near(wall, low), near(wall, skirting)];
+      for (let t = 0.03; t < wall.size[axis] - 0.03; t += 0.05) {
+        const p = { ...wall.center, y, [axis]: wall.center[axis] - wall.size[axis] / 2 + t, [other]: wall.center[other] + side * (wall.size[other] / 2 + 0.008) } as Vec3;
+        if (solid.some(b => inside(b, p)) || skirt.some(b => inside(b, p, 0.001)) || byWay(p) || !floored(p)) continue;
+        bare.push(`${wall.id} ${other}${side > 0 ? '+' : '-'} at ${(p.x + PLAN_W / 2).toFixed(2)}, ${(p.z + PLAN_D / 2).toFixed(2)}`);
+        break;
+      }
+    }
+    expect(bare).toEqual([]);
+    // And no skirting hangs over open air: every board at floor level has floor, a wall or a step under all of it.
+    const floating = skirting.filter(b => Math.abs(b.center.y - y) < 1e-6).filter(b => {
+      const [axis, other] = b.size.x >= b.size.z ? ['x', 'z'] as const : ['z', 'x'] as const;
+      // Along the board, under both of its faces.
+      for (let t = 0.01; t < b.size[axis] - 0.01; t += 0.05) for (const side of [-1, 1]) {
+        const p = { ...b.center, [axis]: b.center[axis] - b.size[axis] / 2 + t, [other]: b.center[other] + side * (b.size[other] / 2 - 0.004) } as Vec3;
+        if (!floored(p)) return true;
+      }
+      return false;
+    }).map(b => b.id);
+    expect(floating).toEqual([]);
   });
 
   it('mounts every fire extinguisher flat on a solid wall, at one height, clear of doors, signs and furniture', () => {
@@ -491,7 +539,7 @@ it('hangs every camera in open air with a clear view, and puts each monitor with
 });
 
 it('hides the steps from below with one smooth slope per flight, flush with the landings and high above the stairs beneath', () => {
-  const slopes = TOWER_MAP.slopes!.filter(slope => slope.id.startsWith('stairs-'));
+  const slopes = TOWER_MAP.slopes!.filter(slope => slope.id.startsWith('stairs-') && slope.id.includes('-under-'));
   // Two flights and a landing, on three staircases, for floors 2 to 5 (the last up to the roof): every flight with another one under it.
   expect(slopes).toHaveLength(36);
   const steps = solids.filter(solid => /^stairs-(main|west|east)-\d-(up|on|half)/.test(solid.id));
@@ -514,11 +562,47 @@ it('hides the steps from below with one smooth slope per flight, flush with the 
         // Below that step's own underside, so no step shows through, and inside the stairwell's width.
         expect(step, `${stairs} ${floor} ${part} at ${t}`).toBeDefined();
         expect(step.center.y - step.size.y / 2 - p.y).toBeGreaterThan(0.01);
-        // Room to stand and jump on the stairs underneath.
-        const under = below.find(over)!;
-        expect(p.y - (under.center.y + under.size.y / 2)).toBeGreaterThan(3.3);
+        // Room to stand and jump on the stairs underneath, or on the floor under the flat tread at the foot of a flight up.
+        const under = below.find(over);
+        expect(p.y - (under ? under.center.y + under.size.y / 2 : floorY(floor - 1))).toBeGreaterThan(3.3);
       }
     }
+  }
+});
+
+it('faces the last riser of every flight up to a floor in the steps’ stone, over the edge of that floor’s slab', () => {
+  for (const stairs of ['main', 'west', 'east']) for (let floor = 1; floor <= 5; floor++) {
+    const riser = TOWER_MAP.decor!.find(box => box.id === `stairs-${stairs}-${floor}-on-last-riser`);
+    const step = solids.find(box => box.id === `stairs-${stairs}-${floor}-on-1`)!;
+    expect(riser, `${stairs} ${floor}`).toBeDefined();
+    expect(riser!.color, `${stairs} ${floor}`).toBe(step.color);
+    // From the top of the last step up to the floor it comes onto.
+    expect(riser!.center.y - riser!.size.y / 2, `${stairs} ${floor}`).toBeCloseTo(floorY(floor + 1) - 0.2, 6);
+    expect(riser!.center.y + riser!.size.y / 2, `${stairs} ${floor}`).toBeCloseTo(floorY(floor + 1), 6);
+  }
+});
+
+it('runs skirting up beside every flight in one straight band, meeting the landings’ skirting at its top line at both ends', () => {
+  const bands = TOWER_MAP.slopes!.filter(slope => slope.upright && slope.id.startsWith('stairs-'));
+  // Three staircases, two flights each, from every floor (the last pair up to the roof), on the outer wall and on the spine
+  // between the flights.
+  expect(bands).toHaveLength(3 * 2 * 5 * 2);
+  for (const stairs of ['main', 'west', 'east']) for (let floor = 1; floor <= 5; floor++) for (const part of ['up', 'on', 'up-spine', 'on-spine']) {
+    expect(bands.some(band => band.id === `stairs-${stairs}-${floor}-${part}-skirting`), `${stairs} ${floor} ${part}`).toBe(true);
+  }
+  const tops = TOWER_MAP.decor!.filter(box => box.id.includes('skirting')).map(box => box.center.y + box.size.y / 2);
+  for (const band of bands) {
+    // Rising 0.2 m per tread, like the steps, and standing 12 cm above the line of their front edges.
+    const run = Math.hypot(band.to.x - band.from.x, band.to.z - band.from.z);
+    const rise = band.to.y - band.from.y;
+    // Ten treads: the flat one at the foot of the flight and the nine it climbs.
+    const treads = 10;
+    expect([0.4, 0.5].some(tread => Math.abs(run - treads * tread) < 1e-6), `${band.id}: as long as its flight`).toBe(true);
+    expect(rise, band.id).toBeCloseTo(treads * 0.2, 6);
+    expect(band.width, band.id).toBeCloseTo(0.32, 6);
+    // Both ends of its top come exactly to the top of a flat skirting board, but where a spine band starts at the spine's end.
+    const ends = [band.from, band.to];
+    for (const end of ends) expect(tops.some(top => Math.abs(top - (end.y + band.width)) < 1e-6), `${band.id} meets the skirting`).toBe(true);
   }
 });
 
@@ -569,6 +653,8 @@ it('numbers every staircase on every floor and the roof: FLOOR n inside, a large
     const left = { main: ox < 37, west: oz > 20.5, east: oz < 18.5 }[stairs];
     expect(left, `${where}: corridor number left of the doorway`).toBe(true);
     expect(Math.abs(reach(outer, 1) - reach(outer, -1)) < 0.08 || Math.min(reach(outer, 1), reach(outer, -1)) > outer.width / 2, `${where}: corridor number on its wall`).toBe(true);
+    // In the corridor the number stands alone: no "Floor n" sign anywhere outside a stairwell.
+    expect(TOWER_MAP.signs!.filter(entry => entry.id.startsWith(`f${floor}-`) && /^floor\s/i.test(entry.text) && !entry.id.startsWith(`f${floor}-stairs-`)).map(entry => entry.id), where).toEqual([]);
     // The half landing on the way up to this floor: the far wall, in its middle.
     const landing = TOWER_MAP.signs!.find(entry => entry.id === `f${floor}-stairs-${stairs}-landing`);
     if (floor === 1) { expect(landing, where).toBeUndefined(); continue; }

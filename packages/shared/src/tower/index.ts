@@ -1,7 +1,7 @@
 import type { HuntMap } from '../hunt.js';
 import { FLOOR_COUNT, at, buildWalls, floorY, parts } from './build.js';
 import type { RoomPlan } from './build.js';
-import { CORE, ROOF_Y, TOWER_ELEVATORS, buildShell, dressFloor, floorSigns, mountCamera } from './core.js';
+import { CORE, ROOF_LEVEL, ROOF_Y, TOWER_ELEVATORS, buildShell, dressFloor, dressLifts, fitStairSkirting, floorSigns, mountCamera, stairFloors } from './core.js';
 import { FLOOR_1_CAMERAS, FLOOR_1_MONITORS, FLOOR_1_ROOMS, furnishFloor1 } from './floor-1.js';
 import { FLOOR_2_CAMERAS, FLOOR_2_ROOMS, furnishFloor2 } from './floor-2.js';
 import { FLOOR_3_CAMERAS, FLOOR_3_ROOMS, furnishFloor3 } from './floor-3.js';
@@ -48,6 +48,8 @@ FLOOR_3_CAMERAS.forEach(camera => mountCamera(3, camera, built));
 FLOOR_4_CAMERAS.forEach(camera => mountCamera(4, camera, built));
 FLOOR_5_CAMERAS.forEach(camera => mountCamera(5, camera, built));
 buildRooftop(built);
+for (let level = 1; level <= ROOF_LEVEL; level++) dressLifts(level, built);
+for (let level = 1; level <= ROOF_LEVEL; level++) fitStairSkirting(level, built);
 
 const ground = (x: number, z: number) => at(x, 0.06, z);
 const EXITS = [
@@ -67,7 +69,7 @@ export const TOWER_MAP: HuntMap = {
   signs: built.signs,
   pictures: TOWER_PICTURES,
   plans: PLANS,
-  floors: [...TOWER_PLANS.flatMap((rooms, index) => coverFloor(index + 1, rooms)), ...roofFloors()],
+  floors: [...TOWER_PLANS.flatMap((rooms, index) => [...coverFloor(index + 1, rooms), ...stairFloors(index + 1)]), ...roofFloors(), ...stairFloors(ROOF_LEVEL)],
   ceilings: [...TOWER_PLANS.flatMap((rooms, index) => coverCeiling(index + 1, rooms)), ...roofCeilings()],
   // From the rooftop up, the view is outdoors: sky, a city skyline and sun shadows.
   sky: { from: ROOF_Y },

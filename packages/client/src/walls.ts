@@ -57,6 +57,32 @@ const diamond = (color: string) => (pen: Pen, x: number, y: number, unit: number
   pen.strokeStyle = color; pen.lineWidth = 2;
   pen.beginPath(); pen.moveTo(x, y - unit / 2); pen.lineTo(x + unit / 2, y); pen.lineTo(x, y + unit / 2); pen.lineTo(x - unit / 2, y); pen.closePath(); pen.stroke();
 };
+// Large polished stone panels, stacked, with faint veins and fine joints, over a brushed steel plinth.
+const stone = (tones: readonly string[], vein: string, plinth: string): Draw => (pen, random, w) => {
+  const rows = [0.14, 1.25, 2.33, HIGH];
+  const across = 0.7;
+  for (let i = 0; i * across < w - 1e-6; i++) for (let r = 0; r < rows.length - 1; r++) {
+    const [x, bottom, top] = [i * across, rows[r], rows[r + 1]];
+    fill(pen, tones[Math.floor(random() * tones.length)], x, bottom, across, top);
+    // A few long soft veins across each panel.
+    pen.strokeStyle = vein;
+    for (let v = 0; v < 3; v++) {
+      pen.lineWidth = 1 + random() * 2;
+      pen.beginPath();
+      const y = TALL - (bottom + random() * (top - bottom)) * M;
+      pen.moveTo(x * M, y);
+      pen.bezierCurveTo((x + across * 0.3) * M, y - (random() - 0.5) * 120, (x + across * 0.7) * M, y - (random() - 0.5) * 120, (x + across) * M, y - (random() - 0.5) * 60);
+      pen.stroke();
+    }
+    fill(pen, 'rgba(0,0,0,0.55)', x, bottom, 0.006, top);
+    fill(pen, 'rgba(0,0,0,0.55)', x, top - 0.006, across, top);
+    fill(pen, 'rgba(255,255,255,0.07)', x + 0.006, bottom, 0.004, top - 0.006);
+  }
+  // The plinth: brushed steel, with a dark line along its top.
+  fill(pen, plinth, 0, 0, w, rows[0]);
+  for (let i = 0; i < w * 60; i++) { const y = random() * rows[0]; fill(pen, `rgba(255,255,255,${0.04 + random() * 0.08})`, 0, y, w, y + 1 / M); }
+  fill(pen, 'rgba(0,0,0,0.5)', 0, rows[0] - 0.008, w, rows[0]);
+};
 const lines = (back: string, colors: readonly string[]): Draw => (pen, random, w) => {
   paint(pen, random, w, back);
   const n = w * 5;
@@ -206,6 +232,7 @@ const MATERIALS: Readonly<Record<string, Finish>> = {
   'band-hazard': { size: 2, roughness: 0.8, draw: hazard },
   'wainscot': { size: 2, roughness: 0.7, draw: wainscot('#6b4a32', paper('#c9bd9f', 0.5, damask('#b5a682'))) },
   'mural': { size: 8, roughness: 0.9, draw: curves('#e4dccb', ['#e0b25c', '#d98058', '#5f9a93', '#2f5d62']) },
+  'lift-stone': { size: 1.4, roughness: 0.35, draw: stone(['#3b3f45', '#41454b', '#373b40', '#3e4248'], 'rgba(220, 225, 230, 0.07)', '#9aa1a8') },
   'stairwell': { size: 2, roughness: 0.95, draw: band('#b4b8b8', '#8f979b', '#5d666e', 1.2) },
   // Offices
   'paper-sage': { size: 2, roughness: 0.95, draw: paper('#b9c1aa', 0.25, (pen, x, y, unit) => { pen.fillStyle = '#a3ad92'; pen.beginPath(); pen.arc(x, y, unit * 0.09, 0, 7); pen.fill(); }) },

@@ -52,7 +52,9 @@ export type MapWall = Readonly<{
 // A flat strip from `from` to `to` (the middle of each end), `width` across, only drawn. Without `color` it is the plastered
 // underside of a flight of stairs, facing down. With one it faces up in that colour, as a tilted panel such as a solar
 // panel; whatever holds it up and stops players is ordinary solids.
-export type MapSlope = Readonly<{ id: string; from: Vec3; to: Vec3; width: number; color?: string }>;
+// A flat strip from `from` to `to`, `width` across, drawn on both sides only when it has a `color`. With `upright` it stands
+// straight up instead, `from` to `to` being its bottom edge and `width` its height: a sloping band on a wall.
+export type MapSlope = Readonly<{ id: string; from: Vec3; to: Vec3; width: number; color?: string; upright?: boolean }>;
 export type InteractionPoint = Readonly<{ id: string; label: string; position: Vec3; kind: 'toggle' }>;
 export type MapDefinition = Readonly<{
   id: string;

@@ -1,7 +1,7 @@
-import type { Box, MapSlope, MapWall } from '../contracts.js';
+import type { Box, MapFloor, MapSlope, MapWall } from '../contracts.js';
 import { cameraMount } from '../depth.js';
 import type { CameraAnchor } from '../depth.js';
-import { elevatorShaft } from '../elevators.js';
+import { CAR_DOOR_HEIGHT, CAR_DOOR_WIDTH, elevatorShaft } from '../elevators.js';
 import type { ElevatorSpec } from '../elevators.js';
 import { FLOOR_COUNT, PLAN_D, PLAN_W, ROOM_H, SLAB, STOREY_H, WALL, at, box, corridorAt, cutHole, floorY, hangSign, planCells } from './build.js';
 import type { Parts, Rect, RoomKind, RoomPlan } from './build.js';
@@ -16,7 +16,12 @@ export const ROOF_LEVEL = FLOOR_COUNT + 1;
 export const ROOF_Y = floorY(ROOF_LEVEL);
 export const HOUSE_TOP = ROOF_Y + ROOM_H;
 const CONCRETE = '#74787d';
-const STEP = '#8d959d';
+// The stairs: a dark warm stone, well apart from the stairwell's grey walls, with a pale strip on each tread's front edge
+// and skirting round each half landing, so the floor and the walls never run together.
+const STEP = '#5f5a54';
+const NOSING = '#cdbb84';
+// Near black: every skirting board inside a stairwell, on every floor and in the stair houses on the roof.
+const STAIR_TRIM = '#23272b';
 
 // The face of the elevators' landing wall, toward the lobby.
 const LIFT_FACE = 3;
@@ -103,6 +108,180 @@ const stairSize = ({ rect: [x0, z0, x1, z1], entry }: Stairs) => entry === 's' ?
 const inside = (s: Stairs) => ({ v0: WALL / 2, v1: stairSize(s).width - WALL / 2, end: stairSize(s).length });
 const stairHole = (s: Stairs): Rect => { const { v0, v1, end } = inside(s); return stairRect(s, s.landing, end, v0, v1); };
 
+// Skirting up the outer wall beside every flight: one straight band, 12 cm above each tread's front edge and parallel to
+// the flight, its bottom hidden by the steps. It starts one tread before the flight and stops one tread after it, where
+// its top comes down to, or up to, the top of the flat skirting on the landing, so the two meet in one line.
+const SKIRT = 0.12;
+// Clear of the wall's finish, so the two never flicker.
+const OFF_WALL = 0.012;
+function stairSkirting(s: Stairs): MapSlope[] {
+  const { v0, v1 } = inside(s);
+  const { width } = stairSize(s);
+  const [a, b] = [s.landing, s.landing + STEPS * s.tread];
+  const point = (u: number, v: number, y: number) => { const [x0, z0] = stairRect(s, u, u, v, v); return at(x0, y, z0); };
+  return FLOORS.flatMap(floor => {
+    const y = floorY(floor);
+    const band = (id: string, v: number, u0: number, y0: number, u1: number, y1: number): MapSlope =>
+      ({ id: `stairs-${s.id}-${floor}-${id}-skirting`, from: point(u0, v, y0), to: point(u1, v, y1), width: 0.2 + SKIRT, color: STAIR_TRIM, upright: true });
+    // The flight up to the half landing runs beside the v1 wall, and the flight on up beside the v0 wall.
+    const [t, rise] = [s.tread, 0.2];
+    const [upFace, onFace] = [width / 2 + SPINE / 2 + OFF_WALL, width / 2 - SPINE / 2 - OFF_WALL];
+    return [
+      band('up', v1 - OFF_WALL, a, y - rise, b, y + 2 - rise),
+      band('on', v0 + OFF_WALL, b, y + 2 - rise, a, y + 4 - rise),
+      // Both sides of the spine between the flights, which runs only from the foot of the flights to the half landing.
+      band('up-spine', upFace, a, y - rise, b, y + 2 - rise),
+      band('on-spine', onFace, b, y + 2 - rise, a, y + 4 - rise),
+    ];
+  });
+}
+
+// The strip along the front edge of every tread, and skirting along the three walls of every half landing.
+function stairTrim(s: Stairs): Box[] {
+  const { v0, v1, end } = inside(s);
+  const { width } = stairSize(s);
+  const [a, b] = [s.landing, s.landing + STEPS * s.tread];
+  const trim: Box[] = [];
+  const add = (id: string, u0: number, u1: number, w0: number, w1: number, bottom: number, top: number, color: string) => {
+    const [x0, z0, x1, z1] = stairRect(s, u0, u1, w0, w1);
+    trim.push(box(`stairs-${s.id}-${id}`, (x0 + x1) / 2, (bottom + top) / 2, (z0 + z1) / 2, x1 - x0, top - bottom, z1 - z0, color));
+  };
+  const EDGE = 0.05;
+  // In the stair house on the roof, along the foot of the wall at the top of the stairs, on its landing side and round its
+  // corner, to the skirting over the top tread beside the spine.
+  {
+    const [y, s0, face] = [floorY(ROOF_LEVEL), width / 2 - SPINE / 2, a - TOP_WALL];
+    add('top-wall-skirting', face - 0.03, face, s0 - 0.03, v1, y, y + SKIRT, STAIR_TRIM);
+    add('top-wall-skirting-side', face - 0.03, a, s0 - 0.03, s0, y, y + SKIRT, STAIR_TRIM);
+  }
+  // Round the spine's end at the foot of the flights, on every floor and in the stair house on the roof.
+  for (let level = 1; level <= ROOF_LEVEL; level++) {
+    const y = floorY(level);
+    // Beside the flat tread at the foot of the flight up, which the roof's stair houses do not have.
+    if (level <= FLOOR_COUNT) add(`${level}-spine-skirting-flat`, a - 0.03, a + s.tread, width / 2 + SPINE / 2, width / 2 + SPINE / 2 + 0.03, y, y + SKIRT, STAIR_TRIM);
+    add(`${level}-spine-skirting-foot`, a - 0.03, a, width / 2 - SPINE / 2 - 0.03, width / 2 + SPINE / 2 + 0.03, y, y + SKIRT, STAIR_TRIM);
+  }
+  for (const floor of FLOORS) {
+    const y = floorY(floor);
+    for (let i = 1; i <= STEPS; i++) {
+      const up = y + i * 0.2;
+      if (i < STEPS) add(`${floor}-up-${i}-nosing`, a + i * s.tread, a + i * s.tread + EDGE, width / 2 + SPINE / 2 + 0.02, v1 - 0.02, up, up + 0.006, NOSING);
+      const on = y + 2 + i * 0.2;
+      if (i < STEPS) add(`${floor}-on-${i}-nosing`, b - i * s.tread - EDGE, b - i * s.tread, v0 + 0.02, width / 2 - SPINE / 2 - 0.02, on, on + 0.006, NOSING);
+    }
+    // The last riser of the flight on up is the edge of the next floor's slab, where its opening for the stairs begins: a
+    // thin face over it in the steps' stone, so it matches the risers below it.
+    add(`${floor}-on-last-riser`, a, a + 0.006, v0, width / 2 - SPINE / 2, y + 3.8, y + 4, STEP);
+    const half = y + 2;
+    // The far wall is the building's outer wall, whose inner face is the plan's edge.
+    const far = end;
+    add(`${floor}-half-skirting-far`, far - 0.03, far, v0, v1, half, half + SKIRT, STAIR_TRIM);
+    add(`${floor}-half-skirting-a`, b, far - 0.03, v0, v0 + 0.03, half, half + SKIRT, STAIR_TRIM);
+    add(`${floor}-half-skirting-b`, b, far - 0.03, v1 - 0.03, v1, half, half + SKIRT, STAIR_TRIM);
+    // Round the spine's end on the half landing.
+    const [s0, s1] = [width / 2 - SPINE / 2, width / 2 + SPINE / 2];
+    add(`${floor}-spine-skirting-end`, b, b + 0.03, s0 - 0.03, s1 + 0.03, half, half + SKIRT, STAIR_TRIM);
+  }
+  return trim;
+}
+
+// The elevators' landing wall, on every level: dark stone panels from the floor to the ceiling, round the two doorways,
+// with a brushed steel frame round each door. The doors, displays and buttons are drawn by the client.
+export function dressLifts(level: number, out: Parts) {
+  const y0 = floorY(level);
+  const doors = TOWER_ELEVATORS.map(spec => spec.x + PLAN_W / 2);
+  const half = CAR_DOOR_WIDTH / 2;
+  const [x0, x1] = [27 + WALL / 2, 34 - WALL / 2];
+  const face = (id: string, from: number, until: number, bottom: number, top: number) => out.walls.push({
+    id: `f${level}-lift-wall-${id}`, material: 'lift-stone', center: at((from + until) / 2, y0 + (bottom + top) / 2, LIFT_FACE + 0.004),
+    facing: { x: 0, z: 1 }, width: until - from, height: top - bottom, up: bottom,
+  });
+  const edges = [x0, ...doors.flatMap(x => [x - half, x + half]), x1];
+  for (let i = 0; i < edges.length; i += 2) face(`${i / 2}`, edges[i], edges[i + 1], 0, ROOM_H);
+  doors.forEach((x, i) => {
+    face(`over-${i}`, x - half, x + half, CAR_DOOR_HEIGHT, ROOM_H);
+    const frame = (part: string, from: number, until: number, bottom: number, top: number) =>
+      out.decor.push(box(`f${level}-lift-frame-${i}-${part}`, (from + until) / 2, y0 + (bottom + top) / 2, LIFT_FACE + 0.015, until - from, top - bottom, 0.03, '#b7bec5'));
+    frame('left', x - half - FRAME, x - half, 0, CAR_DOOR_HEIGHT + FRAME);
+    frame('right', x + half, x + half + FRAME, 0, CAR_DOOR_HEIGHT + FRAME);
+    frame('head', x - half, x + half, CAR_DOOR_HEIGHT, CAR_DOOR_HEIGHT + FRAME);
+  });
+}
+const FRAME = 0.08;
+
+// The skirting buildWalls runs along a stairwell's walls on one level, refitted: its inside face turns near black, and
+// stops where the floor does, so none floats over the stairs coming up from below. It is kept on the entry landing and,
+// above floor 1, on the top tread of the flight coming up, which is level with the floor; the band up each flight meets
+// it there (see stairSkirting). The outer face, in the room or corridor beside the stairwell, is left as it was.
+export function fitStairSkirting(level: number, out: Parts) {
+  const y = floorY(level) + 0.06;
+  const zones = STAIRS.map(s => {
+    const { v0, end } = inside(s);
+    const { width } = stairSize(s);
+    const room = stairRect(s, WALL / 2, end, v0, inside(s).v1);
+    const hole = level > 1 ? stairHole(s) : undefined;
+    // The flat tread level with the floor before the flight up, which the roof's stair houses do not have.
+    const tread = level > 1 && level <= FLOOR_COUNT ? stairRect(s, s.landing, s.landing + s.tread, width / 2 + SPINE / 2, inside(s).v1) : undefined;
+    return { room, hole, tread };
+  });
+  const refit: Box[] = [];
+  for (const board of out.decor) {
+    if (!board.id.startsWith(`f${level}-skirting-`) || Math.abs(board.center.y - y) > 1e-6) { refit.push(board); continue; }
+    const { center, size } = board;
+    const [cx, cz] = [center.x + PLAN_W / 2, center.z + PLAN_D / 2];
+    const whole: Rect = [cx - size.x / 2, cz - size.z / 2, cx + size.x / 2, cz + size.z / 2];
+    if (!zones.some(({ room }) => overlapOf(whole, room))) { refit.push(board); continue; }
+    let keep: Rect[] = [whole];
+    const inner: Rect[] = [];
+    for (const { room, hole, tread } of zones) {
+      const inRoom = keep.map(piece => overlapOf(piece, room)).filter((piece): piece is Rect => !!piece);
+      keep = keep.flatMap(piece => cutOut(piece, room));
+      for (const piece of inRoom) {
+        if (!hole) { inner.push(piece); continue; }
+        inner.push(...cutOut(piece, hole));
+        const top = tread && overlapOf(piece, tread);
+        if (top) inner.push(top);
+      }
+    }
+    const piece = (id: string, [x0, z0, x1, z1]: Rect, color: string) => box(id, (x0 + x1) / 2, center.y, (z0 + z1) / 2, x1 - x0, size.y, z1 - z0, color);
+    keep.forEach((rect, i) => refit.push(piece(`${board.id}-${i}`, rect, board.color)));
+    inner.forEach((rect, i) => refit.push(piece(`${board.id}-stairs-${i}`, rect, STAIR_TRIM)));
+  }
+  out.decor.splice(0, out.decor.length, ...refit);
+}
+const overlapOf = ([a0, b0, a1, b1]: Rect, [c0, d0, c1, d1]: Rect): Rect | undefined => {
+  const r: Rect = [Math.max(a0, c0), Math.max(b0, d0), Math.min(a1, c1), Math.min(b1, d1)];
+  return r[2] - r[0] > 1e-4 && r[3] - r[1] > 1e-4 ? r : undefined;
+};
+// What is left of `piece` with `cut` taken out of it: up to four rectangles.
+const cutOut = (piece: Rect, cut: Rect): Rect[] => {
+  const o = overlapOf(piece, cut);
+  if (!o) return [piece];
+  const [x0, z0, x1, z1] = piece;
+  return ([[x0, z0, o[0], z1], [o[2], z0, x1, z1], [o[0], z0, o[2], o[1]], [o[0], o[3], o[2], z1]] as Rect[])
+    .filter(([a, b, c, d]) => c - a > 1e-4 && d - b > 1e-4);
+};
+
+// The tiled stone floor inside each stairwell's way in, on every floor and in each stair house on the roof, and on each
+// half landing above floors 1 to 5.
+export function stairFloors(floor: number): MapFloor[] {
+  const tile = (id: string, [x0, z0, x1, z1]: Rect, y: number): MapFloor =>
+    ({ id, material: 'stair-stone', center: at((x0 + x1) / 2, y + 0.01, (z0 + z1) / 2), width: x1 - x0, depth: z1 - z0 });
+  return STAIRS.flatMap(s => {
+    const { v0, v1, end } = inside(s);
+    const entry = tile(`f${floor}-stairs-${s.id}-landing-floor`, stairRect(s, WALL / 2, s.landing, v0, v1), floorY(floor));
+    if (floor > FLOOR_COUNT) return [entry];
+    const b = s.landing + STEPS * s.tread;
+    const flat = stairRect(s, s.landing, s.landing + s.tread, stairSize(s).width / 2 + SPINE / 2, v1);
+    const turn = stairRect(s, b - s.tread, b, v0, stairSize(s).width / 2 - SPINE / 2);
+    return [
+      entry, tile(`f${floor}-stairs-${s.id}-flat-floor`, flat, floorY(floor)),
+      tile(`f${floor}-stairs-${s.id}-half-floor`, stairRect(s, b, end, v0, v1), floorY(floor) + STOREY_H / 2),
+      tile(`f${floor}-stairs-${s.id}-turn-floor`, turn, floorY(floor) + STOREY_H / 2),
+    ];
+  });
+}
+
 function buildStairs(s: Stairs): Box[] {
   const { v0, v1, end } = inside(s);
   const { width } = stairSize(s);
@@ -116,11 +295,22 @@ function buildStairs(s: Stairs): Box[] {
     const y = floorY(floor);
     // Under the first floor's stairs is solid, so nobody can crawl in beneath them.
     const under = (top: number, thick: number) => floor === 1 ? 0 : top - thick;
-    for (let i = 1; i <= STEPS; i++) {
+    // The flight up starts one tread in from the spine's end, after a flat tread level with the floor, so the skirting
+    // runs along the floor and round the spine before it turns up the stairs. Its tenth riser comes up onto the half
+    // landing. Above floor 1 the flat tread fills that strip of the floor's opening; it is thin, so the smooth underside
+    // below (see stairUndersides) stays clear of it.
+    if (floor > 1) add(`${floor}-up-0`, a, a + s.tread, width / 2 + SPINE / 2, v1, y - 0.2, y);
+    for (let i = 1; i < STEPS; i++) {
       const up = y + i * 0.2;
-      add(`${floor}-up-${i}`, a + (i - 1) * s.tread, a + i * s.tread, width / 2 + SPINE / 2, v1, under(up, 0.4), up);
+      // 20 cm thick, one riser: the flight starts a tread later, so a thicker step's back corner would reach the underside.
+      add(`${floor}-up-${i}`, a + i * s.tread, a + (i + 1) * s.tread, width / 2 + SPINE / 2, v1, under(up, 0.2), up);
+    }
+    // The flight on up from the half landing, the same way: a flat tread level with the landing beside the spine's end,
+    // then nine steps, its tenth riser coming up onto the next floor.
+    add(`${floor}-on-0`, b - s.tread, b, v0, width / 2 - SPINE / 2, under(y + 2, 0.2), y + 2);
+    for (let i = 1; i < STEPS; i++) {
       const on = y + 2 + i * 0.2;
-      add(`${floor}-on-${i}`, b - i * s.tread, b - (i - 1) * s.tread, v0, width / 2 - SPINE / 2, under(on, 0.4), on);
+      add(`${floor}-on-${i}`, b - (i + 1) * s.tread, b - i * s.tread, v0, width / 2 - SPINE / 2, under(on, 0.2), on);
     }
     add(`${floor}-half`, b, end, v0, v1, under(y + 2, 0.3), y + 2);
   }
@@ -168,6 +358,8 @@ export function buildShell(out: Parts) {
   );
   for (const stairs of STAIRS) {
     out.solids.push(...buildStairs(stairs));
+    out.decor.push(...stairTrim(stairs));
+    out.slopes.push(...stairSkirting(stairs));
     out.walls.push(...topWallFinishes(stairs));
     out.slopes.push(...stairUndersides(stairs));
   }
@@ -323,15 +515,10 @@ export function stairSigns(floor: number, rooms: readonly RoomPlan[], out: Parts
   }
 }
 
-// The floor's number, in the elevator lobby and beside each side staircase.
+// The floor's number and name in the elevator lobby, and the stairs' own signs. Outside each staircase the corridor has
+// only the large number beside its doorway: no "Floor N" sign there.
 export function floorSigns(floor: number, name: string, rooms: readonly RoomPlan[], out: Parts, label = String(floor)) {
   stairSigns(floor, rooms, out, label);
-  const y = floorY(floor) + 2;
-  const sign = (id: string, text: string, x: number, z: number, facing: { x: number; z: number }, width: number, height = 0.6, up = y) =>
-    hangSign(out, { id: `f${floor}-floor-${id}`, text, x, y: up, z, facing, width, height, color: '#1b2330' });
   // Over the middle of the two elevators, above their displays: the wall beside them has the floor plan.
-  sign('lobby', `${label}  ${name}`, 30.5, LIFT_FACE, { x: 0, z: 1 }, 2, 0.42, floorY(floor) + 2.88);
-  for (const [id, x0] of [['west', 8 + WALL / 2], ['east', 52 - WALL / 2]] as const) {
-    sign(id, `Floor ${label}`, x0, id === 'west' ? 18.55 : 20.42, { x: id === 'west' ? 1 : -1, z: 0 }, 0.75);
-  }
+  hangSign(out, { id: `f${floor}-floor-lobby`, text: `${label}  ${name}`, x: 30.5, y: floorY(floor) + 2.88, z: LIFT_FACE, facing: { x: 0, z: 1 }, width: 2, height: 0.42, color: '#1b2330' });
 }

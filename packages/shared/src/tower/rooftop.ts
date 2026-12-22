@@ -26,6 +26,10 @@ export const GLASS_SPAN: readonly [number, number] = [18, 42];
 const GLASS_FOOT = 0.5;
 const GLASS_TOP = 1.2;
 const CONCRETE = '#8a8f98';
+const OVERHANG = 0.04;
+// The hazard stripe on the deck: its width, and how far in from the edge it starts.
+const HAZARD = 0.16;
+const HAZARD_IN = 0.3;
 
 // The roof's houses: the stair houses, where the stairs come up, the lift lobby and the maintenance shed. Their walls are
 // built like a floor's (see buildWalls); whatever no house covers is open deck.
@@ -97,7 +101,11 @@ function buildEdges(out: Parts) {
         const id = `r-parapet-${side}-${a}`;
         if (!glass) {
           out.solids.push(edgeBox(id, side, a, b, 0, PARAPET, CONCRETE));
-          out.decor.push(edgeBox(`${id}-coping`, side, a, b, PARAPET, PARAPET + 0.05, '#a9b0b6', THICK + 0.08));
+          // The coping overhangs the parapet by OVERHANG on both faces. At a corner the north or south coping runs on over
+          // the overhang to the outer corner, and the west or east one stops where it meets it, so the edge is one line.
+          const [c0, c1] = along(side) ? [a <= -THICK ? a - OVERHANG : a, b >= edge.length + THICK ? b + OVERHANG : b]
+            : [a <= 0 ? a + OVERHANG : a, b >= edge.length ? b - OVERHANG : b];
+          out.decor.push(edgeBox(`${id}-coping`, side, c0, c1, PARAPET, PARAPET + 0.05, '#a9b0b6', THICK + 2 * OVERHANG));
           continue;
         }
         out.solids.push(edgeBox(id, side, a, b, 0, GLASS_FOOT, CONCRETE));
@@ -105,11 +113,14 @@ function buildEdges(out: Parts) {
         out.decor.push(edgeBox(`${id}-rail`, side, a, b, GLASS_TOP, GLASS_TOP + 0.06, '#c3c9ce', 0.08));
         for (let t = a + 1.5; t < b - 0.5; t += 3) out.decor.push(edgeBox(`${id}-post-${t}`, side, t - 0.03, t + 0.03, GLASS_FOOT, GLASS_TOP, '#c3c9ce', 0.06));
       }
-      // Yellow and black hazard marks on the deck along the parapet.
-      for (let t = Math.max(0, from); t < Math.min(edge.length, to) - 0.3; t += 0.6) {
-        const id = `r-hazard-${side}-${t.toFixed(1)}`;
-        const color = Math.round(t / 0.6) % 2 ? '#24272b' : '#f2c230';
-        out.decor.push(edgeBox(id, side, t, Math.min(t + 0.6, Math.min(edge.length, to)), 0, 0.022, color, 0.16, -0.38));
+      // Yellow and black hazard marks on the deck along the parapet. At each corner they meet in an L: the north and south
+      // ones run into the corner, and the west and east ones start where those end, so none overlap.
+      const [lo, hi] = along(side) ? [HAZARD_IN, edge.length - HAZARD_IN] : [HAZARD_IN + HAZARD, edge.length - HAZARD_IN - HAZARD];
+      const [start, stop] = [Math.max(lo, from), Math.min(hi, to)];
+      for (let t = start; t < stop - 0.05; t += 0.6) {
+        const id = `r-hazard-${side}-${t.toFixed(2)}`;
+        const color = Math.round((t - start) / 0.6) % 2 ? '#24272b' : '#f2c230';
+        out.decor.push(edgeBox(id, side, t, Math.min(t + 0.6, stop), 0, 0.022, color, HAZARD, -(HAZARD_IN + HAZARD / 2)));
       }
     }
   }
