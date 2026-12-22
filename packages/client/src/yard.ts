@@ -270,35 +270,19 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   for (const slope of createSlopes(map.slopes ?? [], sharp)) add(slope, false);
   for (const picture of createPictures(map.pictures ?? [], sharp)) scene.add(picture);
   for (const plan of createPlans(map.plans ?? [], sharp)) scene.add(plan);
-  // Locker numbers repeat from room to room, so each number is drawn once and shared.
-  const numbers = new Map<string, THREE.Material>();
-
-  // A locker number, white with a dark edge, in a 128 by 64 space whose top left corner is (x, y).
-  const writeNumber = (pen: CanvasRenderingContext2D, text: string, x = 0, y = 0) => {
-    pen.font = '700 40px system-ui';
-    pen.textAlign = 'center';
-    pen.textBaseline = 'middle';
-    pen.lineWidth = 6;
-    pen.strokeStyle = '#000000';
-    pen.fillStyle = '#ffffff';
-    pen.strokeText(text, x + 64, y + 34, 120);
-    pen.fillText(text, x + 64, y + 34, 120);
-  };
-  // Every number at once, for the shut lockers drawn together.
+  // Locker numbers repeat from room to room, so each is drawn once, in white, on one sheet that every locker shares.
   const tags = [...new Set((map.lockers ?? []).map(locker => locker.tag))];
   const [columns, rows] = [16, Math.max(1, Math.ceil(tags.length / 16))];
-  const sheet = drawnTexture(columns * 128, rows * 64, pen => tags.forEach((text, i) => writeNumber(pen, text, (i % columns) * 128, Math.floor(i / columns) * 64)));
+  const sheet = drawnTexture(columns * 128, rows * 64, pen => {
+    pen.font = '700 48px system-ui';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.fillStyle = '#ffffff';
+    tags.forEach((text, i) => pen.fillText(text, (i % columns) * 128 + 64, Math.floor(i / columns) * 64 + 34, 120));
+  });
   sheet.anisotropy = sharp;
   const cellOf = (text: string) => { const i = tags.indexOf(text); return [(i % columns) / columns, 1 - (Math.floor(i / columns) + 1) / rows, 1 / columns, 1 / rows] as const; };
-  const lockers = createLockerViews(scene, map.lockers ?? [], (text, width) => {
-    if (!numbers.has(text)) {
-      const texture = drawnTexture(128, 64, pen => writeNumber(pen, text));
-      numbers.set(text, new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
-    }
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 2), numbers.get(text));
-    plate.userData.reach = 14;
-    return plate;
-  }, { texture: sheet, cell: cellOf });
+  const lockers = createLockerViews(scene, map.lockers ?? [], { texture: sheet, cell: cellOf });
   const doors = createDoorViews(scene, map.doors ?? []);
   const cctv = createCctvViews(scene, map.depth?.cameras ?? [], map.depth?.monitors ?? []);
   const elevators = createElevatorViews(scene, map.elevators ?? []);

@@ -1,6 +1,6 @@
 import type { HuntMap } from './hunt.js';
 import type { Box, MapDefinition, Vec3 } from './contracts.js';
-import { lockerCabinet, lockerGrid } from './lockers.js';
+import { LOCKER_COLORS, lockerCabinet, lockerGrid } from './lockers.js';
 import type { LockerSpec } from './lockers.js';
 import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
 import type { DoorSpec } from './doors.js';
@@ -97,19 +97,19 @@ function room(id: string, cx: number, cz: number, w: number, d: number, y0: numb
 
 // ---------- Rooms (number = floor * 100 + room number, room numbers start at 1 on each floor) ----------
 
-type OfficeSpec = { number: number; cx: number; w: number; locker: string };
+type OfficeSpec = { number: number; cx: number; w: number };
 const OFFICE_D = 8;
 const OFFICE_CZ = -10;
 const OFFICE_SPECS: OfficeSpec[] = [
-  { number: 101, cx: -15, w: 8, locker: '#c0392b' },
-  { number: 102, cx: -6, w: 8, locker: '#2980b9' },
-  { number: 103, cx: 3, w: 8, locker: '#27ae60' },
+  { number: 101, cx: -15, w: 8 },
+  { number: 102, cx: -6, w: 8 },
+  { number: 103, cx: 3, w: 8 },
   // 104 and 204 are 6 m wide, leaving the north-east corner (x 14.2 to 19.4) for the elevator bank.
-  { number: 104, cx: 11, w: 6, locker: '#f1c40f' },
-  { number: 201, cx: -15, w: 8, locker: '#8e44ad' },
-  { number: 202, cx: -6, w: 8, locker: '#e67e22' },
-  { number: 203, cx: 3, w: 8, locker: '#2980b9' },
-  { number: 204, cx: 11, w: 6, locker: '#c0392b' },
+  { number: 104, cx: 11, w: 6 },
+  { number: 201, cx: -15, w: 8 },
+  { number: 202, cx: -6, w: 8 },
+  { number: 203, cx: 3, w: 8 },
+  { number: 204, cx: 11, w: 6 },
 ];
 
 // Floor 3: four big desk rooms in the middle. Both stair strips (|x| > 12.2) stay empty.
@@ -152,13 +152,14 @@ function station(...args: Parameters<typeof workstation>): Box[] {
 }
 
 // Each office has one tall locker against its back wall, facing the door.
-function officeLocker({ number, cx, w, locker }: OfficeSpec) {
+function officeLocker({ number, cx, w }: OfficeSpec, index: number) {
   const y0 = FLOOR_Y[Math.floor(number / 100)];
+  const paint = LOCKER_COLORS[(5 + index) % LOCKER_COLORS.length];
   return lockerCabinet({
     id: `r${number}-locker`, label: `Room ${number} Locker`, tag: String(number),
     x: cx - (w / 2 - 1), bottom: y0, frontZ: OFFICE_CZ - 2.8, facing: 1,
     // No shelf: items rest on the floor, and a player can stand inside to hide.
-    width: 0.8, height: 2, depth: 0.8, frame: locker, doorColor: locker,
+    width: 0.8, height: 2, depth: 0.8, frame: paint, doorColor: paint,
   });
 }
 const OFFICE_LOCKERS = OFFICE_SPECS.map(officeLocker);
@@ -327,13 +328,11 @@ const withShaftHoles = (solids: Box[]) => solids.flatMap(solid => isSlab(solid) 
 
 // ---------- Lockers ----------
 
-const LOCKER_PALETTE = ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#e67e22', '#8e44ad', '#16a085', '#d35400'];
-
 // The locker room wall: 18 columns x 5 rows of small lockers (1 = top-left, numbers go top to bottom, then left to right).
 const LOCKER_WALL = lockerGrid({
   id: 'locker', x: 0, bottom: 4, frontZ: 12.5, facing: -1,
   cols: 18, rows: 5, cellWidth: 0.8, cellHeight: 0.4, depth: 0.8, frame: '#d8d0bd',
-  doorColor: (col, row) => LOCKER_PALETTE[(col * 2 + row * 3) % LOCKER_PALETTE.length],
+  doorColor: (col, row) => LOCKER_COLORS[(col + row * 2) % LOCKER_COLORS.length],
 });
 
 // Every interactive locker in the tower.

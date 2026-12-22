@@ -9,6 +9,12 @@ Every locker in Office Tower can be opened, searched and closed. The 90 lockers 
 - Each press does one thing. A locker ignores new presses while its door is moving.
 - Press Tab, or click **Inventory**, to show or hide the items you have collected, from lockers and from drawers and cabinets ([Drawers and cabinets](DRAWERS.md)).
 
+## How they look
+
+Every locker is one of six colors: black, white, gray, brown, cyan or red (`LOCKER_COLORS` in [lockers.ts](../packages/shared/src/lockers.ts), the only list, used by both maps). Tall lockers are classic steel, with air vents, raised edges, a metal number plate and a latch set into the door. Small lockers are plain, with a black strip along the top, a small black number plate, a bar handle and a round lock. [locker-models.ts](../packages/client/src/locker-models.ts) builds both; a door taller than 1 m gets the tall design.
+
+Shut lockers are drawn together, so a floor's lockers cost at most six draw calls however many there are.
+
 ## Hiding in a large locker
 
 The eight tall office lockers (Rooms 101–104 and 201–204) are big enough to stand in. The small lockers on the locker room wall are not. Hiders and seekers can both hide.
@@ -37,6 +43,7 @@ Practice rooms roll locker contents once, when the room is created. Collected it
 | Whether there is room to step out (`standAt`) | [physics.ts](../packages/shared/src/physics.ts) |
 | No tagging through a shut locker door | [hunt-depth.ts](../packages/server/src/hunt-depth.ts) |
 | The in-locker camera, the darkness and hidden name tags | [camera.ts](../packages/client/src/camera.ts) and [yard.ts](../packages/client/src/yard.ts) |
+| The look of the doors, handles and number plates | [locker-models.ts](../packages/client/src/locker-models.ts) |
 | Locker doors, animation, highlight and aim | [locker-view.ts](../packages/client/src/locker-view.ts) and [aim.ts](../packages/client/src/aim.ts) |
 | Placeholder 3D items | [item-models.ts](../packages/client/src/item-models.ts) |
 | Prompt, pickup message and inventory panel | [inventory-ui.tsx](../packages/client/src/inventory-ui.tsx) |

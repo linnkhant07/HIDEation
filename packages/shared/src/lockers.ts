@@ -122,6 +122,10 @@ const at = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const block = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
   ({ id, center: at(x, y, z), size: at(w, h, d), color });
 
+// The paint colors of every locker door: black, white, gray, brown, cyan and red. White and cyan are a little blue, as the
+// warm indoor light yellows them.
+export const LOCKER_COLORS = ['#1d1e20', '#e6f0ff', '#858b92', '#6b4226', '#10ccff', '#c22f2c'] as const;
+
 const BOARD = 0.04;
 // Space between neighbouring doors in a bank of lockers. Smaller than BOARD, so each closed door overlaps the shelves
 // and dividers round its opening and every gap between doors has a board behind it: nothing shows through. A

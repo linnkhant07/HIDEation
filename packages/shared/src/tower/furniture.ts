@@ -3,7 +3,7 @@ import { DESK_HEIGHT, DESK_TOP, workstation } from '../desks.js';
 import { PANEL_THICKNESS, storageUnit, underDrawer } from '../storage.js';
 import type { StorageCell, StorageKind } from '../storage.js';
 import { doorway } from '../doors.js';
-import { lockerCabinet, lockerGrid } from '../lockers.js';
+import { LOCKER_COLORS, lockerCabinet, lockerGrid } from '../lockers.js';
 import { PLAN_D, PLAN_W, ROOM_H, at, box, floorY, hangSign } from './build.js';
 import type { Parts, Side } from './build.js';
 
@@ -14,7 +14,6 @@ import type { Parts, Side } from './build.js';
 
 export type Facing = 1 | -1;
 type Along = 'x' | 'z';
-const LOCKER_COLORS = ['#b5483c', '#2f6f9f', '#3d8a57', '#c79a2b', '#b9692c', '#73508f'];
 
 // A cubicle's width, middle of one partition to the next, and its depth from the wall to its door.
 export const CUBICLE_W = 1.4;

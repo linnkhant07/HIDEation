@@ -79,7 +79,7 @@ Beams, ducts, pipes, mouldings and light frames come from the kind of room, in `
 
 ## Lockers
 
-Every locker room has at least 100 small lockers, five high, and no big ones. Big lockers, the ones players can hide in, stand in other rooms.
+Every locker room has at least 100 small lockers, five high, and no big ones. Big lockers, the ones players can hide in, stand in other rooms. The six colors and two door designs are in [Lockers](LOCKERS.md#how-they-look).
 
 | | ID used by the game | Shown on the door |
 | --- | --- | --- |
