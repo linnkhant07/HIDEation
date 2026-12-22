@@ -5,6 +5,7 @@ import { CAR_DOOR_HEIGHT, CAR_DOOR_WIDTH, elevatorShaft } from '../elevators.js'
 import type { ElevatorSpec } from '../elevators.js';
 import { FLOOR_COUNT, PLAN_D, PLAN_W, ROOM_H, SLAB, STOREY_H, WALL, at, box, corridorAt, cutHole, floorY, hangSign, planCells } from './build.js';
 import type { Parts, Rect, RoomKind, RoomPlan } from './build.js';
+import { dressWindows, outerWalls } from './windows.js';
 
 // ---------- What every floor shares: the shell, slabs, stairs and elevators ----------
 
@@ -338,7 +339,7 @@ function stairUndersides(s: Stairs): MapSlope[] {
   });
 }
 
-export function buildShell(out: Parts) {
+export function buildShell(out: Parts, plans: readonly (readonly RoomPlan[])[]) {
   const ground = box('ground', PLAN_W / 2, -SLAB / 2, PLAN_D / 2, PLAN_W, SLAB, PLAN_D, CONCRETE);
   const holes = STAIRS.map(stairHole);
   const slab = (id: string, top: number, cuts: readonly Rect[]) => cuts.reduce<Box[]>((pieces, hole) => pieces.flatMap(piece => cutHole(piece, hole)),
@@ -347,15 +348,8 @@ export function buildShell(out: Parts) {
   for (const floor of FLOORS.slice(1)) out.solids.push(...slab(`slab-${floor}-`, floorY(floor), [SHAFTS, ...holes]));
   // The roof is the rooftop's deck: open above the stairs, like every floor below it.
   out.solids.push(...slab('roof-', TOP + SLAB, [SHAFTS, ...holes]));
-  // The outer walls, whose inner faces are the edges of the plan.
-  const [bottom, top, out6] = [-SLAB, TOP + SLAB, 0.6];
-  const [y, h] = [(bottom + top) / 2, top - bottom];
-  out.solids.push(
-    box('outer-north', PLAN_W / 2, y, -out6 / 2, PLAN_W + 2 * out6, h, out6, '#8a8f98'),
-    box('outer-south', PLAN_W / 2, y, PLAN_D + out6 / 2, PLAN_W + 2 * out6, h, out6, '#8a8f98'),
-    box('outer-west', -out6 / 2, y, PLAN_D / 2, out6, h, PLAN_D, '#8a8f98'),
-    box('outer-east', PLAN_W + out6 / 2, y, PLAN_D / 2, out6, h, PLAN_D, '#8a8f98'),
-  );
+  // The outer walls, whose inner faces are the edges of the plan, with each floor's windows set into them.
+  out.solids.push(...outerWalls(plans));
   for (const stairs of STAIRS) {
     out.solids.push(...buildStairs(stairs));
     out.decor.push(...stairTrim(stairs));
@@ -370,8 +364,6 @@ export function buildShell(out: Parts) {
     out.solids.push(box(`elevator-pier-${id}`, (x0 + x1) / 2, (HOUSE_TOP - SLAB) / 2, 1.5, x1 - x0, HOUSE_TOP + SLAB, 3, '#7c838c'));
   }
 }
-
-const NO_WINDOWS: readonly RoomKind[] = ['washroom', 'lift', 'stairs', 'locker', 'store', 'jail'];
 
 // Ceilings, lamps and outside windows for one floor. All of it is only drawn.
 export function dressFloor(floor: number, rooms: readonly RoomPlan[], out: Parts, trim: string, ceiling = '#9aa09f') {
@@ -428,21 +420,8 @@ export function dressFloor(floor: number, rooms: readonly RoomPlan[], out: Parts
       for (let i = 0; i < 4; i++) add(`vent-${id}-${i}`, vx, y0 + ROOM_H - 0.034, vz - 0.21 + i * 0.14, 0.52, 0.012, 0.05, '#aeb4b3', 'glow');
     }
     add(`smoke-${id}`, ducts ? x0 + 0.6 : mx + 0.95, high - 0.035, ducts ? z0 + 0.5 : mz, 0.14, 0.05, 0.14, '#f3f3ee', 'glow');
-    if (NO_WINDOWS.includes(kind)) continue;
-    const pane = (side: string, alongX: boolean, line: number, from: number, until: number) => {
-      const n = Math.floor((until - from) / 3);
-      for (let i = 0; i < n; i++) {
-        const mid = from + (until - from) * (i + 0.5) / n;
-        const size: [number, number, number] = alongX ? [2.1, 1.5, 0.04] : [0.04, 1.5, 2.1];
-        const [x, z] = alongX ? [mid, line] : [line, mid];
-        add(`window-${id}-${side}${i}`, x, y0 + 1.85, z, ...size, '#b9d6e8', 'glow');
-      }
-    };
-    if (z0 === 0) pane('n', true, 0.02, x0, x1);
-    if (z1 === PLAN_D) pane('s', true, PLAN_D - 0.02, x0, x1);
-    if (x0 === 0) pane('w', false, 0.02, z0, z1);
-    if (x1 === PLAN_W) pane('e', false, PLAN_W - 0.02, z0, z1);
   }
+  dressWindows(floor, rooms, out);
   for (let x = 2.5; x < PLAN_W; x += 5) for (let z = 2; z < PLAN_D; z += 4) {
     if ([-1, 0, 1].every(dx => [-0.5, 0.5].every(dz => corridorAt(cells, x + dx, z + dz)))) lamp(`hall-${x}-${z}`, x, z);
   }

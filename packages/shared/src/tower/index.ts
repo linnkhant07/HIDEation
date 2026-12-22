@@ -32,7 +32,7 @@ const FLOORS: readonly Floor[] = [
 export const TOWER_PLANS: readonly (readonly RoomPlan[])[] = FLOORS.map(floor => [...floor.rooms, ...CORE]);
 
 const built = parts();
-buildShell(built);
+buildShell(built, TOWER_PLANS);
 const openings = FLOORS.map((floor, index) => {
   const number = index + 1;
   const ways = buildWalls(number, TOWER_PLANS[index], floor, room => wallFinish(number, room), built);

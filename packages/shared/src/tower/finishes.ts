@@ -2,6 +2,7 @@ import type { MapFloor, MapWall } from '../contracts.js';
 import { PLAN_D, PLAN_W, ROOM_H, WALL, at, floorY, planCells } from './build.js';
 import type { Parts, RoomKind, RoomPlan } from './build.js';
 import { coverPlan } from './floors.js';
+import { cutFinish } from './windows.js';
 
 // ---------- Walls and ceilings: which finish goes where ----------
 //
@@ -79,7 +80,7 @@ export function coverOuterWalls(floor: number, rooms: readonly RoomPlan[], trim:
         const off = line + (facing.x + facing.z) * 0.004;
         const center = facing.x ? at(off, y0 + ROOM_H / 2, mid) : at(mid, y0 + ROOM_H / 2, off);
         const id = `f${floor}-outer-${side}-${start}`;
-        out.walls.push({ id, material, center, facing, width, height: ROOM_H, up: 0 } satisfies MapWall);
+        out.walls.push(...cutFinish({ id, material, center, facing, width, height: ROOM_H, up: 0 } satisfies MapWall, side, rooms, floor));
         if (room?.kind !== 'stairs') {
           const skirting = facing.x ? { x: 0.03, y: 0.12, z: width - WALL } : { x: width - WALL, y: 0.12, z: 0.03 };
           out.decor.push({ id: `${id}-skirting`, center: { ...center, y: y0 + 0.06 }, size: skirting, color: trim });
