@@ -3,6 +3,7 @@ import type { MapDepth } from './depth.js';
 import type { LockerSpec } from './lockers.js';
 import type { DoorSpec } from './doors.js';
 import type { DeskSpec } from './desks.js';
+import type { StorageSpec } from './storage.js';
 
 export const ROOM_TYPE = 'practice';
 export const MAX_PLAYERS = 6;
@@ -80,6 +81,9 @@ export type MapDefinition = Readonly<{
   elevators?: readonly ElevatorSpec[];
   // Desks a player can hide under, each with its chair. Their parts are ordinary solids. See desks.ts.
   desks?: readonly DeskSpec[];
+  // Drawers and cabinet doors that open and may hold an item. The furniture round them is ordinary solids; the moving
+  // parts are only drawn. See storage.ts and docs/DRAWERS.md.
+  storage?: readonly StorageSpec[];
   // From this height up the map is outdoors (a rooftop): the client draws a sky, a distant skyline and sun shadows there.
   // Only how it looks; nothing in play depends on it.
   sky?: Readonly<{ from: number }>;

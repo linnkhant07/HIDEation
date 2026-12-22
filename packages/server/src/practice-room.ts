@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
-  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, distance, facesTarget, limitLook, readInput,
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, STORAGE_ITEM_CHANCE, distance, facesTarget, limitLook, readInput,
 } from '@hop/shared';
 import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
@@ -11,6 +11,7 @@ import { Interaction, Player, PracticeState } from '@hop/shared/state';
 import { Puzzle } from './puzzles.js';
 import { LockerSystem } from './lockers.js';
 import { DeskSystem } from './desks.js';
+import { StorageSystem } from './storage.js';
 import { DoorSystem } from './doors.js';
 import { ElevatorSystem } from './elevators.js';
 import { CctvSystem } from './cctv.js';
@@ -34,6 +35,8 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected lockerChance = LOCKER_ITEM_CHANCE;
   protected lockerRandom: () => number = () => randomInt(0, 2 ** 32) / 2 ** 32;
   protected lockers!: LockerSystem;
+  protected storageChance = STORAGE_ITEM_CHANCE;
+  protected storage!: StorageSystem;
   protected desks!: DeskSystem;
   protected doors!: DoorSystem;
   protected cctv!: CctvSystem;
@@ -60,6 +63,16 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
       room: (id, feet) => this.roomAt(id, feet),
     });
     this.lockers.fill();
+    this.storage = new StorageSystem(this.state, this.map.storage ?? [], {
+      chance: this.storageChance,
+      random: this.lockerRandom,
+      now: () => this.clock.elapsedTime,
+      canReach: (id, point, range) => this.canUseAt(id, point, range),
+      // Like lockers, and nobody shut in a locker reaches out of it.
+      canUse: id => this.canUseObjects(id) && !this.lockers.hidingIn(id),
+      picked: (id, pickup) => this.clients.getById(id)?.send('pickup', pickup),
+    });
+    this.storage.reset();
     this.desks = new DeskSystem(this.state, this.map.desks ?? [], {
       canReach: (id, point, range) => this.canUseAt(id, point, range),
       // In a locker, a hider uses only that locker.
@@ -98,6 +111,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('depth', (client, payload) => this.depthRequest(client, payload));
     this.onMessage<unknown>('interact', (client, payload) => this.interact(client.sessionId, payload));
     this.onMessage<unknown>('locker', (client, payload) => this.lockers.request(client.sessionId, payload));
+    this.onMessage<unknown>('storage', (client, payload) => this.storage.request(client.sessionId, payload));
     this.onMessage<unknown>('desk', (client, payload) => this.desks.request(client.sessionId, payload));
     this.onMessage<unknown>('door', (client, payload) => this.doors.request(client.sessionId, payload));
     this.onMessage<unknown>('cctv', (client, payload) => this.cctv.request(client.sessionId, payload));

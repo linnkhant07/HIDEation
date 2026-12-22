@@ -5,14 +5,17 @@ import { LOCKER_STILL_LAYER, createLockerViews } from './locker-view';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 import { createDoorViews } from './door-view';
 import type { DoorHit } from './door-view';
+import { STORAGE_STILL_LAYER } from './storage-view';
+import type { StorageHit, createStorageViews } from './storage-view';
 import { DEFAULT_AIM_SIZE } from './interaction';
 import type { UseAction } from './interaction';
 
 type Views = ReturnType<typeof createLockerViews>;
 type Doors = ReturnType<typeof createDoorViews>;
+type Storage = ReturnType<typeof createStorageViews>;
 // What the center dot is on: a locker part, a door, a desk, or another object's aim box (by its action key).
 export type AimHit = (LockerHit & { kind: 'locker' }) | (DoorHit & { kind: 'door' }) | { kind: 'desk'; deskId: string } |
-  { kind: 'use'; key: string };
+  (StorageHit & { kind: 'storage' }) | { kind: 'use'; key: string };
 const AIM_RANGE = 12;
 
 // Invisible boxes for everything used by looking at it that has no mesh of its own to aim at: monitors, buttons,
@@ -59,18 +62,23 @@ type Spots = ReturnType<typeof createUseSpots>;
 
 // The one targeting ray for every object: the first thing along it decides. Walls, shelves, doors, elevator cars and
 // any other solid in `blockers` stop it, so nothing behind them can be targeted.
-export function createAim(views: Views, blockers: readonly THREE.Object3D[], doors?: Doors, spots?: Spots) {
+export function createAim(views: Views, blockers: readonly THREE.Object3D[], doors?: Doors, spots?: Spots, storage?: Storage) {
   const ray = new THREE.Raycaster();
   // Shut lockers are drawn from a shared mesh; their own doors, which the ray tests, are on this layer.
   ray.layers.enable(LOCKER_STILL_LAYER);
+  // So are shut drawers and cabinet doors.
+  ray.layers.enable(STORAGE_STILL_LAYER);
   const center = new THREE.Vector2(0, 0);
   const cast = (): AimHit | undefined => {
     ray.far = AIM_RANGE;
-    const hits = ray.intersectObjects([...blockers, ...views.targets, ...(doors?.targets ?? []), ...(spots?.targets ?? [])], false);
+    const hits = ray.intersectObjects([...blockers, ...views.targets, ...(doors?.targets ?? []), ...(spots?.targets ?? []), ...(storage?.targets ?? [])], false);
     const locker = views.resolve(hits);
     if (locker) return { kind: 'locker', ...locker };
+    // The insides of shut drawers and cabinets, and what is in them, do not stop the ray either.
+    const drawer = storage?.resolve(hits.filter(hit => !hit.object.userData.locker));
+    if (drawer) return { kind: 'storage', ...drawer };
     // Closed locker openings and hidden items do not stop the ray; the first other thing decides.
-    const first = hits.find(hit => !hit.object.userData.locker);
+    const first = hits.find(hit => !hit.object.userData.locker && !(storage?.owns(hit.object)));
     if (!first) return;
     const doorId = doors?.doorOf(first.object);
     if (doorId) return { kind: 'door', doorId };

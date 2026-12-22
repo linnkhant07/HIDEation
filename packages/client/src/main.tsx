@@ -271,7 +271,7 @@ function App() {
           {showControls && <aside className="controls" aria-label="Controls">
             <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
             <p>Click the 3D view once to look with the mouse, or use arrow keys</p>
-            <p>Point the center dot at something, then <kbd>E</kbd> / <kbd>Left click</kbd> to use it (doors, lockers, CCTV, elevator buttons, rescue…) <kbd>H</kbd> Hide in / exit a large locker <kbd>F</kbd> Tag the hider under the dot <kbd>Tab</kbd> Inventory</p>
+            <p>Point the center dot at something, then <kbd>E</kbd> / <kbd>Left click</kbd> to use it (doors, lockers, drawers and cabinets, CCTV, elevator buttons, rescue…) <kbd>H</kbd> Hide in / exit a large locker <kbd>F</kbd> Tag the hider under the dot <kbd>Tab</kbd> Inventory</p>
             <p>Hold <kbd>Left Alt</kbd> to look around without turning your body</p>
             <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
           </aside>}

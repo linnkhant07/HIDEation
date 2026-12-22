@@ -77,6 +77,7 @@ export const TOWER_MAP: HuntMap = {
   slopes: built.slopes,
   doors: built.doors,
   desks: built.desks,
+  storage: built.storage,
   lockers: built.lockers,
   // Jailed hiders cannot pass the jail's doorways, open or shut.
   barriers: built.barriers,

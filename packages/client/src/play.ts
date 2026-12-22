@@ -1,11 +1,11 @@
 import {
   CAR_BUTTON_SIZE, FIXED_DT, INTERACT_DISTANCE, LOCKER_ANIMATION_MS, MOCK_PLAYERS, SIM_HZ, callButtonAt, callButtonLabel, carButtonLabel,
   EXIT_PROMPT, HIDE_PROMPT, canHideIn, carButtons, distance, doorPrompt, facesTarget, hidingSpot, huntMovementSpeeds,
-  insideCar, itemType, lockerAction, lockerPrompt, lockerReach,
+  insideCar, itemType, lockerAction, lockerPrompt, lockerReach, STORAGE_ANIMATION_MS, storageAction, storagePrompt, storageReach,
   DESK_EXIT_PROMPT, DESK_HIDE_PROMPT, deskHidingSpot, deskLook, deskReach, limitLook, limitPitch,
 } from '@hop/shared';
 import type {
-  DeskRequest, DeskSpec, ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, TurnInput, Vec3,
+  DeskRequest, DeskSpec, ElevatorRequest, ElevatorState, InputFrame, InteractionPoint, LockerAimPart, LockerRequest, PlayerState, StorageRequest, TurnInput, Vec3,
 } from '@hop/shared';
 import type { Character, LobbyPhysics } from '@hop/shared/physics';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
@@ -16,6 +16,7 @@ import { createYard } from './yard';
 import { createMouseGrab } from './mouse-grab';
 import { PlayerTrail } from './player-trail';
 import type { LockerSnapshot } from './locker-view';
+import type { StorageHit, StorageSnapshot } from './storage-view';
 import { createUseInput, withinUse } from './interaction';
 import type { Interaction, UseAction } from './interaction';
 
@@ -107,6 +108,12 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   let lockerStates = new Map<string, LockerSnapshot>();
   let bag: [string, number][] = [];
   let lockerTarget: LockerTarget | undefined;
+  // Drawers and cabinet doors, as last seen, and the one under the center dot this frame.
+  let storageStates = new Map<string, StorageSnapshot>();
+  let storageSynced = false;
+  let storageTarget: StorageHit | undefined;
+  const storageSpecs = new Map((map.storage ?? []).map(spec => [spec.id, spec]));
+  const storageSentAt = new Map<string, number>();
   let interaction: Interaction | undefined;
   // The locker this player is hiding in, as last seen, and what H will do this frame.
   let hidIn: string | undefined;
@@ -242,6 +249,12 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         if (spec) yaw = hidingSpot(spec).yaw;
       }
     }
+    if (state.storage?.size) {
+      storageStates = new Map(Array.from(state.storage, ([id, slot]) => [id, { open: slot.open, item: slot.item }]));
+      // The first time, show everything as it already is: a late joiner sees open drawers open, without them sliding.
+      yard.syncStorage(storageStates, !storageSynced);
+      storageSynced = true;
+    }
     if (state.doors) {
       doorStates = new Map(Array.from(state.doors, ([id, slot]) => [id, { open: slot.open, angle: slot.angle }]));
       yard.syncDoors(new Map(Array.from(doorStates, ([id, door]) => [id, door.angle])));
@@ -316,6 +329,34 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     const kind = lockerAction(target.open, !!target.item, target.part) === 'pickup' ? 'pickup' : 'toggle';
     const request: LockerRequest = { kind, lockerId: target.lockerId };
     room.send('locker', request);
+  }
+  function storageReady(id: string) {
+    return !yard.storageMoving(id) && performance.now() - (storageSentAt.get(id) ?? -Infinity) >= STORAGE_ANIMATION_MS + 50;
+  }
+  // A drawer or cabinet door under the center dot, within reach, in front of the player and in sight.
+  function aimStorage(chest: Vec3, yaw: number, hit: ReturnType<typeof yard.aim>): StorageHit | undefined {
+    if (hit?.kind !== 'storage') return;
+    const spec = storageSpecs.get(hit.storageId);
+    if (!spec || !storageStates.has(spec.id) ||
+        !withinUse(chest, yaw, storageReach(spec), point => !!physics?.hasLineOfSight(chest, point))) return;
+    return { storageId: hit.storageId, part: hit.part, desk: hit.desk };
+  }
+  function storageInteraction(target: StorageHit): Interaction | undefined {
+    const spec = storageSpecs.get(target.storageId);
+    const state = storageStates.get(target.storageId);
+    if (!spec || !state || !storageReady(spec.id)) return;
+    const prompt = storagePrompt(spec, state.open, itemType(state.item)?.name, target.part);
+    return {
+      key: `storage:${spec.id}:${prompt.action}`, ...prompt,
+      run: () => {
+        if (!storageReady(spec.id)) return;
+        storageSentAt.set(spec.id, performance.now());
+        // A toggle says which way this player wants it, so a press that crosses another player's is ignored, not undone.
+        const request: StorageRequest = storageAction(state.open, !!state.item, target.part) === 'pickup'
+          ? { kind: 'pickup', storageId: spec.id } : { kind: 'toggle', storageId: spec.id, open: !state.open };
+        room.send('storage', request);
+      },
+    };
   }
   // The players under the center dot that are also in front of this one's body. Looking back over the shoulder,
   // the dot can land on someone behind it.
@@ -553,6 +594,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
     // One target for E and left click, for every kind of object: only what the center dot is on, and only while it
     // is within reach, in front of the player and in sight. Nothing else is ever offered.
     lockerTarget = undefined;
+    storageTarget = undefined;
     let doorTarget: string | undefined;
     interaction = undefined;
     hideAction = undefined;
@@ -580,8 +622,11 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
       // Jailed hiders cannot use doors or lockers; their aim still stops at them.
       if (!jailed()) {
         lockerTarget = aimLocker(chest, yaw, hit);
+        storageTarget = aimStorage(chest, yaw, hit);
         if (hit?.kind === 'door' && doorReachable(chest, yaw, hit.doorId)) doorTarget = hit.doorId;
       }
+      // A desk's drawer is part of the desk: aiming at it can still hide under the desk with H.
+      const deskHit = hit?.kind === 'storage' && hit.desk ? { kind: 'desk' as const, deskId: hit.desk } : hit;
       if (lockerTarget) {
         interaction = lockerInteraction(lockerTarget);
         // A large, open, empty locker nobody is in can be hidden in with H.
@@ -592,17 +637,20 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
           hideAction = { title: HIDE_PROMPT, run: () => sendHide('hide', target) };
         }
       } else if (doorTarget) interaction = doorInteraction(doorTarget);
-      else if (hit?.kind === 'desk') {
+      else if (deskHit?.kind === 'desk') {
+        if (storageTarget) interaction = storageInteraction(storageTarget);
         // A free desk can be hidden under with H. An occupied one offers nothing, so it gives nobody away.
-        const desk = !jailed() && canAct() ? aimDesk(chest, yaw, hit) : undefined;
+        const desk = !jailed() && canAct() ? aimDesk(chest, yaw, deskHit) : undefined;
         if (desk) hideAction = { title: DESK_HIDE_PROMPT, run: () => sendDesk('hide', desk.id) };
       }
+      else if (storageTarget) interaction = storageInteraction(storageTarget);
       else if (hit?.kind === 'use') {
         const action = actions.find(entry => entry.key === hit.key);
         if (action && withinUse(chest, yaw, action.position, point => !!physics?.hasLineOfSight(chest, point))) interaction = action;
       }
     }
     yard.highlightLocker(lockerTarget);
+    yard.highlightStorage(storageTarget);
     yard.highlightDoor(doorTarget);
 
     frames += 1;

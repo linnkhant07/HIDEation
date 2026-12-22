@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { DESK_LOOK, FREE_LOOK_YAW, LOOK_PITCH, OFFICE_MAP, TOWER_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
+import { DESK_LOOK, FREE_LOOK_YAW, ITEM_TYPES, LOOK_PITCH, OFFICE_MAP, TOWER_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
 import { firstPersonPose } from '../packages/client/src/camera.js';
@@ -230,7 +230,7 @@ test('uses and hides in office lockers, and takes the mouse back after Escape', 
     await expect(hint).toHaveText(label);
     await page.keyboard.press('KeyE');
     await expect(title).toHaveText('Pick Up');
-    await expect(hint).toHaveText(/^(Cardboard Box|Small Package|Generic Object)$/);
+    await expect(hint).toHaveText(new RegExp(`^(${ITEM_TYPES.map(item => item.name).join('|')})$`));
     const name = (await hint.textContent())!;
     // Left click picks up, exactly like E.
     await leftClick(page);
@@ -727,6 +727,119 @@ test('opens the main Office Tower separately from the test map, and walks out of
   await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
   expect(errors).toEqual([]);
+});
+
+test('opens a Reception desk drawer that both players see, takes its envelope, and still hides under the desk with H', async ({ browser, page }, info) => {
+  // Two players walk out of the tower's jail with software rendering at about 10 FPS: up to seven minutes.
+  test.setTimeout(480_000);
+  const errors: string[] = [];
+  const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
+  const guest = await other.newPage();
+  for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto('/');
+    await page.getByLabel('Room mode').selectOption('tower-practice');
+    await page.getByRole('button', { name: 'Create private room' }).click();
+    await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 60_000 });
+    const code = (await page.getByTestId('room-code').textContent())!;
+    await guest.goto('/');
+    await guest.getByLabel('Room code').fill(code);
+    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(guest.locator('.loading-screen')).toBeHidden({ timeout: 60_000 });
+    for (const player of [page, guest]) await player.getByRole('button', { name: 'Diagnostics' }).click();
+    const host = controls(page);
+    const seeker = controls(guest);
+    const drawer = TOWER_MAP.storage!.find(spec => spec.label === 'Reception Desk 1 · Drawer')!;
+    const desk = TOWER_MAP.desks!.find(entry => entry.id === drawer.desk)!;
+    const gate = TOWER_MAP.doors!.find(door => door.id.startsWith('f1-jail-s'))!;
+
+    // The host opens the jail's south door; both walk out into Reception and stand in front of the desk.
+    await host.walk('x', 0);
+    await host.walk('z', gate.center.z - 1.5);
+    await host.aimAt({ ...gate.center, x: gate.center.x + 0.4 });
+    await expect(host.title).toHaveText('Open Door');
+    await page.keyboard.press('KeyE');
+    await page.waitForTimeout(1200);
+    await host.walk('z', drawer.front.z - 1.1);
+    await host.walk('x', drawer.front.x);
+    // The guest stands back a little to the west, where nothing is in the way. Only roughly: two players drawn in
+    // software run at about 10 FPS, where short sneaking steps sometimes go nowhere: a walk gets three tries.
+    const roughly = async (axis: 'x' | 'z', goal: number) => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await seeker.walk(axis, goal);
+        } catch (error) {
+          if (Math.abs((await seeker.read())[axis === 'x' ? 0 : 2] - goal) < 0.4) return;
+          if (attempt === 3) throw error;
+        }
+      }
+    };
+    // The page in front gets the frames: the other one, in the background, walks in slow steps.
+    await guest.bringToFront();
+    await roughly('x', 0);
+    await roughly('z', drawer.front.z - 1.7);
+    await roughly('x', drawer.front.x - 0.85);
+
+    // Shut, the drawer offers to open, and the desk to hide under it with H, from the same aim.
+    await page.bringToFront();
+    await host.aimAt(drawer.front);
+    await expect(host.title).toHaveText('Open Drawer');
+    await expect(host.hint).toHaveText('Reception Desk 1 · Drawer');
+    await expect(page.getByTestId('hide-prompt').locator('strong')).toHaveText('Hide Under Desk');
+    await page.keyboard.press('KeyE');
+    // Open: both players are offered the same envelope in it.
+    await expect(host.title).toHaveText('Pick Up');
+    await expect(host.hint).toHaveText('Envelope');
+    await guest.bringToFront();
+    await seeker.aimAt(drawer.front);
+    await expect(seeker.title).toHaveText('Pick Up');
+    await expect(seeker.hint).toHaveText('Envelope');
+    await page.screenshot({ path: info.outputPath('drawer-open-host.png') });
+    await guest.screenshot({ path: info.outputPath('drawer-open-guest.png') });
+
+    // The host takes it: it is in the host's inventory, and gone for both.
+    await page.bringToFront();
+    await page.keyboard.press('KeyE');
+    await expect(page.getByRole('button', { name: /^Inventory \(1\)/ })).toBeVisible();
+    await expect(host.title).toHaveText('Close Drawer');
+    await expect(host.hint).toHaveText('Reception Desk 1 · Drawer · Empty');
+    await expect(seeker.title).toHaveText('Close Drawer');
+    await expect(seeker.hint).toHaveText('Reception Desk 1 · Drawer · Empty');
+    await guest.screenshot({ path: info.outputPath('drawer-empty-guest.png') });
+
+    // With the drawer standing open, H still hides the host under the desk and brings them out again.
+    await expect(page.getByTestId('hide-prompt').locator('strong')).toHaveText('Hide Under Desk');
+    await page.keyboard.press('KeyH');
+    const spot = deskHidingSpot(desk).feet;
+    await expect.poll(async () => {
+      const [x, , z] = await host.read();
+      return Math.hypot(x - spot.x, z - spot.z);
+    }).toBeLessThan(0.05);
+    await expect(page.getByTestId('hide-prompt').locator('strong')).toHaveText('Leave Desk');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: info.outputPath('drawer-open-hidden.png') });
+    await page.keyboard.press('KeyH');
+    await expect.poll(async () => {
+      const [x, , z] = await host.read();
+      return Math.hypot(x - desk.center.x, z - desk.center.z) > 0.6;
+    }, { timeout: 5000 }).toBe(true);
+    await expect(page.getByTestId('hide-prompt')).toHaveCount(0);
+
+    // The guest shuts it, and the host sees it shut.
+    await guest.bringToFront();
+    await seeker.aimAt(drawer.front);
+    await expect(seeker.title).toHaveText('Close Drawer');
+    await guest.keyboard.press('KeyE');
+    await expect(seeker.title).toHaveText('Open Drawer');
+    // The host, who came out right beside the desk, steps back to see the drawer past the desktop's edge.
+    await page.bringToFront();
+    await host.walk('z', drawer.front.z - 1.1);
+    await host.aimAt(drawer.front);
+    await expect(host.title).toHaveText('Open Drawer');
+    expect(errors).toEqual([]);
+  } finally {
+    await other.close();
+  }
 });
 
 test('calls an elevator by looking at its button, rides it with the buttons inside, and steps out on floor 2', async ({ page }, info) => {

@@ -13,6 +13,8 @@ import { createPlans } from './plans';
 import { createWalls } from './walls';
 import { DRAW_MARK, DRAW_OPEN, OUTDOOR_FAR, OUTDOOR_FOG, createOutdoors } from './outdoors';
 import { createLockerViews } from './locker-view';
+import { createStorageViews } from './storage-view';
+import type { StorageHit, StorageSnapshot } from './storage-view';
 import { createAim, createPlayerAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
 import type { UseAction } from './interaction';
@@ -301,7 +303,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   const cctv = createCctvViews(scene, map.depth?.cameras ?? [], map.depth?.monitors ?? []);
   const elevators = createElevatorViews(scene, map.elevators ?? []);
   const useSpots = createUseSpots(scene);
-  const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots);
+  const storage = createStorageViews(scene, map.storage ?? []);
+  const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots, storage);
   const playerAim = createPlayerAim([...solids, ...elevators.blockers, ...lockers.doors, ...doors.targets]);
   let aimReady = false;
   let self = '';
@@ -438,6 +441,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
     // Shut inside a locker it is nearly dark: only a little light gets round the door. The prompts stay readable.
     renderer.domElement.style.filter = enclosed ? 'brightness(0.07)' : '';
     lockers.update(performance.now());
+    storage.update(performance.now());
     doors.update(dt);
     for (const point of [...(hunt?.exits ?? []), ...(hunt?.itemSpawns ?? [])]) {
       const mesh = depthMarkers.get(point.id)!;
@@ -602,6 +606,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       underDesk = own;
     },
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
+    // Drawers and cabinet doors: `instant` shows them as they are without playing the slide or swing (on joining).
+    syncStorage: (states: ReadonlyMap<string, StorageSnapshot>, instant = false) => storage.sync(states, performance.now(), instant),
+    storageMoving: (id: string) => storage.moving(id, performance.now()),
+    highlightStorage: (hit?: StorageHit) => storage.highlight(hit),
     highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),
     syncDoors: (angles: ReadonlyMap<string, number>) => doors.sync(angles),
     syncCctv: (states: ReadonlyMap<string, CctvCameraState>) => cctv.sync(states),

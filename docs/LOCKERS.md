@@ -7,7 +7,7 @@ Every locker in Office Tower can be opened, searched and closed. The 90 lockers 
 - Aim the center dot at a locker and press E or left click (they do the same thing; see [Doors and interaction](DOORS.md)). The prompt reads `Open Locker`, with the exact locker's name under it, such as `Locker 07`. The locker must be within reach (2.4 m), in clear view and in front of you.
 - An open locker shows its item, if it has one. Aim into it to pick the item up: `Pick Up`, with `Small Package` under it. Aiming at the swung-open door, or into an empty locker, closes it: `Close Locker`, with `Locker 07 · Empty` under it when there is nothing inside.
 - Each press does one thing. A locker ignores new presses while its door is moving.
-- Press Tab, or click **Inventory**, to show or hide the items you have collected.
+- Press Tab, or click **Inventory**, to show or hide the items you have collected, from lockers and from drawers and cabinets ([Drawers and cabinets](DRAWERS.md)).
 
 ## Hiding in a large locker
 
@@ -47,7 +47,7 @@ Clients send `locker` messages: `{ kind: 'toggle' | 'pickup' | 'hide' | 'exit', 
 
 ## Adding things
 
-- **New item type.** Add an entry to `ITEM_TYPES` in `items.ts` with an ID, name, description, icon, weight (how common it is) and placeholder model size. Keep the item smaller than the smallest locker opening (0.76 m wide, 0.34 m tall and 0.76 m deep for the wall lockers). `pnpm test` fails when an item does not fit.
+- **New item type.** Add an entry to `ITEM_TYPES` in `items.ts` with an ID, name, description, icon, weight (how common it is) and placeholder model size. Keep the item smaller than the smallest locker opening (0.76 m wide, 0.34 m tall and 0.76 m deep for the wall lockers). `pnpm test` fails when an item does not fit. Drawers and cabinets only roll items that fit them, so a small, flat item such as the Envelope is the only one desk drawers can hold ([Drawers and cabinets](DRAWERS.md)).
 - **Final 3D model.** Replace the body of `createItemModel` in `item-models.ts`. Load the model for the item type, center it and scale it to `model.size`.
 - **Closed doors seal.** In a bank (`lockerGrid`), neighbouring doors are 1.2 cm apart, while the shelves and dividers between lockers are 4 cm thick: each closed door overlaps the boards round its opening, and every gap between doors has a board behind it. Single cabinets (`lockerCabinet`) overlap their sides by 2 cm. Nothing inside a closed locker can be seen. `tests/door-gaps.test.ts` checks this.
 - **Hideable lockers.** `lockerCabinet` marks a locker `hideable` when it has no shelf (or one at 1.8 m or higher). It must be at least 0.72 m wide inside, 0.76 m deep and 1.92 m tall, with about 1.6 m of clear floor in front. `tests/locker-hiding-rules.test.ts` checks that a player fits in every hideable locker.

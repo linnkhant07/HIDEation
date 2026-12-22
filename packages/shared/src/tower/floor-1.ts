@@ -60,38 +60,38 @@ export const FLOOR_1_CAMERAS: readonly CameraAnchor[] = [
 ];
 
 export function furnishFloor1(out: Parts) {
-  const f = furnish(1, out);
+  const f = furnish(1, out, { detail: true });
   const { desk, locker, smallLockers } = f;
 
   // Admin office: two islands of desks with a cloth screen between them.
   for (const x of [2.6, 4.7, 10.4]) { desk(NAMES.admin, x, 2.1, -1); desk(NAMES.admin, x, 3.2, 1); }
   f.screen(7.4, 2.7, 3.2, 'z');
   locker(15.6, 0, 1);
-  f.cabinet(0.3, 5.8, 0.5, 1.8);
-  f.cabinet(13.4, 0.3, 1.6, 0.5, 1.1);
+  f.cabinet(0.3, 5.8, 0.5, 1.8, 1.3, undefined, { room: NAMES.admin, front: 'e' });
+  f.cabinet(13.4, 0.3, 1.6, 0.5, 1.1, undefined, { room: NAMES.admin, front: 's' });
   f.plant(16.4, 6.4);
   f.plant(7.4, 6.5);
   f.copier(14.6, 6.4);
   f.board(6, 6.85, 's', 2.4);
 
   // Staff room: a kitchen along the west wall, a table, and a sofa corner.
-  f.solid('counter', 0.35, 11.6, 0.7, 4.6, 0.9, '#b7a68d');
+  f.kitchen(0.35, 11.6, 0.7, 4.6, 0.9, '#b7a68d', { room: NAMES.staff, front: 'e' });
   f.drawn('counter-top', 0.36, 11.6, 0.74, 4.64, 0.9, 0.94, '#4f5358');
   f.drawn('kettle', 0.35, 10.2, 0.22, 0.22, 0.94, 1.2, '#b5483c');
   f.drawn('microwave', 0.35, 12.6, 0.4, 0.55, 0.94, 1.26, '#2c3237');
-  f.solid('fridge', 0.4, 14.4, 0.75, 0.75, 1.9, '#dfe3e4');
+  f.fridge(0.4, 14.4, 0.75, 0.75, 1.9, { room: NAMES.staff, front: 'e' });
   f.meeting(3.7, 11.2, 1.7, 0.9, 2, '#c2a06c');
   locker(6.3, 7.15, 1);
   f.sofa(3.4, 17.4, 2.4, 's', '#7a5a4a');
   f.sofa(0.5, 16.3, 1.6, 'w', '#7a5a4a');
   f.table(3.2, 15.9, 1.1, 0.6, '#8a6a48', 0.42);
   f.plant(6.5, 17.4);
-  f.cooler(6.5, 12.7);
+  f.cooler(6.5, 12.7, 'w');
 
   // Meeting room A.
   f.meeting(9.9, 8.6, 2.6, 1, 3);
   f.board(9.9, 11.85, 's', 2.4, '#8fb9c9', 'glow');
-  f.cabinet(14.6, 11.55, 2, 0.45, 0.8, '#8a6a48');
+  f.sideboard(14.6, 11.55, 2, 0.45, 0.8, '#8a6a48', { room: NAMES.meetingA, front: 'n' });
   f.plant(16.4, 7.6);
 
   // Locker room 1A: 120 small lockers along the north and south walls, clear of all four doors, with benches between. No
@@ -108,12 +108,12 @@ export function furnishFloor1(out: Parts) {
   f.sinks(22.4, 9.85, -1, 2);
   f.urinals(24.6, 9.85, -1, 3);
   f.dryer(26.2, 9.85, 's');
-  f.solid('cupboard', 26.3, 5.5, 0.9, 0.6, 1.9, '#c3cecd');
+  f.cupboard(26.3, 5.5, 0.9, 0.6, 1.9, '#c3cecd', { room: NAMES.male1, front: 's' });
 
   // Conference room: one long table behind glass.
   f.meeting(47, 2.5, 4, 1.3, 4, '#6b4a32');
   f.board(47, 0, 'n', 1.8, '#8fb9c9', 'glow');
-  f.cabinet(44.6, 6.5, 1.8, 0.45, 0.8, '#6b4a32');
+  f.sideboard(44.6, 6.5, 1.8, 0.45, 0.8, '#6b4a32', { room: NAMES.conference, front: 'n' });
   f.plant(50.5, 6.4);
   f.plant(43.5, 0.4);
 
@@ -123,7 +123,7 @@ export function furnishFloor1(out: Parts) {
   desk(NAMES.deputy, 53.4, 1.1, 1);
   locker(59.4, 6.85, -1);
   f.sofa(53.4, 6.4, 1.8, 's');
-  f.shelves(55.3, 0.27, 1.5, 'x', 2.1, '#6b4a32');
+  f.shelves(55.3, 0.27, 1.5, 'x', 2.1, '#6b4a32', { room: NAMES.deputy, front: 's' });
   f.rug(57, 4.6, 3.2, 2, '#7d4b44');
   f.plant(51.5, 6.4);
 
@@ -155,13 +155,13 @@ export function furnishFloor1(out: Parts) {
   desk(NAMES.hr, 5, 24.6, 1);
   desk(NAMES.hr, 1.8, 28.4, -1);
   locker(7.3, 23.15, 1);
-  f.cabinet(6.6, 29.6, 1.6, 0.5);
+  f.cabinet(6.6, 29.6, 1.6, 0.5, 1.3, undefined, { room: NAMES.hr, front: 'n' });
   f.plant(0.4, 26.6);
 
   // Interview room.
   desk(NAMES.interview, 12.6, 23.9, 1);
   f.meeting(11, 26.9, 1.4, 0.9, 1, '#c2a06c');
-  f.cabinet(8.5, 23.4, 0.5, 1.6);
+  f.cabinet(8.5, 23.4, 0.5, 1.6, 1.3, undefined, { room: NAMES.interview, front: 'e' });
   locker(9.2, 29.85, -1);
   f.plant(13.4, 29.5);
 
@@ -174,8 +174,8 @@ export function furnishFloor1(out: Parts) {
   // Finance office.
   for (const x of [1.9, 4.1]) { desk(NAMES.finance, x, 36.2, -1); desk(NAMES.finance, x, 37.3, 1); }
   locker(6.2, 33.15, 1);
-  f.cabinet(7.4, 39.6, 0.9, 0.5);
-  f.cabinet(0.3, 34.4, 0.5, 1.6);
+  f.cabinet(7.4, 39.6, 0.9, 0.5, 1.3, undefined, { room: NAMES.finance, front: 'n' });
+  f.cabinet(0.3, 34.4, 0.5, 1.6, 1.3, undefined, { room: NAMES.finance, front: 'e' });
   f.plant(7.4, 33.7);
 
   // Training room: desks facing a board at the south end.
@@ -223,15 +223,15 @@ export function furnishFloor1(out: Parts) {
   // Reception office.
   for (const x of [39, 41.3, 43.6]) desk(NAMES.receptionOffice, x, 38.6, -1);
   locker(37.8, 33.15, 1);
-  f.cabinet(44.9, 33.5, 1.6, 0.5);
+  f.cabinet(44.9, 33.5, 1.6, 0.5, 1.3, undefined, { room: NAMES.receptionOffice, front: 's' });
   f.plant(45.4, 39.4);
 
   // Accounts.
   for (const x of [52.4, 54.5, 57.6]) { desk(NAMES.accounts, x, 23.9, -1); desk(NAMES.accounts, x, 25, 1); }
   f.screen(56.05, 24.45, 2.6, 'z');
   locker(59.3, 21.15, 1);
-  f.cabinet(50.6, 21.45, 1.6, 0.5);
-  f.cabinet(59.7, 27, 0.5, 1.4);
+  f.cabinet(50.6, 21.45, 1.6, 0.5, 1.3, undefined, { room: NAMES.accounts, front: 's' });
+  f.cabinet(59.7, 27, 0.5, 1.4, 1.3, undefined, { room: NAMES.accounts, front: 'w' });
   f.copier(51, 27.4);
 
   // Locker room 1B: 140 small lockers along the north and south walls, with benches between them. No tall lockers.
@@ -244,14 +244,15 @@ export function furnishFloor1(out: Parts) {
   for (const x of [55.6, 57.4]) f.shelves(x, 37, 3.6, 'z');
   locker(50.4, 34.15, 1);
   locker(58.9, 34.15, 1);
-  f.cabinet(59.7, 36, 0.5, 2.4);
+  // Far enough south that its drawers open clear of the tall locker by the door.
+  f.cabinet(59.7, 37.2, 0.5, 2.4, 1.3, undefined, { room: NAMES.archive, front: 'w' });
   f.crate(50, 39.5, 0.7, 0.9);
 
   // The ring hall and the side corridors.
   for (const [x, z] of [[22, 13.4], [38.2, 14.4], [38.2, 28.2]] as const) f.planter(x, z, 1.8, 'x');
   f.sofa(20.65, 18.6, 1.8, 'w');
-  f.cooler(13.9, 21.6);
-  f.cabinet(46.7, 39.7, 1, 0.45, 1, '#8a6a48');
+  f.cooler(13.9, 21.6, 'n');
+  f.sideboard(46.8, 39.7, 1, 0.45, 1, '#8a6a48', { room: 'Corridor', front: 'n' });
   f.plant(48.6, 39.5);
   f.plant(0.5, 30.5, 1.3);
   f.planter(50.4, 17.45, 1.6, 'x', 1);
@@ -283,8 +284,7 @@ export function furnishFloor1(out: Parts) {
   for (const [x, z] of [[26.2, 38], [34.8, 36.2], [3.2, 15.9]] as const) for (const i of [0, 1]) f.drawn('magazine', x + i * 0.07, z + i * 0.05, 0.22, 0.28, 0.42 + i * 0.012, 0.43 + i * 0.012, i ? '#d98f4e' : '#3f7f86');
 
   // Staff kitchen: a cupboard on the wall between two windows, a sink, and mugs.
-  f.drawn('wall-cupboard', 0.18, 10.67, 0.36, 1.4, 1.55, 2.2, '#cdbb9c');
-  for (const z of [10.6, 10.74]) f.drawn('cupboard-handle', 0.37, z, 0.02, 0.03, 1.62, 1.8, '#6d7378');
+  f.cupboard(0.18, 10.67, 0.36, 1.4, 0.65, '#cdbb9c', { room: NAMES.staff, front: 'e', bottom: 1.55, rows: 1 });
   f.drawn('sink', 0.36, 11.2, 0.42, 0.55, 0.935, 0.95, '#8f9ba0');
   f.drawn('tap', 0.14, 11.2, 0.05, 0.05, 0.94, 1.2, '#7d868b');
   for (let i = 0; i < 4; i++) f.drawn('mug', 0.3, 13.1 + i * 0.16, 0.08, 0.08, 0.94, 1.04, ['#b5483c', '#f2efe6', '#2f6f9f', '#c79a2b'][i]);

@@ -3,6 +3,7 @@ import { DOOR_HEIGHT, doorway, doorwayBarrier } from '../doors.js';
 import type { DoorSpec } from '../doors.js';
 import type { DeskSpec } from '../desks.js';
 import type { LockerSpec } from '../lockers.js';
+import type { StorageSpec } from '../storage.js';
 
 // ---------- Office Tower: sizes, and walls built from a floor plan ----------
 //
@@ -52,8 +53,8 @@ export type Opening = Readonly<{
 }>;
 
 // Everything one floor adds to the map.
-export type Parts = { solids: Box[]; decor: Box[]; signs: MapSign[]; walls: MapWall[]; slopes: MapSlope[]; doors: DoorSpec[]; desks: DeskSpec[]; lockers: LockerSpec[]; barriers: Box[] };
-export const parts = (): Parts => ({ solids: [], decor: [], signs: [], walls: [], slopes: [], doors: [], desks: [], lockers: [], barriers: [] });
+export type Parts = { solids: Box[]; decor: Box[]; signs: MapSign[]; walls: MapWall[]; slopes: MapSlope[]; doors: DoorSpec[]; desks: DeskSpec[]; lockers: LockerSpec[]; barriers: Box[]; storage: StorageSpec[] };
+export const parts = (): Parts => ({ solids: [], decor: [], signs: [], walls: [], slopes: [], doors: [], desks: [], lockers: [], barriers: [], storage: [] });
 
 const NX = PLAN_W / GRID;
 const NZ = PLAN_D / GRID;

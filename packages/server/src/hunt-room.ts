@@ -265,6 +265,7 @@ export class HuntRoom extends PracticeRoom {
     round.remainingMs = Math.ceil(this.deadline * 1000 / SIM_HZ);
     this.depth.reset();
     this.lockers.reset();
+    this.storage.reset();
     this.doors.reset();
     this.cctv.reset();
     // A new game: both elevators back to floor 1, doors shut, no calls (players are already placed elsewhere).

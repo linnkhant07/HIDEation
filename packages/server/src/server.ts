@@ -4,7 +4,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import {
-  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM, validateMap,
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, STORAGE_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM, validateMap,
 } from '@hop/shared';
 import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
@@ -20,6 +20,7 @@ export async function createServer({
   huntRandomIndex = randomInt as (max: number) => number,
   puzzleRandomIndex = randomInt as (max: number) => number,
   lockerItemChance,
+  storageItemChance,
   lockerRandom,
   reconnectSeconds = 25,
   playtestKey,
@@ -32,6 +33,8 @@ export async function createServer({
   huntRandomIndex?: (max: number) => number;
   puzzleRandomIndex?: (max: number) => number;
   lockerItemChance?: number;
+  // Chance that a drawer or cabinet holds an item (HOP_STORAGE_ITEM_CHANCE).
+  storageItemChance?: number;
   lockerRandom?: () => number;
   reconnectSeconds?: number;
   playtestKey?: string;
@@ -46,11 +49,15 @@ export async function createServer({
   if (lockerItemChance !== undefined && !(lockerItemChance >= 0 && lockerItemChance <= 1)) {
     errors.push('The locker item chance must be a number from 0 to 1.');
   }
+  if (storageItemChance !== undefined && !(storageItemChance >= 0 && storageItemChance <= 1)) {
+    errors.push('The drawer and cabinet item chance must be a number from 0 to 1.');
+  }
   if (playtestKey !== undefined && !/^[A-Za-z0-9_-]{24,128}$/.test(playtestKey)) {
     errors.push('HOP_PLAYTEST_KEY must contain 24 to 128 URL-safe characters.');
   }
   if (errors.length) throw new Error(errors.join('\n'));
   const chance = lockerItemChance ?? LOCKER_ITEM_CHANCE;
+  const storageChance = storageItemChance ?? STORAGE_ITEM_CHANCE;
   const random = lockerRandom ?? (() => randomInt(0, 2 ** 32) / 2 ** 32);
   await initializePhysics();
 
@@ -69,6 +76,7 @@ export async function createServer({
       protected override map = layout;
       protected override puzzleRandom = puzzleRandomIndex;
       protected override lockerChance = chance;
+      protected override storageChance = storageChance;
       protected override lockerRandom = random;
       protected override reconnectSeconds = reconnectSeconds;
       protected override playtestKey = playtestKey;
@@ -81,6 +89,7 @@ export async function createServer({
       protected override randomIndex = huntRandomIndex;
       protected override puzzleRandom = puzzleRandomIndex;
       protected override lockerChance = chance;
+      protected override storageChance = storageChance;
       protected override lockerRandom = random;
       protected override reconnectSeconds = reconnectSeconds;
       protected override playtestKey = playtestKey;
