@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beforeTheBuildings, cityParts } from '../packages/client/src/outdoors';
+import { RING, beforeTheBuildings, cityParts, surroundings, unplanted } from '../packages/client/src/outdoors';
 
 // The Office Tower's plan, which its rooftop's city is built round.
 const [WIDTH, DEPTH] = [60, 40];
@@ -85,6 +85,43 @@ describe('the city round the Office Tower', () => {
     }
     // And some street furniture stands there, which is drawn for real.
     expect([...trees, ...cars].some(({ matrix }) => beforeTheBuildings(WIDTH, DEPTH, matrix.elements[12], matrix.elements[14]))).toBe(true);
+  });
+
+  it('keeps trees out of the fountain, the drop-off and the bus stop, and parked cars off the zebra crossings', () => {
+    expect(trees.filter(({ matrix }) => unplanted(matrix.elements[12], matrix.elements[14], 1)).length).toBe(0);
+    // The crossings near the tower are marked out to 9.8 m from their middles; a car is 4.3 m long.
+    const onCrossing = (x: number, z: number) => [-RING, 0, RING].some(cx => [-RING, 0, RING].some(cz =>
+      (Math.abs(x - cx) < 6 && Math.abs(z - cz) < 9.8 + 2.15) || (Math.abs(z - cz) < 6 && Math.abs(x - cx) < 9.8 + 2.15)));
+    expect(cars.filter(({ matrix }) => onCrossing(matrix.elements[12], matrix.elements[14])).length).toBe(0);
+  });
+
+  it('lays lawn round the tower, with the paths to its three exits and to the fountain left open', () => {
+    const lawn = upward(plain.position, plain.normal).filter(face => Math.abs(face.y - (-0.3 + 0.17)) < 1e-4);
+    const grass = (x: number, z: number) => lawn.some(f => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1);
+    expect(lawn.length).toBeGreaterThan(20);
+    for (const [x, z] of [[20, 31.4], [-20, -31.4], [36, 5], [-36, -5]]) expect(grass(x, z), `${x}, ${z}`).toBe(true);
+    // The main path, the forecourt, the west and east exits' paths, the link to the fountain, the kerbs and the tower.
+    for (const [x, z] of [[0, 35], [6, 24], [-36, 11.5], [36, -11.5], [-6, 31], [20, 40.5], [0, 0], [31.5, 0]]) expect(grass(x, z), `${x}, ${z}`).toBe(false);
+    // No two stripes overlap.
+    for (const [i, a] of lawn.entries()) for (const b of lawn.slice(i + 1)) {
+      expect(a.x0 < b.x1 - 1e-6 && b.x0 < a.x1 - 1e-6 && a.z0 < b.z1 - 1e-6 && b.z0 < a.z1 - 1e-6).toBe(false);
+    }
+  });
+
+  it('stands everything round the tower on the ground, clear of the tower itself', () => {
+    const { lit, glowing, signs } = surroundings(WIDTH, DEPTH);
+    for (const geometry of [lit, glowing, signs]) {
+      geometry.computeBoundingBox();
+      const box = geometry.boundingBox!;
+      expect(box.min.y).toBeGreaterThan(-0.31);
+      const position = geometry.getAttribute('position');
+      const inside: string[] = [];
+      for (let i = 0; i < position.count; i++) {
+        const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+        if (Math.abs(x) < WIDTH / 2 + 0.6 && Math.abs(z) < DEPTH / 2 + 0.6 && y > 0.01) inside.push(`${x}, ${y}, ${z}`);
+      }
+      expect(inside).toEqual([]);
+    }
   });
 
   it('stays within its budget of triangles', () => {

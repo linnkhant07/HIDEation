@@ -13,6 +13,8 @@ import { seeded } from './images';
 // out across the street. The buildings nearest the tower stay below its roof, so the roof looks out over them to the
 // taller ones further off.
 const DROP = 0.3;
+// The square round the tower: the four blocks it stands between, out to the first roads.
+const PLAZA = 84;
 const STOREY = 4;
 
 const SKY_RADIUS = 420;
@@ -143,7 +145,7 @@ export function cityParts(width: number, depth: number) {
   const footprints: [number, number, number, number][] = [];
   let shops = 0;
   // The square round the tower: the four blocks it stands between, out to the first roads, paved as one.
-  const [PLAZA_W, PLAZA_D] = [84, 84];
+  const [PLAZA_W, PLAZA_D] = [PLAZA, PLAZA];
   const clear = (x: number, z: number, size: number) => Math.abs(x) < width / 2 + GAP + size && Math.abs(z) < depth / 2 + GAP + size;
   const pick = <T,>(list: readonly T[]) => list[Math.floor(detail() * list.length)];
   // Streets: a ring road round the block, then a grid out to the haze, with a raised pavement on every block.
@@ -158,6 +160,7 @@ export function cityParts(width: number, depth: number) {
     plain.box(0, street, at, 900, 0.05, 12, road);
   }
   plain.box(0, street, 0, PLAZA_W, 0.15, PLAZA_D, kerb, pavement);
+  grounds(plain, width, depth, street);
   for (let gx = -8; gx < 8; gx++) for (let gz = -8; gz < 8; gz++) {
     const [cx, cz] = [gx * 48 + 24, gz * 48 + 24];
     if (Math.hypot(cx, cz) > 400 || (Math.abs(cx) < PLAZA_W / 2 && Math.abs(cz) < PLAZA_D / 2)) continue;
@@ -290,7 +293,8 @@ export function cityParts(width: number, depth: number) {
       new THREE.Matrix4().compose(new THREE.Vector3(x, street + 0.15, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle), new THREE.Vector3(scale, scale, scale));
     const free = (x: number, z: number, margin: number) =>
       !(Math.abs(x) < width / 2 + TOWER_CLEAR + margin && Math.abs(z) < depth / 2 + TOWER_CLEAR + margin)
-      && footprints.every(([x0, z0, x1, z1]) => x < x0 - margin || x > x1 + margin || z < z0 - margin || z > z1 + margin);
+      && footprints.every(([x0, z0, x1, z1]) => x < x0 - margin || x > x1 + margin || z < z0 - margin || z > z1 + margin)
+      && !unplanted(x, z, margin);
     // Nothing stands this near the tower's walls: the view out of its windows is drawn from the middle of the tower, and
     // from there anything close by would stand in front of the paving just outside, smeared across it.
     const TOWER_CLEAR = 9;
@@ -330,7 +334,7 @@ export function cityParts(width: number, depth: number) {
       const line = k * 48;
       for (const side of [-4.3, 4.3]) for (let along = -NEAR; along <= NEAR; along += 6.2) {
         const crossing = ((along % 48) + 48) % 48;
-        if (crossing < 9 || crossing > 39 || detail() > 0.42) continue;
+        if (crossing < 12 || crossing > 36 || detail() > 0.42) continue;
         for (const [x, z, angle] of [[line + side, along, 0], [along, line + side, Math.PI / 2]] as const) {
           if (Math.hypot(x, z) > NEAR || !free(x, z, 1.5) || onPlaza(x, z, 3)) continue;
           cars.push({ matrix: placed(x, z, angle + (detail() < 0.5 ? Math.PI : 0)).setPosition(x, street + 0.05, z), color: pick(paints) });
@@ -344,12 +348,16 @@ export function cityParts(width: number, depth: number) {
 
 type Piece = { matrix: THREE.Matrix4; color: THREE.Color };
 
-// A small model from colored parts, for drawing as instances: each part's own color, which an instance's tints.
+// A small model from colored parts, for drawing as instances: each part's own color, which an instance's tints. A part
+// that is itself a model keeps its colors, tinted by the one given.
 function model(parts: [THREE.BufferGeometry, string][]) {
   const geometry = mergeGeometries(parts.map(([part, hex]) => {
     const flat = part.index ? part.toNonIndexed() : part;
     const { r, g, b } = new THREE.Color(hex);
-    flat.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: flat.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
+    const own = flat.getAttribute('color');
+    const count = flat.getAttribute('position').count;
+    flat.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: count }, (_, i) =>
+      own ? [own.getX(i) * r, own.getY(i) * g, own.getZ(i) * b] : [r, g, b]).flat(), 3));
     flat.deleteAttribute('uv');
     return flat;
   }));
@@ -404,18 +412,313 @@ function bake(geometry: THREE.BufferGeometry, light: Daylight) {
 // windows' view lays everything there onto the pavement, which is right for the pavement but would stretch a tree,
 // a bench or a car along it, so these are left out of that view and drawn for real. Their light is baked in, so a
 // blackout indoors does not darken them, and they take the outdoor haze only out on the roof.
-function street(pieces: [THREE.BufferGeometry, Piece[]][], light: Daylight) {
+function street(pieces: [THREE.BufferGeometry, Piece[], glow?: boolean][], light: Daylight) {
   const parts: THREE.BufferGeometry[] = [];
-  for (const [model, placed] of pieces) for (const { matrix, color } of placed) {
+  for (const [model, placed, glow] of pieces) for (const { matrix, color } of placed) {
     const part = model.clone().applyMatrix4(matrix);
     const colors = part.getAttribute('color');
     for (let i = 0; i < colors.count; i++) colors.setXYZ(i, colors.getX(i) * color.r, colors.getY(i) * color.g, colors.getZ(i) * color.b);
-    bake(part, light);
+    // Lamps give their own light.
+    if (!glow) bake(part, light);
     parts.push(part);
   }
   const mesh = new THREE.Mesh(parts.length ? mergeGeometries(parts) : new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
   for (const part of parts) part.dispose();
   return mesh;
+}
+
+// Round the tower, out to the first roads: lawns, paths to the three exits, a fountain to the west of the main
+// entrance, a bus stop on the east side and, outside the main entrance, a forecourt (see `surroundings`). The roads
+// next to it are marked, with traffic lights at their crossings. All of it is in the tower's own coordinates: x east,
+// z south, the main entrance in the middle of the south side.
+const NAME = [4.1, 26.5] as const;
+const FOUNTAIN = [-16, 31] as const;
+const SHELTER = { x0: 38.9, x1: 41.7, z0: 22, z1: 28 };
+// The drop-off on the road by the end of the main path, east of the zebra crossing there.
+const BAY = [11, 20] as const;
+// Where trees are kept away from: the drop-off and the bollards beside it, the fountain, and the bus shelter.
+export const unplanted = (x: number, z: number, margin = 0) =>
+  (Math.abs(x) < 22 + margin && z > PLAZA / 2 - 4 - margin && z < PLAZA / 2 + margin)
+  || Math.hypot(x - FOUNTAIN[0], z - FOUNTAIN[1]) < 7 + margin
+  || (x > SHELTER.x0 - 1 - margin && z > SHELTER.z0 - 1 - margin && z < SHELTER.z1 + 1 + margin);
+// The roads marked, and their crossings, out to this far from the tower's middle.
+const MARKED = 90;
+export const RING = 48;
+const ROAD_W = 12;
+
+// Lawn, the paths across it and the road markings, drawn flat into `plain`. `street` is the height of the road.
+function grounds(plain: Shape, width: number, depth: number, street: number) {
+  const pave = street + 0.15;
+  const [inner, outer] = [[width / 2 + 0.62 + 2.5, depth / 2 + 0.62 + 2.5], PLAZA / 2 - 3];
+  // The lawn, in mown stripes 3 m wide, with the paths and paving left out of it.
+  type Hole = [number, number, number, number];
+  const holes: Hole[] = [
+    [-inner[0], -inner[1], inner[0], inner[1]],
+    [-9, 0, 9, depth / 2 + 8],
+    [-2.5, 0, 2.5, outer],
+    [FOUNTAIN[0] + 6, FOUNTAIN[1] - 1, -2.5, FOUNTAIN[1] + 1],
+    [-outer, 10, -inner[0], 13],
+    [inner[0], -13, outer, -10],
+    [SHELTER.x0 - 1.2, SHELTER.z0 - 0.5, outer, SHELTER.z1 + 0.5],
+  ];
+  const greens = [color('#6e9a4e'), color('#79a656')];
+  const edge = color('#5f7f45');
+  const levels = [...new Set([...Array.from({ length: 27 }, (_, i) => -outer + i * 3), ...holes.flatMap(([, z0, , z1]) => [z0, z1])])]
+    .filter(z => z >= -outer && z <= outer).sort((a, b) => a - b);
+  for (let i = 0; i + 1 < levels.length; i++) {
+    const [z0, z1] = [levels[i], levels[i + 1]];
+    if (z1 - z0 < 1e-6) continue;
+    const stripe = greens[Math.floor((z0 + outer + 1e-6) / 3) % 2];
+    let x = -outer;
+    for (const [hx0, , hx1] of holes.filter(([, hz0, , hz1]) => hz0 < z1 - 1e-6 && hz1 > z0 + 1e-6).sort((a, b) => a[0] - b[0])) {
+      if (hx0 > x) plain.box((x + hx0) / 2, pave, (z0 + z1) / 2, hx0 - x, 0.02, z1 - z0, edge, stripe);
+      x = Math.max(x, hx1);
+    }
+    if (outer > x) plain.box((x + outer) / 2, pave, (z0 + z1) / 2, outer - x, 0.02, z1 - z0, edge, stripe);
+  }
+  // Road markings on the roads round the tower: dashed middles, edge lines, zebra crossings and stop lines at each
+  // crossing, and drains along the kerbs. Each road's markings lie just above it; the roads one way are a touch higher.
+  const white = color('#e9e9e2');
+  const dark = color('#2a2d30');
+  for (const [alongX, top] of [[true, street + 0.05], [false, street + 0.04]] as const) for (const line of [-RING, 0, RING]) {
+    const y = top + 0.006;
+    // A flat strip, `a0` to `a1` along the road and `c0` to `c1` across it from its middle.
+    const strip = (a0: number, a1: number, c0: number, c1: number, paint: THREE.Color) => alongX
+      ? plain.top(a0, line + c0, a1, line + c1, y, paint) : plain.top(line + c0, a0, line + c1, a1, y, paint);
+    // Under the square round the tower, the middle road is covered.
+    const open = (a: number) => line !== 0 || Math.abs(a) > PLAZA / 2;
+    for (const crossing of [-RING, 0, RING]) {
+      if (line === 0 && crossing === 0) continue;
+      for (const arm of [-1, 1]) {
+        if (!open(crossing + arm * (ROAD_W / 2 + 4))) continue;
+        const at = (d: number) => crossing + arm * d;
+        // Zebra stripes across the road just outside the crossing, and a stop line before them on the side coming in.
+        for (let c = -5.25; c <= 5.26; c += 1) strip(Math.min(at(6.5), at(9)), Math.max(at(6.5), at(9)), c - 0.25, c + 0.25, white);
+        const side = arm > 0 ? [0.2, 5.6] : [-5.6, -0.2];
+        strip(Math.min(at(9.4), at(9.8)), Math.max(at(9.4), at(9.8)), side[0], side[1], white);
+        // Between this crossing and the next: the middle line in dashes, the edge lines, and drains.
+        const reach = crossing + arm * RING / 2;
+        const [from, to] = [Math.min(at(10), reach), Math.max(at(10), reach)];
+        if (Math.abs(crossing) + 10 > MARKED || !open((from + to) / 2)) continue;
+        for (let a = from; a + 3 <= to; a += 6) strip(a, a + 3, -0.075, 0.075, white);
+        for (const c of [-5.5, 5.5]) strip(from, to, c - 0.075, c + 0.075, white);
+        for (let a = from + 2; a < to; a += 12) for (const c of [-5.8, 5.8]) strip(a, a + 0.8, c - 0.2, c + 0.2, dark);
+      }
+    }
+  }
+}
+
+const HERE: Piece = { matrix: new THREE.Matrix4(), color: new THREE.Color(1, 1, 1) };
+
+// The faces of every sign round the tower, painted on one sheet so that they are one mesh: each a rectangle on it.
+type Face = 'thirty' | 'taxi' | 'bus' | 'noParking' | 'tower' | 'station' | 'market' | 'bridge' | 'name';
+const FACES: Record<Face, [number, number, number, number]> = {
+  thirty: [0, 0, 256, 256], taxi: [256, 0, 512, 256], bus: [512, 0, 768, 256], noParking: [768, 0, 1024, 256],
+  tower: [0, 256, 512, 384], station: [512, 256, 1024, 384], market: [0, 384, 512, 512], bridge: [512, 384, 1024, 512],
+  name: [0, 512, 512, 728],
+};
+function signSheet() {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [1024, 1024];
+  const pen = canvas.getContext('2d')!;
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  const text = (words: string, x: number, y: number, size: number, ink: string, weight = 700) => {
+    pen.fillStyle = ink;
+    pen.font = `${weight} ${size}px sans-serif`;
+    pen.fillText(words, x, y);
+  };
+  const round = (x: number, ring: string, fill: string) => {
+    pen.fillStyle = ring;
+    pen.beginPath(); pen.arc(x + 128, 128, 120, 0, Math.PI * 2); pen.fill();
+    pen.fillStyle = fill;
+    pen.beginPath(); pen.arc(x + 128, 128, 92, 0, Math.PI * 2); pen.fill();
+  };
+  // 30: a red ring round a white disc.
+  round(0, '#c8231d', '#f4f4f0');
+  text('30', 128, 136, 120, '#16181a', 800);
+  // A taxi rank and a bus stop, as square blue panels.
+  for (const [x, top, below] of [[256, 'TAXI', 'RANK'], [512, 'BUS', 'STOP']] as const) {
+    pen.fillStyle = '#1f4f9c';
+    pen.fillRect(x + 6, 6, 244, 244);
+    pen.strokeStyle = '#f4f4f0';
+    pen.lineWidth = 8;
+    pen.strokeRect(x + 18, 18, 220, 220);
+    text(top, x + 128, 100, 78, top === 'TAXI' ? '#f2c230' : '#f4f4f0', 800);
+    text(below, x + 128, 176, 54, '#f4f4f0');
+  }
+  // No parking: a blue disc in a red ring, crossed out.
+  round(768, '#c8231d', '#1f4f9c');
+  pen.strokeStyle = '#c8231d';
+  pen.lineWidth = 26;
+  pen.beginPath(); pen.moveTo(768 + 62, 62); pen.lineTo(768 + 194, 194); pen.stroke();
+  // Street names, white on dark green.
+  for (const [face, words] of [['tower', 'TOWER STREET'], ['station', 'STATION ROAD'], ['market', 'MARKET STREET'], ['bridge', 'BRIDGE STREET']] as const) {
+    const [x0, y0, x1, y1] = FACES[face];
+    pen.fillStyle = '#1d4a35';
+    pen.fillRect(x0 + 4, y0 + 4, x1 - x0 - 8, y1 - y0 - 8);
+    pen.strokeStyle = '#f4f4f0';
+    pen.lineWidth = 5;
+    pen.strokeRect(x0 + 14, y0 + 14, x1 - x0 - 28, y1 - y0 - 28);
+    text(words, (x0 + x1) / 2, (y0 + y1) / 2 + 3, 58, '#f4f4f0');
+  }
+  // The building's name, cut in stone.
+  pen.fillStyle = '#bdb6a8';
+  pen.fillRect(0, 512, 512, 216);
+  text('OFFICE', 256, 512 + 76, 78, '#33363a', 600);
+  text('TOWER', 256, 512 + 158, 78, '#33363a', 600);
+  const sheet = new THREE.CanvasTexture(canvas);
+  sheet.colorSpace = THREE.SRGBColorSpace;
+  sheet.anisotropy = 4;
+  return sheet;
+}
+// One sign face, `w` by `h`, centred at (x, y, z) and facing `angle` round from +z.
+function face(name: Face, w: number, h: number, x: number, y: number, z: number, angle: number) {
+  const [x0, y0, x1, y1] = FACES[name];
+  const plane = new THREE.PlaneGeometry(w, h);
+  const uv = plane.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x0 + uv.getX(i) * (x1 - x0)) / 1024, 1 - (y1 - uv.getY(i) * (y1 - y0)) / 1024);
+  return plane.rotateY(angle).translate(x, y, z);
+}
+
+// What stands round the tower, drawn for real, `depth` being the tower's depth. `lit` takes the daylight like the rest
+// of the street furniture; `glowing` (lamps, traffic lights, the canopy's underside) keeps its own color; `signs` are
+// the faces on the sign sheet.
+export function surroundings(width: number, depth: number) {
+  const front = depth / 2 + 0.62;
+  const street = -DROP;
+  const pave = street + 0.15;
+  const lawn = pave + 0.02;
+  const kerb = PLAZA / 2;
+  const road = street + 0.05;
+  const lit: [THREE.BufferGeometry, string][] = [];
+  const glowing: [THREE.BufferGeometry, string][] = [];
+  const signs: THREE.BufferGeometry[] = [];
+  const at = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
+  const post = (r: number, h: number, x: number, y: number, z: number, sides = 8) => new THREE.CylinderGeometry(r, r, h, sides).translate(x, y + h / 2, z);
+  const STEEL = '#3b3f44';
+
+  // ---------- The forecourt outside the main entrance ----------
+  // The step, the full width of the doors and the lights beside them, and the mat on it.
+  lit.push([at(8, -pave, 1.4, 0, pave, front + 0.7), '#b9b3a6'], [at(2.6, 0.012, 1.1, 0, 0, front + 0.6), '#2b2f33']);
+  // A paved apron before the step, the path to the road, darker, with a pale border, and the name on a stone block.
+  lit.push([at(18, 0.006, depth / 2 + 8 - front - 1.4, 0, pave, (front + 1.4 + depth / 2 + 8) / 2), '#a7a49c']);
+  lit.push([at(4.4, 0.012, kerb - front - 1.4, 0, pave, (front + 1.4 + kerb) / 2), '#6e6a64']);
+  for (const x of [-2.35, 2.35]) lit.push([at(0.3, 0.014, kerb - front - 1.4, x, pave, (front + 1.4 + kerb) / 2), '#c4bfb3']);
+  lit.push([at(2.6, 1.1, 0.45, NAME[0], pave, NAME[1]), '#bdb6a8'], [at(2.8, 0.08, 0.6, NAME[0], pave, NAME[1]), '#8f8a80']);
+  signs.push(face('name', 2.3, 0.97, NAME[0], pave + 0.55, NAME[1] - 0.226, Math.PI), face('name', 2.3, 0.97, NAME[0], pave + 0.55, NAME[1] + 0.226, 0));
+  // Planters, two either side of the canopy, each with a shrub.
+  for (const x of [-7.6, -6.2, 6.2, 7.6]) {
+    lit.push([at(1.1, 0.8, 1.1, x, pave, front + 1.1), '#30353a']);
+    lit.push([new THREE.IcosahedronGeometry(0.62, 0).scale(1, 0.85, 1).translate(x, pave + 1.25, front + 1.1), x < -7 || x > 7 ? '#4f7a3c' : '#5c8a45']);
+  }
+  // The canopy, a dark grey slab over the step just above the glass, with square downlights in its underside. Daylight
+  // would leave its underside nearly black, so it keeps its own color, as if lit by its lights and the street.
+  glowing.push([at(11, 0.26, 3.4, 0, 3.42, front + 1.7), '#555a60']);
+  for (const x of [-3.6, -1.2, 1.2, 3.6]) for (const z of [front + 1, front + 2.6]) glowing.push([at(0.32, 0.01, 0.32, x, 3.41, z), '#fff3d4']);
+  // Bollards along the kerb, but at the path and the drop-off.
+  for (let x = -20.25; x <= 20.3; x += 1.5) {
+    if (Math.abs(x) < 3.5 || Math.abs(Math.abs(x) - (ROAD_W / 2 + 0.7)) < 0.8 || (x > BAY[0] - 0.5 && x < BAY[1] + 0.5)) continue;
+    lit.push([post(0.1, 0.9, x, pave, kerb - 0.5), STEEL], [post(0.105, 0.06, x, pave + 0.71, kerb - 0.5), '#d8dadb']);
+  }
+  // The drop-off: a bay marked in yellow on the road, a taxi in it and its sign, a bench and a bike rack.
+  const bay = (BAY[0] + BAY[1]) / 2;
+  for (const [w, d, x, z] of [[9, 0.15, bay, kerb + 0.3], [9, 0.15, bay, kerb + 2.6], [0.15, 2.45, BAY[0], kerb + 1.45], [0.15, 2.45, BAY[1], kerb + 1.45]] as const) {
+    lit.push([at(w, 0.008, d, x, road, z), '#e0b52e']);
+  }
+  const taxi = CAR().rotateY(Math.PI / 2).translate(bay + 0.4, road, kerb + 1.45);
+  const paint = taxi.getAttribute('color');
+  for (let i = 0; i < paint.count; i++) if (paint.getX(i) === 1 && paint.getY(i) === 1) paint.setXYZ(i, 0.88, 0.69, 0.13);
+  lit.push([taxi, '#ffffff'], [at(0.8, 0.2, 0.35, bay + 0.2, road + 1.55, kerb + 1.45), '#f3efe0']);
+  lit.push([post(0.05, 2.6, BAY[1] + 0.8, pave, kerb - 0.4), STEEL], [at(0.62, 0.62, 0.04, BAY[1] + 0.8, pave + 2.05, kerb - 0.4), '#6b7076']);
+  signs.push(face('taxi', 0.58, 0.58, BAY[1] + 0.8, pave + 2.36, kerb - 0.375, 0), face('noParking', 0.58, 0.58, BAY[1] + 0.8, pave + 2.36, kerb - 0.425, Math.PI));
+  lit.push([BENCH().translate(-9.5, pave, kerb - 1.6), '#ffffff']);
+  for (let i = 0; i < 4; i++) {
+    const x = -15.8 + i * 0.9;
+    for (const dz of [-0.3, 0.3]) lit.push([at(0.05, 0.8, 0.05, x, pave, kerb - 1.6 + dz), STEEL]);
+    lit.push([at(0.05, 0.05, 0.65, x, pave + 0.8, kerb - 1.6), STEEL]);
+  }
+
+  // ---------- The fountain, west of the main path ----------
+  const [fx, fz] = FOUNTAIN;
+  const stone = '#c9c2b4';
+  const water = '#6ba4c4';
+  const foam = '#9cc9dc';
+  lit.push([post(6.5, 0.025, fx, lawn - 0.005, fz, 32), '#b3ada2']);
+  lit.push([new THREE.CylinderGeometry(4.2, 4.3, 0.55, 32, 1, true).translate(fx, lawn + 0.27, fz), stone]);
+  lit.push([new THREE.RingGeometry(3.9, 4.2, 32).rotateX(-Math.PI / 2).translate(fx, lawn + 0.55, fz), '#ddd6c8']);
+  lit.push([new THREE.CircleGeometry(3.9, 32).rotateX(-Math.PI / 2).translate(fx, lawn + 0.5, fz), water]);
+  lit.push([post(0.45, 1.1, fx, lawn + 0.5, fz, 12), stone]);
+  lit.push([new THREE.CylinderGeometry(1.7, 0.5, 0.35, 20, 1, true).translate(fx, lawn + 1.42, fz), stone]);
+  lit.push([new THREE.CircleGeometry(1.62, 20).rotateX(-Math.PI / 2).translate(fx, lawn + 1.56, fz), water]);
+  lit.push([post(0.22, 0.75, fx, lawn + 1.6, fz, 10), stone]);
+  lit.push([new THREE.CylinderGeometry(0.85, 0.25, 0.25, 16, 1, true).translate(fx, lawn + 2.45, fz), stone]);
+  lit.push([new THREE.CircleGeometry(0.8, 16).rotateX(-Math.PI / 2).translate(fx, lawn + 2.55, fz), water]);
+  // The water: a jet from the top, and thin sheets falling almost straight from each bowl's rim. Sunlight would shade
+  // their sides grey like the stone, so they keep their own pale blue.
+  glowing.push([new THREE.ConeGeometry(0.12, 0.8, 8).translate(fx, lawn + 2.95, fz), '#cfe8f2']);
+  glowing.push([new THREE.CylinderGeometry(0.84, 0.9, 0.9, 16, 1, true).translate(fx, lawn + 2.05, fz), foam]);
+  glowing.push([new THREE.CylinderGeometry(1.66, 1.74, 1.02, 24, 1, true).translate(fx, lawn + 1.04, fz), foam]);
+  // Benches round it, facing it.
+  for (const angle of [0.6, Math.PI - 0.6, Math.PI + 0.9]) {
+    const [bx, bz] = [fx + Math.sin(angle) * 5.6, fz + Math.cos(angle) * 5.6];
+    lit.push([BENCH().rotateY(angle + Math.PI).translate(bx, lawn, bz), '#ffffff']);
+  }
+
+  // ---------- The bus stop, on the east side ----------
+  const { x0, x1, z0, z1 } = SHELTER;
+  lit.push([at(x1 - x0 + 0.3, 0.08, z1 - z0 + 0.3, (x0 + x1) / 2, pave + 2.5, (z0 + z1) / 2), '#3f454b']);
+  lit.push([at(0.05, 2.1, z1 - z0, x0, pave + 0.35, (z0 + z1) / 2), '#a8c8d6']);
+  for (const z of [z0, z1]) lit.push([at(x1 - x0, 2.1, 0.05, (x0 + x1) / 2, pave + 0.35, z), '#a8c8d6']);
+  for (const [x, z] of [[x0, z0], [x0, z1], [x1, z0], [x1, z1]]) lit.push([at(0.08, 2.5, 0.08, x, pave, z), STEEL]);
+  lit.push([BENCH().rotateY(Math.PI / 2).translate(x0 + 0.5, pave, (z0 + z1) / 2), '#ffffff']);
+  lit.push([post(0.05, 2.8, x1 - 0.2, pave, z0 - 1.2), STEEL], [at(0.04, 0.6, 0.6, x1 - 0.2, pave + 2.2, z0 - 1.2), '#6b7076']);
+  signs.push(face('bus', 0.58, 0.58, x1 - 0.175, pave + 2.5, z0 - 1.2, Math.PI / 2), face('bus', 0.58, 0.58, x1 - 0.225, pave + 2.5, z0 - 1.2, -Math.PI / 2));
+
+  // ---------- Streets: traffic lights, street names, streetlamps, speed signs and manholes ----------
+  // At every crossing round the tower, a light on each corner, one head facing along each road: those along x show
+  // red and those along z green, so the crossings agree.
+  const crossings = [[-RING, -RING], [0, -RING], [RING, -RING], [-RING, 0], [RING, 0], [-RING, RING], [0, RING], [RING, RING]];
+  const corner = ROAD_W / 2 + 0.7;
+  for (const [cx, cz] of crossings) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const [x, z] = [cx + sx * corner, cz + sz * corner];
+    lit.push([post(0.08, 3.4, x, pave, z), STEEL]);
+    for (const [along, angle] of [[true, sx > 0 ? -Math.PI / 2 : Math.PI / 2], [false, sz > 0 ? Math.PI : 0]] as const) {
+      const [hx, hz] = [x, z];
+      const head = at(0.3, 0.86, 0.26, 0, 0, 0).rotateY(angle).translate(hx, pave + 2.45, hz);
+      lit.push([head, '#24272a']);
+      const lamps = along ? ['#ff3b2f', '#4a3d1c', '#1b3022'] : ['#4a1c19', '#4a3d1c', '#3df06a'];
+      lamps.forEach((lamp, i) => glowing.push([at(0.17, 0.17, 0.02, 0, -0.085, 0.14).rotateY(angle).translate(hx, pave + 3.13 - i * 0.27, hz), lamp]));
+    }
+    // A street name for each road on the corners of the square round the tower.
+    if (Math.abs(cx) === RING && Math.abs(cz) === RING && Math.abs(x) < kerb && Math.abs(z) < kerb) {
+      const ns: Face = cz > 0 ? 'tower' : 'bridge';
+      const ew: Face = cx > 0 ? 'station' : 'market';
+      lit.push([at(1.5, 0.38, 0.04, x, pave + 3.45, z), '#1d4a35'], [at(0.04, 0.38, 1.5, x, pave + 3.9, z), '#1d4a35']);
+      signs.push(face(ns, 1.42, 0.34, x, pave + 3.64, z + 0.025, 0), face(ns, 1.42, 0.34, x, pave + 3.64, z - 0.025, Math.PI));
+      signs.push(face(ew, 1.42, 0.34, x + 0.025, pave + 4.09, z, Math.PI / 2), face(ew, 1.42, 0.34, x - 0.025, pave + 4.09, z, -Math.PI / 2));
+      lit.push([post(0.06, 0.9, x, pave + 3.4, z), STEEL]);
+    }
+  }
+  // Streetlamps along the edge of the square, between the trees, leaning out over the road.
+  for (const side of ['n', 's', 'e', 'w'] as const) for (let t = -35.25; t <= 35.3; t += 7.5) {
+    const [x, z] = side === 'n' || side === 's' ? [t, (side === 's' ? 1 : -1) * (kerb - 0.7)] : [(side === 'e' ? 1 : -1) * (kerb - 0.7), t];
+    if (unplanted(x, z, 0.5) || (Math.abs(t) < 8)) continue;
+    const [ox, oz] = side === 'n' || side === 's' ? [0, Math.sign(z)] : [Math.sign(x), 0];
+    lit.push([post(0.07, 6.2, x, pave, z), STEEL], [at(0.06 + Math.abs(ox) * 1.3, 0.06, 0.06 + Math.abs(oz) * 1.3, x + ox * 0.65, pave + 6.1, z + oz * 0.65), STEEL]);
+    lit.push([at(0.5, 0.14, 0.5, x + ox * 1.3, pave + 6.0, z + oz * 1.3), '#2f3338']);
+    glowing.push([at(0.4, 0.01, 0.4, x + ox * 1.3, pave + 5.99, z + oz * 1.3), '#fff1c8']);
+  }
+  // Speed limits by the square, facing the traffic coming along it.
+  for (const [x, z, angle] of [[kerb - 0.5, -32, 0], [-(kerb - 0.5), 32, Math.PI], [32, -(kerb - 0.5), -Math.PI / 2], [-32, kerb - 0.5, Math.PI / 2]] as const) {
+    lit.push([post(0.05, 2.6, x, pave, z), STEEL], [new THREE.CylinderGeometry(0.33, 0.33, 0.04, 20).rotateX(Math.PI / 2).rotateY(angle).translate(x, pave + 2.3, z), '#6b7076']);
+    signs.push(face('thirty', 0.62, 0.62, x + Math.sin(angle) * 0.025, pave + 2.3, z + Math.cos(angle) * 0.025, angle));
+  }
+  // Manhole covers in the lanes.
+  for (const line of [-RING, RING]) for (const a of [-30, -15, 18, 33]) for (const [x, z] of [[a, line + 3], [line - 3, a]]) {
+    lit.push([new THREE.CylinderGeometry(0.35, 0.35, 0.012, 12).translate(x, road + 0.012, z), '#33363a']);
+  }
+  return { lit: model(lit), glowing: model(glowing), signs: mergeGeometries(signs) };
 }
 
 // The city as meshes: a mesh for each facade style and one for everything plain, plus water tanks, antennas and the
@@ -427,7 +730,12 @@ function city(width: number, depth: number, sharp: number, light: Daylight) {
   const near = (piece: Piece) => beforeTheBuildings(width, depth, piece.matrix.elements[12], piece.matrix.elements[14]);
   const [trees, benches, cars] = [parts.trees, parts.benches, parts.cars].map(list => list.filter(piece => !near(piece)));
   const models = [TREE(), BENCH(), CAR()];
-  const nearby = street([[models[0], parts.trees.filter(near)], [models[1], parts.benches.filter(near)], [models[2], parts.cars.filter(near)]], light);
+  const around = surroundings(width, depth);
+  const nearby = street([[models[0], parts.trees.filter(near)], [models[1], parts.benches.filter(near)], [models[2], parts.cars.filter(near)],
+    [around.lit, [HERE]], [around.glowing, [HERE], true]], light);
+  const signs = new THREE.Mesh(around.signs, new THREE.MeshBasicMaterial({ map: signSheet(), color: '#d7d3ca', fog: false }));
+  signs.renderOrder = DRAW_STREET;
+  nearby.add(signs);
   const meshes: THREE.Object3D[] = [new THREE.Mesh(plain.geometry(false), new THREE.MeshLambertMaterial({ vertexColors: true }))];
   const textures = facadeTextures(sharp);
   for (const style of [...FACADE_STYLES, 'shop'] as const) {
@@ -609,10 +917,12 @@ export function createOutdoors(scene: THREE.Scene, width: number, depth: number,
     update(open: boolean, at: THREE.Vector3) {
       group.visible = open;
       if (open) dome.position.copy(at);
-      const haze = nearby.material as THREE.MeshBasicMaterial;
-      if (haze.fog !== open) {
-        haze.fog = open;
-        haze.needsUpdate = true;
+      for (const part of [nearby, ...nearby.children] as THREE.Mesh[]) {
+        const haze = part.material as THREE.MeshBasicMaterial;
+        if (haze.fog !== open) {
+          haze.fog = open;
+          haze.needsUpdate = true;
+        }
       }
     },
     // The material for the outside window panes: the view, seen straight through (a refraction that does not bend).
