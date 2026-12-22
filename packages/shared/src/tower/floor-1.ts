@@ -259,7 +259,7 @@ export function furnishFloor1(out: Parts) {
   // The three exits.
   f.exit(0, 31.5, 'w');
   f.exit(60, 8.5, 'e');
-  f.exit(30, 40, 's');
+  // The south exit is the main entrance's glass doors (see windows.ts).
 
   // Small fittings: extinguishers by the stairs, the exits and the stores, and clocks where people wait or work.
   // Round the corner from the elevators: the lobby's east wall has the floor plan.

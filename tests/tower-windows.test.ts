@@ -48,7 +48,7 @@ describe('the outside windows of the Office Tower', () => {
     expect(gaps).toEqual([]);
   });
 
-  it('leaves nothing else in an opening, and no wall finish over one', () => {
+  it('leaves nothing else in an opening, and nothing hung or painted over one', () => {
     const own = (id: string, window: string) => id === window || id.startsWith(`${window}-`);
     // Only what is near an outer wall can be in an opening.
     const near = ({ x, z }: Vec3) => Math.abs(x) > PLAN_W / 2 - 1.5 || Math.abs(z) > PLAN_D / 2 - 1.5;
@@ -60,12 +60,13 @@ describe('the outside windows of the Office Tower', () => {
       // Reaching a little into the room, for anything hung over the opening.
       const deep = side === 'n' || side === 's' ? 'z' : 'x';
       const front = { ...space, size: { ...space.size, [deep]: space.size[deep] + 0.04 } };
-      expect(decor.filter(other => !own(other.id, window) && overlap(space, other, 0)).map(other => other.id), window).toEqual([]);
+      // Furniture may stand in front of a window, but nothing may hang flat on the wall over one.
+      expect(decor.filter(other => !own(other.id, window) && other.size[deep] < 0.2 && overlap(front, other, 0)).map(other => other.id), window).toEqual([]);
       for (const wall of walls) {
         const flat = { id: wall.id, color: '', center: wall.center, size: wall.facing.x ? { x: 0.01, y: wall.height, z: wall.width } : { x: wall.width, y: wall.height, z: 0.01 } };
         expect(overlap(front, flat, 0.001), `${window} / ${wall.id}`).toBe(false);
       }
-      for (const sign of TOWER_MAP.signs!) expect(holds(front, sign.position), `${window} / ${sign.id}`).toBe(false);
+      for (const sign of TOWER_MAP.signs!) if (!own(sign.id, window)) expect(holds(front, sign.position), `${window} / ${sign.id}`).toBe(false);
       for (const picture of TOWER_MAP.pictures!) expect(holds(front, picture.position, 0.1), `${window} / ${picture.id}`).toBe(false);
     }
   });

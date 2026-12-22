@@ -7,6 +7,7 @@ import type { Box, DoorLeaf, Movement, Vec3 } from '@hop/shared';
 import { LobbyPhysics, initializePhysics } from '@hop/shared/physics';
 import { PracticeState } from '@hop/shared/state';
 import { DoorSystem } from '../packages/server/src/doors.js';
+import { outerWindows, windowOpening } from '../packages/shared/src/tower/windows.js';
 
 const { solids, doors = [], desks = [], lockers = [], elevators = [] } = TOWER_MAP;
 // Floors with rooms so far.
@@ -317,6 +318,7 @@ describe.each(BUILT)('floor %i', floor => {
       return walls.filter(wall => wall.facing.x === facing.x && wall.facing.z === facing.z && Math.abs(p.y - wall.center.y) < wall.height / 2 &&
         (facing.x ? Math.abs(p.x - wall.center.x) < 0.01 && Math.abs(p.z - wall.center.z) < wall.width / 2 : Math.abs(p.z - wall.center.z) < 0.01 && Math.abs(p.x - wall.center.x) < wall.width / 2)).length;
     };
+    const openings = outerWindows(rooms).map(window => windowOpening(floor, window));
     const bad: string[] = [];
     for (let z = 0; z < PLAN_D * 2; z++) for (let x = 0; x < PLAN_W * 2; x++) {
       const room = roomAt(x, z);
@@ -332,7 +334,9 @@ describe.each(BUILT)('floor %i', floor => {
         const back = edge ? 0.004 : 0.154;
         // Off the quarter metres, where doorways begin and end.
         const spot = [x / 2 + (dx ? 0.25 + dx * (0.25 - back) : 0.2), z / 2 + (dz ? 0.25 + dz * (0.25 - back) : 0.2)] as const;
-        if (on(...spot, { x: -dx || 0, z: -dz || 0 }) !== 1) bad.push(`wall at ${spot} facing ${-dx}, ${-dz}`);
+        // Outside windows reaching 3 m up, such as the main entrance's glass front, have no finish there.
+        const glazed = edge && openings.some(({ center, size }) => holds({ id: '', color: '', center, size }, at(spot[0] + dx * 0.1, y0 + 3, spot[1] + dz * 0.1)));
+        if (on(...spot, { x: -dx || 0, z: -dz || 0 }) !== (glazed ? 0 : 1)) bad.push(`wall at ${spot} facing ${-dx}, ${-dz}`);
       }
     }
     expect(bad).toEqual([]);

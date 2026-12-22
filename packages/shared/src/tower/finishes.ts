@@ -80,11 +80,18 @@ export function coverOuterWalls(floor: number, rooms: readonly RoomPlan[], trim:
         const off = line + (facing.x + facing.z) * 0.004;
         const center = facing.x ? at(off, y0 + ROOM_H / 2, mid) : at(mid, y0 + ROOM_H / 2, off);
         const id = `f${floor}-outer-${side}-${start}`;
-        out.walls.push(...cutFinish({ id, material, center, facing, width, height: ROOM_H, up: 0 } satisfies MapWall, side, rooms, floor));
-        if (room?.kind !== 'stairs') {
-          const skirting = facing.x ? { x: 0.03, y: 0.12, z: width - WALL } : { x: width - WALL, y: 0.12, z: 0.03 };
-          out.decor.push({ id: `${id}-skirting`, center: { ...center, y: y0 + 0.06 }, size: skirting, color: trim });
-        }
+        const pieces = cutFinish({ id, material, center, facing, width, height: ROOM_H, up: 0 } satisfies MapWall, side, rooms, floor);
+        out.walls.push(...pieces);
+        // Skirting along every piece of the finish that comes down to the floor, short of the walls at the room's ends.
+        if (room?.kind !== 'stairs') pieces.filter(piece => piece.up === 0).forEach((piece, i) => {
+          const along = (p: { x: number; z: number }) => facing.x ? p.z : p.x;
+          const [u0, u1] = [along(piece.center) - piece.width / 2, along(piece.center) + piece.width / 2];
+          const [ends0, ends1] = [along(center) - width / 2, along(center) + width / 2];
+          const [a, b] = [u0 + (Math.abs(u0 - ends0) < 1e-6 ? WALL / 2 : 0), u1 - (Math.abs(u1 - ends1) < 1e-6 ? WALL / 2 : 0)];
+          const middle = facing.x ? { ...center, y: y0 + 0.06, z: (a + b) / 2 } : { ...center, y: y0 + 0.06, x: (a + b) / 2 };
+          const size = facing.x ? { x: 0.03, y: 0.12, z: b - a } : { x: b - a, y: 0.12, z: 0.03 };
+          out.decor.push({ id: `${id}-skirting${i ? `-${i}` : ''}`, center: middle, size, color: trim });
+        });
       }
       start = end;
     }
