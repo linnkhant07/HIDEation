@@ -113,6 +113,12 @@ const PLAYER_FOV = 58;
 const POST_TOP = 0.31;
 const POST_HEIGHT = 1 + POST_TOP;
 
+// The light on the roof, which is stronger than indoors. The views out of the windows are drawn in it too.
+const ROOF_SUN = 2.7;
+const ROOF_FILL = 1.7;
+// How high above its floor a storey's view out of the windows is drawn: a standing player's eyes.
+const VIEW_EYE = 1.7;
+
 export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
   const scene = new THREE.Scene();
   const indoorBackground = new THREE.Color(0x8f9a82);
@@ -133,7 +139,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   // Outdoors (a rooftop, from `map.sky.from` up): the sun casts shadows there, from the rooftop's objects onto the deck only.
   // The light keeps its direction, so nothing indoors looks different.
   const sky = map.sky;
-  const outdoors = sky ? createOutdoors(scene, 60, 40, sky.from) : undefined;
+  const outdoors = sky ? createOutdoors(scene, 60, 40, sky.from, Math.min(8, renderer.capabilities.getMaxAnisotropy())) : undefined;
   if (sky) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -158,12 +164,24 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const merged = new Map<string, { look: Box['look']; roof: boolean; parts: THREE.BufferGeometry[] }>();
   const outlines = new Map<string, { roof: boolean; parts: THREE.BufferGeometry[] }>();
   const storeyOf = (y: number) => Math.floor((y + 0.5) / 4);
+  // Whatever runs through several storeys, such as an outer wall, is kept apart: it shows from every floor.
+  const squareOf = ({ id, center, size }: Box) =>
+    `${id.startsWith('roof')} ${size.y > 4.5 ? 'tall' : storeyOf(center.y)} ${Math.floor(center.x / 20)} ${Math.floor(center.z / 20)}`;
+  // Outside window panes, where the map has outdoors: they show the views out over the city, by square like the rest.
+  const panes = new Map<string, THREE.BufferGeometry[]>();
+  // A pane's id is `f<floor>-window-<room>-<side><n>`, as the tower's floors make them.
+  const isPane = (box: Box) => box.look === 'glow' && /^f\d+-window-.+-[nsew]\d+$/.test(box.id);
   const draw = (box: Box, geometry: THREE.BufferGeometry, outlined: boolean) => {
     const { center } = box;
     const roof = box.id.startsWith('roof');
-    // Whatever runs through several storeys, such as an outer wall, is kept apart: it shows from every floor.
-    const square = `${roof} ${box.size.y > 4.5 ? 'tall' : storeyOf(center.y)} ${Math.floor(center.x / 20)} ${Math.floor(center.z / 20)}`;
+    const square = squareOf(box);
     const placed = geometry.clone().translate(center.x, center.y, center.z);
+    const side = outdoors && isPane(box);
+    if (side) {
+      if (!panes.has(square)) panes.set(square, []);
+      panes.get(square)!.push(placed);
+      return;
+    }
     const { r, g, b } = new THREE.Color(box.color);
     placed.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: placed.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
     const key = `${square} ${box.look ?? ''}`;
@@ -215,6 +233,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     // walls and objects, which would shade themselves, the shadow map leaves stripes that shimmer as the player moves.
     if (sky && !look && Number(key.split(' ')[1]) >= storeyOf(sky.from)) mesh.castShadow = true;
     for (const part of parts) part.dispose();
+  }
+  if (outdoors) {
+    for (const [key, parts] of panes) {
+      block(new THREE.Mesh(mergeGeometries(parts), outdoors.window), key, false);
+      for (const part of parts) part.dispose();
+    }
   }
   for (const [key, { roof: onRoof, parts }] of outlines) {
     block(new THREE.LineSegments(mergeGeometries(parts), edgeMaterial), key, onRoof);
@@ -270,6 +294,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const playerAim = createPlayerAim([...solids, ...elevators.blockers, ...lockers.doors, ...doors.targets]);
   let aimReady = false;
   let self = '';
+  // The floor whose view out of the windows was drawn last.
+  let viewFloor = -1;
 
   for (const room of map.id === OFFICE_MAP.id ? ROOMS : []) {
     const canvas = document.createElement('canvas');
@@ -518,8 +544,17 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       camera.updateProjectionMatrix();
     }
     if (open && !blackout) {
-      sun.intensity = 2.7;
-      fill.intensity = 1.7;
+      sun.intensity = ROOF_SUN;
+      fill.intensity = ROOF_FILL;
+    }
+    // Below the roof, the windows show the view from the floor the camera is on: drawn again when it moves to another.
+    const floor = Math.min(storeyOf(sky?.from ?? 0) - 1, Math.max(0, storeyOf(camera.position.y)));
+    if (outdoors && !open && floor !== viewFloor) {
+      viewFloor = floor;
+      const [indoorSun, indoorFill] = [sun.intensity, fill.intensity];
+      [sun.intensity, fill.intensity] = [ROOF_SUN, ROOF_FILL];
+      outdoors.paintViews(renderer, floor * 4 + VIEW_EYE);
+      [sun.intensity, fill.intensity] = [indoorSun, indoorFill];
     }
     aimReady = !fixed && !!own;
     self = localId;
@@ -538,6 +573,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     return playerAim.fromCamera(camera, Array.from(actors).filter(([id]) => id !== self).map(([id, { root }]) =>
       ({ id, feet: root.position.clone(), height: root.scale.y, desk: underDesks.get(id) })));
   }
+
 
   return {
     render,

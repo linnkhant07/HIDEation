@@ -659,7 +659,8 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
 });
 
 test('opens the main Office Tower separately from the test map, and walks out of the jail to reception', async ({ page }, info) => {
-  test.setTimeout(180_000);
+  // It builds the tower twice and walks it with software rendering, which on a busy machine takes over three minutes.
+  test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
@@ -710,6 +711,7 @@ test('opens the main Office Tower separately from the test map, and walks out of
   await page.getByLabel('Room mode').selectOption('tower-hunt');
   await page.getByRole('button', { name: 'Create private room' }).click();
   await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible();
+  await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
   expect(errors).toEqual([]);
 });
