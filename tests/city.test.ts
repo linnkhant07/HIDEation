@@ -110,8 +110,8 @@ describe('the city round the Office Tower', () => {
   });
 
   it('stands everything round the tower on the ground, clear of the tower itself', () => {
-    const { lit, glowing, signs } = surroundings(WIDTH, DEPTH);
-    for (const geometry of [lit, glowing, signs]) {
+    const { lit, glowing, signs, far } = surroundings(WIDTH, DEPTH);
+    for (const geometry of [lit, glowing, signs, far.lit, far.glowing]) {
       geometry.computeBoundingBox();
       const box = geometry.boundingBox!;
       expect(box.min.y).toBeGreaterThan(-0.31);
@@ -123,6 +123,22 @@ describe('the city round the Office Tower', () => {
       }
       expect(inside).toEqual([]);
     }
+  });
+
+  it('draws for real only what stands where the windows\' view is laid out properly, so nothing slides along the road', () => {
+    const { lit, glowing, signs, far } = surroundings(WIDTH, DEPTH);
+    // Each triangle's middle, give or take half a metre for the parts of a thing on the line.
+    const middles = (geometry: typeof lit) => {
+      const [flat, list] = [(geometry.index ? geometry.toNonIndexed() : geometry).getAttribute('position'), [] as [number, number][]];
+      for (let i = 0; i < flat.count; i += 3) list.push([0, 2].map(axis => [0, 1, 2].reduce((sum, k) => sum + flat.getComponent(i + k, axis), 0) / 3) as [number, number]);
+      return list;
+    };
+    for (const geometry of [lit, glowing, signs]) expect(middles(geometry).filter(([x, z]) => !beforeTheBuildings(WIDTH + 1, DEPTH + 1, x, z))).toEqual([]);
+    for (const geometry of [far.lit, far.glowing]) expect(middles(geometry).filter(([x, z]) => beforeTheBuildings(WIDTH - 1, DEPTH - 1, x, z))).toEqual([]);
+    // Both sides of the crossing outside the main entrance still have their lights.
+    const lamps = (geometry: typeof lit, z: number) => middles(geometry).filter(([px, pz]) => Math.abs(px) < 8 && Math.abs(pz - z) < 0.5).length;
+    expect(lamps(glowing, RING - 6.7)).toBeGreaterThan(0);
+    expect(lamps(far.glowing, RING + 6.7)).toBe(lamps(glowing, RING - 6.7));
   });
 
   it('shows every outside window from outside, its glass the nearest thing in front of it', () => {

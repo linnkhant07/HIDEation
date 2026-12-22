@@ -581,7 +581,8 @@ function face(name: Face, w: number, h: number, x: number, y: number, z: number,
   return plane.rotateY(angle).translate(x, y, z);
 }
 
-// What stands round the tower, drawn for real, `depth` being the tower's depth. `lit` takes the daylight like the rest
+// What stands round the tower, `depth` being the tower's depth: what is before the buildings is drawn for real, and `far`,
+// the rest, is part of the city. `lit` takes the daylight like the rest
 // of the street furniture; `glowing` (lamps, traffic lights, the canopy's underside) keeps its own color; `signs` are
 // the faces on the sign sheet.
 export function surroundings(width: number, depth: number) {
@@ -718,7 +719,15 @@ export function surroundings(width: number, depth: number) {
   for (const line of [-RING, RING]) for (const a of [-30, -15, 18, 33]) for (const [x, z] of [[a, line + 3], [line - 3, a]]) {
     lit.push([new THREE.CylinderGeometry(0.35, 0.35, 0.012, 12).translate(x, road + 0.012, z), '#33363a']);
   }
-  return { lit: model(lit), glowing: model(glowing), signs: mergeGeometries(signs) };
+  // The far side of the crossings lies past where the windows' view is laid out properly. What stands there goes into that
+  // view with the road under it; drawn for real, it would slide along the road as the player walks.
+  const near = ([part]: [THREE.BufferGeometry, string]) => {
+    part.computeBoundingBox();
+    const { x, z } = part.boundingBox!.getCenter(new THREE.Vector3());
+    return beforeTheBuildings(width, depth, x, z);
+  };
+  const far = { lit: model(lit.filter(part => !near(part))), glowing: model(glowing.filter(part => !near(part))) };
+  return { lit: model(lit.filter(near)), glowing: model(glowing.filter(near)), signs: mergeGeometries(signs), far };
 }
 
 // The city as meshes: a mesh for each facade style and one for everything plain, plus water tanks, antennas and the
@@ -766,6 +775,9 @@ function city(width: number, depth: number, sharp: number, light: Daylight) {
     instances.computeBoundingSphere();
     meshes.push(instances);
   }
+  const beyond = street([[around.far.lit, [HERE]], [around.far.glowing, [HERE], true]], light);
+  beyond.material.fog = true;
+  meshes.push(beyond);
   return { meshes, nearby };
 }
 
