@@ -15,7 +15,7 @@ The rooftop is an open deck on the roof slab, 20 m up, with the city around it. 
 
 ## Opening each map
 
-Choose the map under **Room mode** in the main menu. Guests join with the room code and get the host's map.
+Choose the map under **Room mode** in the main menu. Guests join with the room code and get the host's map. The tower takes a few seconds to build in the browser; a loading screen with the map's name, a moving bar and the room code covers the room until its first frame is drawn, then fades out (`main.tsx`). The bar is a CSS transform, so it keeps moving while the build holds up the page.
 
 | Room mode | Map | Room type |
 | --- | --- | --- |

@@ -50,7 +50,7 @@ test('renders the map fixture without opening a multiplayer connection', async (
   expect(sockets).toEqual([]);
 });
 
-test('plays a practice puzzle and can create an Office Tower match room', async ({ page }, info) => {
+test('plays a practice puzzle and can create a Test Map match room', async ({ page }, info) => {
   test.setTimeout(90_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Create private room' }).click();
@@ -101,7 +101,7 @@ test('plays a practice puzzle and can create an Office Tower match room', async 
 
   await page.getByLabel('Room mode').selectOption('office-hunt');
   await page.getByRole('button', { name: 'Create private room' }).click();
-  await expect(page.getByRole('heading', { name: 'Office Tower' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test Map' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
   await expect(page.getByLabel('Capture mode')).toBeVisible();
 });
@@ -671,6 +671,8 @@ test('opens the main Office Tower separately from the test map, and walks out of
   await page.getByLabel('Room mode').selectOption('tower-practice');
   await page.getByRole('button', { name: 'Create private room' }).click();
   await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible();
+  // The loading screen covers the room while the tower is built, then gets out of the way.
+  await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Diagnostics' }).click();
   const { read, walk, aimAt, title } = controls(page);
   const gate = TOWER_MAP.doors!.find(door => door.id.startsWith('f1-jail-s'))!;

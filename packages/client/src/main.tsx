@@ -33,26 +33,59 @@ function App() {
   const [showInventory, setShowInventory] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
+  // The room whose 3D view has drawn its first frame. Until it has, the loading screen covers the room.
+  const [shown, setShown] = useState<PracticeConnection | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const overlay = useRef<SceneOverlay>({});
   const cctv = useRef<CctvOverlay>({});
   const map = roomMap(room?.name);
 
   useEffect(() => {
-    try {
-      // The match HUD and the CCTV screen each add to what the game loop sees: pauses, objects to use and the CCTV
-      // camera.
-      return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => {
-        const match = overlay.current;
-        const screen = cctv.current;
-        return {
-          ...match, paused: match.paused || screen.paused || (room !== null && !room.connection.isOpen), cctv: screen.cameraId, cctvTurn: screen.turn,
-          actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
-        };
-      });
-    } catch {
-      setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
-    }
+    const start = () => {
+      try {
+        // The match HUD and the CCTV screen each add to what the game loop sees: pauses, objects to use and the CCTV
+        // camera.
+        return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => {
+          const match = overlay.current;
+          const screen = cctv.current;
+          return {
+            ...match, paused: match.paused || screen.paused || (room !== null && !room.connection.isOpen), cctv: screen.cameraId, cctvTurn: screen.turn,
+            actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
+          };
+        });
+      } catch {
+        setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
+      }
+    };
+    // The menu's view starts at once. A room's map takes seconds to build, all at once, and the page cannot draw while it
+    // does, so the loading screen is drawn first: its bar moves on the compositor, which carries on through the build.
+    // Once the map's first frame is drawn, the screen fades out.
+    if (!room || isFixture) return start();
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    const pending = new Set<() => void>();
+    // After the next frame is drawn, or a moment later in a tab the browser is not drawing, such as one in the background.
+    const afterFrame = (then: () => void) => {
+      let done = false;
+      const run = () => {
+        if (done || cancelled) return;
+        done = true;
+        pending.delete(clear);
+        then();
+      };
+      const [frame, timer] = [requestAnimationFrame(() => setTimeout(run, 0)), setTimeout(run, 150)];
+      const clear = () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+      pending.add(clear);
+    };
+    afterFrame(() => {
+      stop = start();
+      afterFrame(() => setShown(room));
+    });
+    return () => {
+      cancelled = true;
+      for (const clear of pending) clear();
+      stop?.();
+    };
   }, [room]);
 
   useEffect(() => {
@@ -202,6 +235,16 @@ function App() {
             </div>
           </header>
           {reconnecting && <div className="network-status" role="status">Reconnecting to room…</div>}
+          <div className={shown === room ? 'loading-screen done' : 'loading-screen'} role="status" aria-live="polite"
+            aria-hidden={shown === room}>
+            <div className="loading-card">
+              <div className="studio">LINNKAR STUDIOS</div>
+              <p className="loading-map">{map.name}</p>
+              <div className="loading-bar" aria-hidden="true"><span /></div>
+              <p className="loading-note">{shown === room ? 'Ready' : 'Building the map…'}</p>
+              <p className="loading-code">Room code <code>{room.roomId}</code></p>
+            </div>
+          </div>
           <VoiceUi room={room} />
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
           <CctvUi key={`cctv-${room.roomId}`} room={room} map={map} readout={readout} overlay={cctv} />
