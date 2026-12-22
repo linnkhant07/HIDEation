@@ -107,6 +107,8 @@ export type PlayerState = Readonly<{
   id: string;
   name: string;
   slot: number;
+  // The tracksuit they wear: an index into SUITS (players.ts).
+  suit: number;
   position: Vec3;
   yaw: number;
   // How far down the player looks, and how far their view is turned from `yaw`, in radians.

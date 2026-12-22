@@ -32,7 +32,7 @@ Floor 3 desks are 1.7 m wide, just enough for a hider lying down (the body is 1.
 | Synchronized state: `desks` (desk ID to `occupant`) | [state.ts](../packages/shared/src/state.ts) |
 | Server checks: reach, line of sight, facing, one hider per desk, freeing, exits on the same floor, no movement while hidden | [server desks.ts](../packages/server/src/desks.ts), [practice-room.ts](../packages/server/src/practice-room.ts) |
 | Where captures and stuns aim (`deskBody`) | [desks.ts](../packages/shared/src/desks.ts), [hunt-depth.ts](../packages/server/src/hunt-depth.ts) |
-| The body, the knee joint, the arms, the under-desk pose (`DESK_POSE`) and where its eyes are (`eyesOf`) | [avatar.ts](../packages/client/src/avatar.ts) |
+| The under-desk pose (`DESK_POSE`) and where its eyes are (`eyesOf`) | [avatar.ts](../packages/client/src/avatar.ts) |
 | Under-desk camera (`deskPose`) | [camera.ts](../packages/client/src/camera.ts) |
 | Aiming at desks, merged desk and chair drawing, posing every hider, hidden name tags | [aim.ts](../packages/client/src/aim.ts), [yard.ts](../packages/client/src/yard.ts) |
 | H prompt and requests | [play.ts](../packages/client/src/play.ts) |
@@ -70,4 +70,3 @@ In a map file, call `workstation({ id, label, x, floor, z, width, depth, facing 
 ## Known gaps
 
 - **The splash prompt ignores obstacles.** In water blaster mode, the screen offers to splash any hider in range and straight ahead, even behind a wall or a desk panel, and the server then refuses. That can give a hider away. Tags need the center dot on the hider, so they do not have this problem.
-- **Blocky pose.** The placeholder body has no spine, and has arms only under a desk, so the pose is stiff rather than curled up. The backpack folds away while lying down. A rigged character model would allow a smoother pose.

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
+import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS, SUITS } from '@hop/shared';
 import { deskHidingSpot, deskLook } from '@hop/shared';
 import type { Box, CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, MapSign, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
@@ -23,12 +23,12 @@ import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
 import { deskPose, firstPersonPose } from './camera';
-import { createAvatar, eyesOf, poseLook, poseUnderDesk, settleOwnChest } from './avatar';
+import { SNEAK_HEIGHT, createAvatar, eyesOf, poseLook, poseUnderDesk, poseWalk, settleOwnBody } from './avatar';
 import type { Avatar } from './avatar';
+import { writeNameTag } from './name-tag';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
-const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
-
+const NAMEPLATE_HEIGHT = 2.12;
 function nameplate(name: string) {
   const canvas = document.createElement('canvas');
   canvas.width = 384;
@@ -46,14 +46,14 @@ function nameplate(name: string) {
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
   sprite.userData.nameplate = true;
-  sprite.position.y = 2.12;
+  sprite.position.y = NAMEPLATE_HEIGHT;
   sprite.scale.set(1.48, 0.26, 1);
   return sprite;
 }
 
 function release(object: THREE.Object3D) {
   object.traverse(node => {
-    if (node instanceof THREE.Mesh || node instanceof THREE.Line) node.geometry.dispose();
+    if ((node instanceof THREE.Mesh || node instanceof THREE.Line) && !node.userData.shared) node.geometry.dispose();
     if (node instanceof THREE.Mesh || node instanceof THREE.Line || node instanceof THREE.Sprite) {
       const materials = Array.isArray(node.material) ? node.material : [node.material];
       for (const material of materials) {
@@ -64,8 +64,12 @@ function release(object: THREE.Object3D) {
   });
 }
 
+// A player's height now, as a share of standing.
+const crouched = ({ crouch }: Avatar) => THREE.MathUtils.lerp(1, SNEAK_HEIGHT, crouch);
+
 function avatar(player: PlayerState, local: boolean): Avatar {
-  const actor = createAvatar(COLORS[player.slot]);
+  const actor = createAvatar(SUITS[player.suit].color);
+  void writeNameTag(actor, player.name);
   if (!local) actor.root.add(nameplate(player.name));
   actor.root.position.set(player.position.x, player.position.y, player.position.z);
   return actor;
@@ -454,10 +458,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       }
       const root = actor.root;
       root.visible = true;
-      actor.head.visible = true;
+      actor.neck.visible = true;
       if (isLocal) own = actor;
-      // A hider shut in a closed locker keeps their body (the door hides it) but not the name tag above it.
-      for (const child of root.children) if (child.userData.nameplate) child.visible = !concealed.has(player.id);
       const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
       const x = root.position.x;
       const z = root.position.z;
@@ -469,7 +471,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       const desk = underDesks.get(player.id);
       const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
       root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk ? (jumped ? 1 : blend) : isLocal ? 1 : blend);
-      root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak && !desk ? 0.77 : 1, blend);
+      actor.crouch = THREE.MathUtils.lerp(actor.crouch, player.sneak && !desk ? 1 : 0, blend);
+      // A hider shut in a closed locker keeps their body (the door hides it) but not the name above it.
+      for (const child of root.children) if (child.userData.nameplate) {
+        child.visible = !concealed.has(player.id);
+        child.position.y = NAMEPLATE_HEIGHT * crouched(actor);
+      }
       if (poseUnderDesk(actor, desk?.facing, desk ? deskLook(desk, player) : player, dt)) {
         actor.stride = 0;
         continue;
@@ -482,12 +489,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       const swing = player.grounded ? reach * THREE.MathUtils.smoothstep(speed, 0.15, 1.6) : 0;
       actor.stride = jumped ? 0 : THREE.MathUtils.lerp(actor.stride, swing, 1 - Math.exp(-13 * dt));
       actor.phase = (actor.phase + travel * 2 * Math.PI / cycle) % (2 * Math.PI);
-      const step = Math.sin(actor.phase) * actor.stride;
-      actor.legs[0].hip.rotation.x = step;
-      actor.legs[1].hip.rotation.x = -step;
-      actor.upper.position.set(0, Math.abs(step) * 0.075, 0);
+      poseWalk(actor);
       poseLook(actor, player, isLocal ? 1 : blend);
-      if (isLocal) settleOwnChest(actor);
+      if (isLocal) settleOwnBody(actor);
     }
     for (const [id, light] of indicators) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
@@ -513,12 +517,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       const { root, tuck } = own;
       const { eye, target } = underDesk
         ? deskPose(underDesk, yaw, pitch, eyesOf(own))
-        : firstPersonPose(root.position, yaw, pitch, root.scale.y);
+        : firstPersonPose(root.position, yaw, pitch, crouched(own));
       camera.position.set(eye.x, eye.y, eye.z);
       camera.lookAt(target.x, target.y, target.z);
-      // The player sees their own body, all but the head they look out of. It is left out where the camera would be
+      // The player sees their own body, all but the head and neck they look out of. It is left out where the camera would be
       // inside it: while getting under or out from a desk, and in a locker.
-      own.head.visible = false;
+      own.neck.visible = false;
       root.visible = !hiding && tuck === (underDesk ? 1 : 0);
     } else {
       camera.position.set(24, 20, 25);

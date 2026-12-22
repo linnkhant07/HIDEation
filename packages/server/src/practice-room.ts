@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
-  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, STORAGE_ITEM_CHANCE, distance, facesTarget, limitLook, readInput,
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, STORAGE_ITEM_CHANCE, cleanName, distance, facesTarget, limitLook, pickSuit, readInput,
 } from '@hop/shared';
 import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
@@ -138,12 +138,10 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     const slot = this.map.spawns.findIndex((_, index) => index < MAX_PLAYERS && !occupied.has(index));
     const spawn = this.map.spawns[slot];
     const character = this.physics.addCharacter(spawn);
-    const guest = typeof options?.name === 'string'
-      ? Array.from(options.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()).slice(0, 22).join('')
-      : '';
+    const suit = pickSuit(Array.from(this.state.players.values(), player => player.suit));
     const player = new Player();
     Object.assign(player, {
-      name: guest || `Guest ${slot + 1}`, slot, x: spawn.x, y: spawn.y, z: spawn.z,
+      name: cleanName(options?.name) || `Guest ${slot + 1}`, slot, suit, x: spawn.x, y: spawn.y, z: spawn.z,
     });
     this.sessions.set(client.sessionId, { character, queue: [], lastSeq: 0 });
     this.state.players.set(client.sessionId, player);

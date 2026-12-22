@@ -6,6 +6,7 @@ export class Player extends Schema {
   declare name: string;
   declare connected: boolean;
   declare slot: number;
+  declare suit: number;
   declare x: number;
   declare y: number;
   declare z: number;
@@ -22,20 +23,20 @@ export class Player extends Schema {
   constructor() {
     super();
     Object.assign(this, {
-      name: '', connected: true, slot: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, headYaw: 0, verticalSpeed: 0,
+      name: '', connected: true, slot: 0, suit: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, headYaw: 0, verticalSpeed: 0,
       grounded: false, sneak: false, speed: 0, movement: 'idle', ack: 0,
     });
   }
 
   snapshot(id: string): PlayerState {
-    const { name, slot, x, y, z, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack } = this;
-    return { id, name, slot, position: { x, y, z }, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack };
+    const { name, slot, suit, x, y, z, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack } = this;
+    return { id, name, slot, suit, position: { x, y, z }, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack };
   }
 }
 defineTypes(Player, {
   name: 'string', connected: 'boolean', slot: 'uint8', x: 'float32', y: 'float32', z: 'float32',
   yaw: 'float32', verticalSpeed: 'float32', grounded: 'boolean', sneak: 'boolean', speed: 'float32', movement: 'string', ack: 'uint32',
-  pitch: 'float32', headYaw: 'float32',
+  pitch: 'float32', headYaw: 'float32', suit: 'uint8',
 });
 
 export class Interaction extends Schema {

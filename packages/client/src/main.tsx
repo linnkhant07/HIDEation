@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MAX_PLAYERS, DEFAULT_MAP, SIM_HZ } from '@hop/shared';
+import { MAX_NAME, MAX_PLAYERS, DEFAULT_MAP, SIM_HZ, nameSoFar } from '@hop/shared';
 import { enterRoom, resumeRoom, roomMap } from './network';
 import { VoiceUi } from './voice-ui';
 import type { GameMode, PracticeConnection } from './network';
@@ -197,8 +197,9 @@ function App() {
           </div>
           <form onSubmit={event => void connect(event, false)}>
             <label htmlFor="guest">Guest name</label>
-            <input id="guest" autoComplete="nickname" placeholder="Optional" value={guest} maxLength={22}
-              onChange={event => setGuest(event.target.value)} />
+            <input id="guest" autoComplete="nickname" placeholder="Optional" value={guest} maxLength={MAX_NAME}
+              aria-describedby="guest-rule" onChange={event => setGuest(nameSoFar(event.target.value))} />
+            <small id="guest-rule">English letters and numbers, up to {MAX_NAME}.</small>
             <label htmlFor="game-mode">Room mode (host only)</label>
             <select id="game-mode" value={mode} onChange={event => setMode(event.target.value as GameMode)}>
               <option value="practice">Test Map practice</option>

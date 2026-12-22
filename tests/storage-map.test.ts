@@ -146,7 +146,7 @@ describe('drawers and cabinets on floor 1 of the Office Tower', () => {
 
   it('keeps a desk drawer, shut and open, clear of the hider lying under it and of their view out', () => {
     const posed = (desk: DeskSpec) => {
-      const avatar = createAvatar(0xffffff);
+      const avatar = createAvatar('#ffffff');
       const { feet, bodyYaw, lookYaw } = deskHidingSpot(desk);
       avatar.root.position.set(feet.x, feet.y, feet.z);
       avatar.root.rotation.y = bodyYaw;

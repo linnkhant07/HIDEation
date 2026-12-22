@@ -1,26 +1,16 @@
 import * as THREE from 'three';
 import type { HeadLook } from '@hop/shared';
+import { DEFAULT_LOOK, SKELETON, createCharacter } from './character';
+import type { Character } from './character';
 
-// The player's placeholder body: a capsule torso, a head with a visor, a backpack, and two legs that swing at the hip
-// and bend at the knee. The origin is on the floor between the feet; the figure faces -z.
+// Poses a player's character (character.ts): walking, running, sneaking, looking around and lying under a desk. The origin
+// is on the floor between the feet; the figure faces -z. Nameplates hang on `root`; everything else drawn is in `figure`.
 
-const HIP_Y = 0.49;
-// The knee sits this far below the hip. The thigh hangs above it and the boot below.
-const KNEE_DROP = 0.27;
-
-export type Avatar = {
-  root: THREE.Group;
-  // Everything drawn, rolled onto its side under a desk. Name tags hang on `root` instead.
-  figure: THREE.Group;
-  // Head and visor, turning about the middle of the head.
-  head: THREE.Group;
-  upper: THREE.Group;
-  pack: THREE.Mesh;
-  // Folded in front of the chest, and only there under a desk: the standing figure has none.
-  arms: THREE.Group;
-  legs: { hip: THREE.Group; knee: THREE.Group }[];
+export type Avatar = Character & {
   phase: number;
   stride: number;
+  // 0 standing, 1 fully crouched to sneak.
+  crouch: number;
   // 0 standing, 1 fully settled under a desk. Eased by poseUnderDesk.
   tuck: number;
   // The z direction of the open side of the desk it lies (or last lay) under.
@@ -29,109 +19,109 @@ export type Avatar = {
   look: { headYaw: number; pitch: number };
 };
 
-// The torso's capsule: its radius, and the heights of its two end centres.
-const TORSO = { radius: 0.31, low: 0.57, high: 1.11 };
-const HEAD_Y = 1.46;
-
-// Each arm's shoulder, elbow and hand, in the upper body's space. Lying down, -x is whichever side is toward the floor
-// once setTuck has mirrored them: that hand rests on the floor below the chin, the other in front of the chest.
-const ARMS = [
-  [[-0.2, 1.05, -0.14], [-0.25, 0.98, -0.32], [-0.25, 1.38, -0.33]],
-  [[0.2, 1.05, -0.14], [0.12, 0.84, -0.36], [-0.04, 1.14, -0.36]],
-] as const;
-const ARM_RADIUS = 0.05;
-
-function createArms(suit: THREE.Material, dark: THREE.Material) {
-  const arms = new THREE.Group();
-  for (const points of ARMS) {
-    const [shoulder, elbow, hand] = points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
-    for (const [from, to] of [[shoulder, elbow], [elbow, hand]]) {
-      const along = to.clone().sub(from);
-      const part = new THREE.Mesh(new THREE.CapsuleGeometry(ARM_RADIUS, along.length(), 4, 8), suit);
-      part.position.copy(from).add(to).multiplyScalar(0.5);
-      part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
-      arms.add(part);
-    }
-    const glove = new THREE.Mesh(new THREE.SphereGeometry(ARM_RADIUS + 0.01, 8, 6), dark);
-    glove.position.copy(hand);
-    arms.add(glove);
-  }
-  arms.visible = false;
-  return arms;
+export function createAvatar(suit: string): Avatar {
+  const avatar: Avatar = {
+    ...createCharacter({ ...DEFAULT_LOOK, suit }),
+    phase: 0, stride: 0, crouch: 0, tuck: 0, side: 1, look: { headYaw: 0, pitch: 0 },
+  };
+  poseWalk(avatar);
+  return avatar;
 }
 
-export function createAvatar(color: number): Avatar {
-  const root = new THREE.Group();
-  const suit = new THREE.MeshStandardMaterial({ color });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x212b22 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(TORSO.radius, TORSO.high - TORSO.low, 4, 8), suit);
-  body.position.y = 0.84;
-  const head = new THREE.Group();
-  head.position.y = HEAD_Y;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.13, 0.14), dark);
-  visor.position.set(0, 0, -0.21);
-  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), suit), visor);
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.36, 0.19), dark);
-  pack.position.set(0, 0.95, 0.28);
-  const upper = new THREE.Group();
-  const arms = createArms(suit, dark);
-  upper.add(body, head, pack, arms);
-  const figure = new THREE.Group();
-  root.add(figure);
-  const legs = [-1, 1].map(side => {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.15, HIP_Y, 0);
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.32, 0.19), suit);
-    thigh.position.y = -0.15;
-    const knee = new THREE.Group();
-    knee.position.y = -KNEE_DROP;
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.29, 0.31), dark);
-    boot.position.set(0, -0.36 + KNEE_DROP, -0.05);
-    knee.add(boot);
-    hip.add(thigh, knee);
-    figure.add(hip);
-    return { hip, knee };
+// ---------- On foot ----------
+
+// How tall a sneaking player is, as a share of standing. The camera comes down by the same share.
+export const SNEAK_HEIGHT = 0.77;
+// The crouch that brings the figure to that height: thighs forward, knees bent back twice as far so the feet stay under
+// the hips, and the back leaning forward over them with the neck part way upright again.
+const CROUCH = { thigh: 1.03, lean: 0.62, neck: 0.42, back: 0.1, elbow: 0.75 };
+const RUN_STRIDE = [0.52, 0.72] as const;
+// The sole's heel and toe from the ankle.
+const SOLE = [[SKELETON.ankle, 0.09], [SKELETON.ankle, -0.165]] as const;
+const ARM_OUT = 0.085;
+
+// Applies the walking pose for the avatar's `phase` (radians through a pair of steps), `stride` (how far the thighs swing,
+// 0 standing still) and `crouch`. The hips are set so that the lower foot is on the floor.
+export function poseWalk(avatar: Avatar) {
+  const { phase, stride, crouch } = avatar;
+  const run = THREE.MathUtils.smoothstep(stride, ...RUN_STRIDE);
+  const lean = CROUCH.lean * crouch + stride * (0.05 + 0.13 * run);
+  let height = 0;
+  avatar.legs.forEach(({ hip, knee, ankle }, i) => {
+    const s = i ? -1 : 1;
+    const swing = s * Math.sin(phase) * stride;
+    // The leg coming forward bends to clear the floor.
+    const lift = Math.max(0, s * Math.cos(phase)) * stride;
+    hip.rotation.x = swing + lift * 0.35 + CROUCH.thigh * crouch;
+    knee.rotation.x = -(lift * (1.5 + 0.7 * run) + stride * 0.12 + 2 * CROUCH.thigh * crouch);
+    // Heel down in front, toes down behind.
+    const pitch = 0.6 * swing - 0.5 * lift;
+    ankle.rotation.x = pitch - hip.rotation.x - knee.rotation.x;
+    const shin = hip.rotation.x + knee.rotation.x;
+    const reach = (SKELETON.legTop - SKELETON.knee) * Math.cos(hip.rotation.x) + (SKELETON.knee - SKELETON.ankle) * Math.cos(shin);
+    for (const [down, back] of SOLE) height = Math.max(height, reach + down * Math.cos(pitch) + back * Math.sin(pitch));
   });
-  figure.add(upper);
-  return { root, figure, head, upper, pack, arms, legs, phase: 0, stride: 0, tuck: 0, side: 1, look: { headYaw: 0, pitch: 0 } };
+  avatar.hips.rotation.x = 0;
+  avatar.hips.position.set(0, height + SKELETON.hip - SKELETON.legTop, CROUCH.back * crouch);
+  avatar.arms.forEach(({ shoulder, elbow }, i) => {
+    const s = i ? -1 : 1;
+    // Each arm swings against the leg on its side.
+    shoulder.rotation.set(lean * 0.8 - s * Math.sin(phase) * stride * (0.75 + 0.35 * run), 0, (i ? 1 : -1) * ARM_OUT);
+    elbow.rotation.x = 0.06 + stride * 0.35 + 1.15 * run + CROUCH.elbow * crouch;
+  });
+  avatar.upper.rotation.x = -lean;
+  avatar.neck.rotation.x = CROUCH.neck * crouch;
 }
 
-// ---------- Looking around on foot ----------
-//
 // The head turns and nods the way the player looks. Past what a neck can do, the shoulders turn the rest of the way; the
 // hips and legs keep facing where the body does.
 
 // How far the head turns from the shoulders, in radians.
 export const NECK_YAW = 80 * Math.PI / 180;
 
-// Moves a standing avatar's head `blend` (0 to 1) of the way toward a look.
+const inverse = new THREE.Quaternion();
+// Where the head sits on the neck, and how far below the head's middle it nods about: the base of the skull. Looking up, the
+// head tips back over it less.
+const HEAD_REST = SKELETON.head - SKELETON.neck;
+const NOD = { down: 0.13, up: 0.05 };
+
+// Moves a standing avatar's head `blend` (0 to 1) of the way toward a look. Call it after poseWalk, whose lean it keeps.
 export function poseLook(avatar: Avatar, { headYaw, pitch }: HeadLook, blend: number) {
-  const { look } = avatar;
+  const { look, upper, neck, head } = avatar;
   look.headYaw += (headYaw - look.headYaw) * blend;
   look.pitch += (pitch - look.pitch) * blend;
-  const neck = THREE.MathUtils.clamp(look.headYaw, -NECK_YAW, NECK_YAW);
-  avatar.upper.rotation.set(0, look.headYaw - neck, 0);
-  avatar.head.rotation.set(-look.pitch, neck, 0, 'YXZ');
+  upper.rotation.y = look.headYaw - THREE.MathUtils.clamp(look.headYaw, -NECK_YAW, NECK_YAW);
+  // However the back leans, the head looks exactly where the player does.
+  head.rotation.set(-look.pitch, look.headYaw, 0, 'YXZ');
+  head.quaternion.premultiply(inverse.copy(upper.quaternion).multiply(neck.quaternion).invert());
+  const nod = look.pitch > 0 ? NOD.down : NOD.up;
+  head.position.set(0, nod, 0).applyQuaternion(head.quaternion);
+  head.position.y += HEAD_REST - nod;
 }
 
-// In first person the player's own chest is drawn this far below and behind where others see it, so looking down shows
-// the body without the camera cutting into it.
-const OWN_CHEST = { down: 0.05, back: 0.12 };
-export function settleOwnChest({ upper }: Avatar) {
-  upper.position.set(0, -OWN_CHEST.down, OWN_CHEST.back);
+// In first person the head and neck are not drawn. A sneaking player leans forward under the camera, so their own body is
+// drawn this far behind where others see it: looking down shows it, not the inside of its collar.
+const OWN_CROUCH_BACK = 0.16;
+export function settleOwnBody({ hips, crouch }: Avatar) {
+  hips.position.z += OWN_CROUCH_BACK * crouch;
 }
 
 // ---------- Hiding under a desk ----------
 //
 // The hider lies on their side along the desk, chest toward the open side, with the knees drawn up in front and the
-// boots tucked toward the seat. The head turns to look where the hider looks. Every part stays inside the desk's cavity
+// feet tucked toward the seat. The head turns to look where the hider looks. Every part stays inside the desk's cavity
 // (tests/desk-layout.test.ts).
 
-// How far the torso tips back from upright, how far the torso's hip end drops, the thigh's swing forward from
-// hanging straight down, and the knee's bend back from straight.
-export const DESK_POSE = { recline: 1.46, drop: 0.18, thigh: 2.8, knee: -2.9 } as const;
-// Once rolled onto its side: how high the middle of the body lies, and how far the spine moves back from the open side.
-const LYING = { height: 0.32, back: 0.35 };
+// Lying on its side: how far the body tips back from upright before it is rolled over, the thigh's swing forward and the
+// knee's bend back from straight, and the ankle.
+export const DESK_POSE = { recline: 1.5, thigh: 1.7, knee: -2.3, ankle: 0.25 } as const;
+// Where the hips lie once rolled over: how high, how far back from the open side, and how far along toward the head.
+const LYING = { height: 0.32, back: 0.13, along: 0.22 };
+// The arm toward the floor lies below the chin; the other is folded in front of the chest.
+const LYING_ARMS = {
+  floor: { forward: 1.25, out: 0.02, elbow: 1.55 },
+  top: { forward: 0.5, out: -0.15, elbow: 1.5 },
+};
 // The furthest the head ever turns from straight ahead: just past the corners of DESK_LOOK's range,
 // as seen from the slightly reclined chest. Looks are already kept within that range (deskLook); this holds while
 // getting up, when the player looks freely again.
@@ -139,12 +129,6 @@ export const NECK_LIMIT = 1.45;
 export type Look = Readonly<{ yaw: number; pitch: number }>;
 // Seconds for the body to settle into the pose (and to get up again).
 const TUCK_SECONDS = 0.3;
-
-// Rotates the upper body about the hip line by `angle` (positive tips the head back, toward +z) and lowers it by `drop`.
-function placeUpper(upper: THREE.Group, angle: number, drop: number) {
-  upper.rotation.set(angle, 0, 0);
-  upper.position.set(0, HIP_Y - drop - HIP_Y * Math.cos(angle), -HIP_Y * Math.sin(angle));
-}
 
 // Moves an avatar `dt` seconds toward lying under a desk with its open side toward `side`, or toward standing when there
 // is none, and applies the blend. `look` is where the player looks. Returns true while the body is (at least partly)
@@ -167,40 +151,47 @@ const gaze = new THREE.Vector3();
 const turn = new THREE.Quaternion();
 
 // Turns the head from straight ahead toward `look`, by `amount` (0 to 1), however the body lies.
-function turnHead(avatar: Avatar, { yaw, pitch }: Look, amount: number) {
-  avatar.head.quaternion.identity();
+function turnHead({ head, neck }: Avatar, { yaw, pitch }: Look, amount: number) {
+  head.position.set(0, HEAD_REST, 0);
+  head.quaternion.identity();
   if (!amount) return;
-  avatar.upper.updateWorldMatrix(true, false);
-  avatar.upper.getWorldQuaternion(turn).invert();
+  neck.updateWorldMatrix(true, false);
+  neck.getWorldQuaternion(turn).invert();
   gaze.set(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(turn);
   const angle = gaze.angleTo(STRAIGHT);
   turn.setFromUnitVectors(STRAIGHT, gaze);
-  avatar.head.quaternion.slerp(turn, amount * Math.min(1, NECK_LIMIT / Math.max(angle, 0.001)));
+  head.quaternion.slerp(turn, amount * Math.min(1, NECK_LIMIT / Math.max(angle, 0.001)));
 }
 
 // Applies a blend between standing (0) and the full under-desk pose (1), smoothed at both ends.
 export function setTuck(avatar: Avatar, tuck: number, look: Look) {
   const t = tuck * tuck * (3 - 2 * tuck);
-  const { recline, drop, thigh, knee } = DESK_POSE;
-  placeUpper(avatar.upper, recline * t, drop * t);
+  avatar.stride = avatar.crouch = 0;
+  poseWalk(avatar);
+  avatar.upper.rotation.set(0, 0, 0);
+  avatar.hips.position.multiplyScalar(1 - t);
+  avatar.hips.rotation.x = DESK_POSE.recline * t;
   avatar.figure.rotation.z = avatar.side * t * Math.PI / 2;
-  avatar.figure.position.set(avatar.side * LYING.back * t, LYING.height * t, 0);
-  // The backpack would push through the back of the desk: it folds away flat while tucked.
-  avatar.pack.visible = t < 0.5;
-  // The arms are there once it lies down, with the lower one always on the floor side.
-  avatar.arms.visible = t >= 0.5;
-  avatar.arms.scale.x = avatar.side;
-  for (const leg of avatar.legs) {
-    leg.hip.rotation.x = thigh * t;
-    leg.knee.rotation.x = knee * t;
+  avatar.figure.position.set(avatar.side * LYING.back * t, LYING.height * t, LYING.along * t);
+  for (const { hip, knee, ankle } of avatar.legs) {
+    hip.rotation.x = DESK_POSE.thigh * t;
+    knee.rotation.x = DESK_POSE.knee * t;
+    ankle.rotation.x = DESK_POSE.ankle * t;
   }
+  avatar.arms.forEach(({ shoulder, elbow }, i) => {
+    const s = i ? 1 : -1;
+    const { forward, out, elbow: bend } = s === avatar.side ? LYING_ARMS.top : LYING_ARMS.floor;
+    shoulder.rotation.set(forward * t, 0, s * THREE.MathUtils.lerp(ARM_OUT, out, t));
+    elbow.rotation.x = bend * t;
+  });
   turnHead(avatar, look, t);
 }
 
 // Where first person sees from under a desk: the front of the drawn head, the way it faces, level with its middle as
-// when standing. Looking toward the feet that point nears the torso, so it is kept clear of it.
-const EYE_FORWARD = 0.24;
-const EYE_CLEARANCE = 0.14;
+// when standing. Looking toward the feet that point nears the chest, so it is kept clear of it.
+const EYE_FORWARD = 0.22;
+// The chest as eyesOf keeps clear of it: from the hips up to the shoulders, and how far round that line.
+const CHEST = { low: 0, high: 0.33, clear: 0.32 };
 export function eyesOf(avatar: Avatar): { x: number; y: number; z: number } {
   const ahead = facingOf(avatar.head);
   const flat = Math.hypot(ahead.x, ahead.z) || 1;
@@ -208,10 +199,9 @@ export function eyesOf(avatar: Avatar): { x: number; y: number; z: number } {
   eyes.x += ahead.x / flat * EYE_FORWARD;
   eyes.z += ahead.z / flat * EYE_FORWARD;
   avatar.upper.worldToLocal(eyes);
-  const spine = new THREE.Vector3(0, THREE.MathUtils.clamp(eyes.y, TORSO.low, TORSO.high), 0);
+  const spine = new THREE.Vector3(0, THREE.MathUtils.clamp(eyes.y, CHEST.low, CHEST.high), 0);
   const away = eyes.clone().sub(spine);
-  const clear = TORSO.radius + EYE_CLEARANCE;
-  if (away.length() < clear) eyes.copy(spine).add(away.setLength(clear));
+  if (away.length() < CHEST.clear) eyes.copy(spine).add(away.setLength(CHEST.clear));
   const { x, y, z } = avatar.upper.localToWorld(eyes);
   return { x, y, z };
 }
@@ -241,7 +231,7 @@ export function bodyInView(avatar: Avatar, eye: THREE.Vector3Like, target: THREE
   camera.position.copy(eye);
   camera.lookAt(target.x, target.y, target.z);
   camera.updateMatrixWorld();
-  const parts = { torso: [avatar.upper.children[0]], arms: [avatar.arms], legs: avatar.legs.map(leg => leg.hip) };
+  const parts = { torso: [avatar.torso], arms: avatar.arms.map(arm => arm.shoulder), legs: avatar.legs.map(leg => leg.hip) };
   const owner = new Map<THREE.Object3D, keyof typeof parts>();
   for (const key of ['torso', 'arms', 'legs'] as const) for (const part of parts[key]) part.traverse(node => owner.set(node, key));
   const share = { torso: 0, arms: 0, legs: 0 };

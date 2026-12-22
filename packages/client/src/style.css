@@ -45,6 +45,7 @@ main { position: relative; min-height: 100svh; }
 .identity p { margin: 0.85rem 0 0; font-size: 1.23rem; font-weight: 620; }
 form { display: grid; gap: 0.6rem; width: min(22rem, 100%); }
 form label { font-size: 0.88rem; font-weight: 700; color: var(--soft); }
+form small { font-size: 0.78rem; color: var(--soft); }
 form input {
   min-width: 0;
   padding: 0.75rem 0.85rem;
