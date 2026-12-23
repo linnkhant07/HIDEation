@@ -23,11 +23,16 @@ const LENS = [
   [388, 325], [358, 364], [310, 379], [240, 382], [170, 375], [130, 348], [104, 296], [84, 226], [71, 166],
 ];
 const BRIDGE = [[-60, 144], [-30, 139], [0, 137], [30, 139], [60, 144], [60, 167], [30, 162], [0, 160], [-30, 162], [-60, 167]];
-const lensEdge = (s: number, points: number) => new THREE.CatmullRomCurve3(drawn(LENS, s).map(({ x, y }) => at(x, y, 0)), true, 'centripetal')
+// Another lens: rounder, and wider at the top than at the bottom. TZ wears it in dark brown.
+const PANTO: readonly Point[] = [
+  [74, 176], [88, 134], [130, 112], [238, 105], [345, 111], [392, 132], [410, 172], [404, 238], [378, 304],
+  [330, 354], [250, 378], [172, 358], [118, 310], [86, 244],
+];
+const lensEdge = (s: number, points: number, lens: readonly Point[] = LENS) => new THREE.CatmullRomCurve3(drawn(lens, s).map(({ x, y }) => at(x, y, 0)), true, 'centripetal')
   .getPoints(points).slice(0, -1).map(({ x, y }) => new THREE.Vector2(x, y));
 
 // Thick square glasses with two silver dots at each outer edge. AKMK wears them in black.
-const square = (tint: Paint): Glasses => ({
+const square = (tint: Paint, lens: readonly Point[] = LENS): Glasses => ({
   dark: tint === 'darkLens',
   frame: piece(put => {
     // Extruded shapes have no index, so nothing merged with them may have one.
@@ -37,7 +42,7 @@ const square = (tint: Paint): Glasses => ({
     }), 0.003));
     for (const s of [-1, 1]) {
       // The rim is equally thick all round: its outside is the lens's edge moved straight out by one distance.
-      const inside = lensEdge(s, 120);
+      const inside = lensEdge(s, 120, lens);
       const turn = Math.sign(THREE.ShapeUtils.area(inside));
       const rim = new THREE.Shape(inside.map((point, i) => {
         const way = inside[(i + 1) % inside.length].clone().sub(inside.at(i - 1)!).normalize();
@@ -54,7 +59,7 @@ const square = (tint: Paint): Glasses => ({
     solid(new THREE.Shape(drawn(BRIDGE)));
   }),
   lenses: piece(put => {
-    for (const s of [-1, 1]) put(tint, bend(new THREE.ShapeGeometry(new THREE.Shape(lensEdge(s, 60)))));
+    for (const s of [-1, 1]) put(tint, bend(new THREE.ShapeGeometry(new THREE.Shape(lensEdge(s, 60, lens)))));
   }),
 });
 
@@ -115,5 +120,6 @@ export const GLASSES = {
   Square: () => square('lens'),
   Aviator: aviator,
   Round: round,
+  Classic: () => square('lens', PANTO),
   Sunglasses: () => square('darkLens'),
 } as const;

@@ -10,7 +10,7 @@ export type SuitName = (typeof SUITS)[number]['name'];
 // OWN for a head the player put together: the choices from `hair` to `moustache` are for that head only. Glasses and the other
 // accessories go on any character.
 export const LOOK_CHOICES = {
-  character: ['MALE', 'FEMALE', 'LKTY', 'AKMK', 'OWN'],
+  character: ['MALE', 'FEMALE', 'AKMK', 'KK', 'KMSM', 'LKTY', 'SKTN', 'TZ', 'ZJA', 'OWN'],
   hair: ['Swept', 'Buzz', 'Curly', 'Spiky', 'Fringe', 'Long', 'Waves', 'Ponytail', 'Bob', 'Bun', 'Mohawk', 'Bald'],
   face: ['Oval', 'Round', 'Square', 'Slim', 'Heart', 'Soft', 'Wide'],
   cheeks: ['Light', 'Rosy'],
@@ -21,7 +21,7 @@ export const LOOK_CHOICES = {
   nose: ['Button', 'Small', 'Wide', 'Long'],
   mouth: ['Smile', 'Grin', 'Calm', 'Smirk', 'Lips', 'Laugh', 'Tongue out', 'Frown', 'Kiss', 'Fangs', 'Buck teeth', 'Nervous'],
   moustache: ['None', 'Classic', 'Pencil', 'Handlebar', 'Walrus', 'Goatee', 'Beard'],
-  glasses: ['None', 'Square', 'Aviator', 'Round', 'Sunglasses'],
+  glasses: ['None', 'Square', 'Aviator', 'Round', 'Sunglasses', 'Classic'],
   hat: ['None', 'Cap', 'Beanie', 'Bucket', 'Beret', 'Headband', 'Top hat', 'Deerstalker', 'Crown', 'Party hat'],
   mask: ['None', 'Face mask', 'Bandana', 'Hero', 'Clown nose', 'Thief'],
   neckwear: ['None', 'Chain', 'Pendant', 'Medal', 'Whistle', 'Scarf', 'ID card', 'Necktie', 'Collar', 'Bow tie'],
@@ -104,7 +104,9 @@ export const STRIPED_TOPS: readonly string[] = ['Striped tee', 'Sweater', 'Track
 export const STRIPED_BOTTOMS: readonly string[] = ['Sweatpants', 'Sport shorts', 'Skirt', 'Underwear'];
 
 // The glasses a ready-made character is known by, put on when the player picks them and wears none.
-export const USUAL_GLASSES: Readonly<Partial<Record<PlayerLook['character'], PlayerLook['glasses']>>> = { AKMK: 'Square' };
+export const USUAL_GLASSES: Readonly<Partial<Record<PlayerLook['character'], PlayerLook['glasses']>>> = { AKMK: 'Square', TZ: 'Classic', KK: 'Square' };
+// Their color, where it is not black.
+export const USUAL_FRAMES: Readonly<Partial<Record<PlayerLook['character'], string>>> = { TZ: '#2e1f18' };
 
 // What is worn besides glasses, one of each kind, and the color each thing comes in until the player changes it.
 export type Accessory = 'hat' | 'mask' | 'neckwear' | 'gloves' | 'wrist';

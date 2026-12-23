@@ -3,7 +3,7 @@ import { along, at, ball, loft, sheet, surfaceOf, tube } from './body-shapes';
 import type { Ring } from './body-shapes';
 import { DEFAULT_HEADS, DEFAULT_LOOK, LOOK_CHOICES, SAME_AS_HAIR } from '@hop/shared';
 import type { Accessory, OwnHead, PlayerLook } from '@hop/shared';
-import { AKMK, LKTY } from './friends';
+import { AKMK, KK, KMSM, LKTY, SKTN, TZ, ZJA } from './friends';
 import { HOODS, accessory, hairUnder, hatTop, isShiny, paintsOf } from './accessories';
 import { forearm, innerTorso, outerTorso, torsoRings, upperArm, wristSize } from './tops';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -74,7 +74,7 @@ const hand = (s: number) => {
 // ---------- Putting a character together ----------
 
 // The ready-made characters with heads of their own making. The two default ones are put together from what players choose from.
-const FRIENDS: Readonly<Partial<Record<PlayerLook['character'], Head>>> = { LKTY, AKMK };
+const FRIENDS: Readonly<Partial<Record<PlayerLook['character'], Head>>> = { AKMK, KK, KMSM, LKTY, SKTN, TZ, ZJA };
 const choicesOf = (look: PlayerLook): OwnHead => (look.character === 'FEMALE' || look.character === 'MALE' ? DEFAULT_HEADS[look.character] : look);
 
 // The shapes are the same for everyone, so they are made once and shared; only the colours differ.

@@ -131,7 +131,9 @@ test('switching characters resets the head and accessories and keeps the clothes
   await press('Shoes');
   await pick('Boots');
   const clothes = { outer: 'Hoodie', outerColor: '#939fba', bottoms: 'Jeans', bottomsColor: '#34557f', footwear: 'Boots', shoes: '#8a5a33' };
-  for (const next of ['LKTY', 'MALE', 'FEMALE']) {
+  await press('Head');
+  await expect(page.locator('.look-options section').nth(1).getByRole('button')).toHaveText(['AKMK', 'KK', 'KMSM', 'LKTY', 'SKTN', 'TZ', 'ZJA']);
+  for (const next of ['LKTY', 'KMSM', 'MALE', 'FEMALE']) {
     await press('Accessories');
     await press('Hats');
     await pick('Crown');
@@ -143,7 +145,11 @@ test('switching characters resets the head and accessories and keeps the clothes
     expect(await saved()).toMatchObject({ ...clothes, character: next, glasses: 'None', hat: 'None' });
     await press('Customize Character');
   }
-  // His glasses do not stay on an own head either.
+  // TZ comes with his own brown glasses.
+  await pick('TZ');
+  expect(await saved()).toMatchObject({ ...clothes, character: 'TZ', glasses: 'Classic', frameColor: '#2e1f18' });
+  await press('Customize Character');
+  // AKMK's glasses do not stay on an own head either.
   await pick('AKMK');
   await press('Customize');
   expect(await saved()).toMatchObject({ ...clothes, character: 'OWN', glasses: 'None' });

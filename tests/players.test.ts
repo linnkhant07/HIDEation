@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DEFAULT_HEADS, DEFAULT_LOOK, LOOK_CHOICES, LOOK_COLORS, MAX_NAME, MAX_PLAYERS, SUITS, cleanLook, cleanName, nameSoFar, packLook, pickSuit, unpackLook } from '@hop/shared';
+import { DEFAULT_HEADS, DEFAULT_LOOK, LOOK_CHOICES, LOOK_COLORS, MAX_NAME, MAX_PLAYERS, SUITS, USUAL_GLASSES, cleanLook, cleanName, nameSoFar, packLook, pickSuit, unpackLook } from '@hop/shared';
 import type { PlayerLook } from '@hop/shared';
 import { SNEAK_HEIGHT, avatarPoints, createAvatar, poseLook, poseWalk } from '../packages/client/src/avatar.js';
 import { repainting } from '../packages/client/src/character.js';
@@ -42,7 +42,7 @@ it('is the same size whoever it is and whatever it wears, no wider than the body
     expect(high, name).toBeGreaterThan(/Bald|Buzz/.test(name) ? 1.65 : 1.69);
     const [left, right] = span(avatar, 'x');
     expect(Math.max(-left, right), name).toBeLessThan(0.31);
-    expect(avatar.head.children.some(part => part.name === 'glasses'), name).toBe(name === 'AKMK' || (name.startsWith('glasses') && name !== 'glasses None'));
+    expect(avatar.head.children.some(part => part.name === 'glasses'), name).toBe(name in USUAL_GLASSES || (name.startsWith('glasses') && name !== 'glasses None'));
     // No hair hangs over the name on the back, whose top is 1.13 m up.
     const hair = avatar.head.children.find(part => part.name === 'hair') as Mesh | undefined;
     hair?.geometry.computeBoundingBox();

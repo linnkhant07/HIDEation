@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import {
   ACCESSORY_COLORS, BOTTOM_COLORS, DEFAULT_HEADS, DEFAULT_LOOK, INNER_TOPS, LOOK_CHOICES, LOOK_COLORS, MAX_NAME, MIXED_COLORS, OUTER_COLORS, SAME_AS_HAIR,
-  SHOE_COLORS, STRIPED_BOTTOMS, STRIPED_TOPS, SUITS, USUAL_GLASSES, cleanLook, headOnly, packLook,
+  SHOE_COLORS, STRIPED_BOTTOMS, STRIPED_TOPS, SUITS, USUAL_FRAMES, USUAL_GLASSES, cleanLook, headOnly, packLook,
 } from '@hop/shared';
 import type { Accessory, LookColor, MixedColor, PlayerLook } from '@hop/shared';
 import { createStage } from './stage';
@@ -210,11 +210,14 @@ type Extra = keyof typeof EXTRAS;
 const TALL: readonly string[] = ['Top hat', 'Party hat'];
 const DEFAULTS = ['MALE', 'FEMALE'] as const;
 const isDefault = (name: PlayerLook['character']): name is (typeof DEFAULTS)[number] => (DEFAULTS as readonly string[]).includes(name);
+type ReadyMade = Exclude<PlayerLook['character'], 'OWN'>;
+// The characters modelled on real people, in alphabetical order.
+const SPECIAL = LOOK_CHOICES.character.filter((name): name is Exclude<ReadyMade, 'MALE' | 'FEMALE'> => !isDefault(name) && name !== 'OWN').sort();
 const { hat, mask, neckwear, gloves, wrist, hatColor, maskColor, neckwearColor, glovesColor, wristColor, frameColor } = DEFAULT_LOOK;
 const NO_ACCESSORIES = { hat, mask, neckwear, gloves, wrist, hatColor, maskColor, neckwearColor, glovesColor, wristColor, frameColor };
 // Picking a character replaces the head and takes off every accessory but the glasses they are known by. Clothes and shoes stay.
 const readyMade = (look: PlayerLook, name: PlayerLook['character']): PlayerLook =>
-  ({ ...look, ...NO_ACCESSORIES, ...DEFAULT_HEADS[isDefault(name) ? name : 'MALE'], character: name, glasses: USUAL_GLASSES[name] ?? 'None' });
+  ({ ...look, ...NO_ACCESSORIES, ...DEFAULT_HEADS[isDefault(name) ? name : 'MALE'], character: name, glasses: USUAL_GLASSES[name] ?? 'None', frameColor: USUAL_FRAMES[name] ?? frameColor });
 // An own head starts as a default one and keeps what is worn, except glasses that belong to the character it replaces.
 const startOwn = (look: PlayerLook): PlayerLook => ({
   ...look, ...DEFAULT_HEADS[look.character === 'FEMALE' ? 'FEMALE' : 'MALE'], character: 'OWN',
@@ -351,7 +354,7 @@ export function Customize({ name, onName, stage, look, onChange, onSave, onBack,
     const usual = (ACCESSORY_COLORS[field] as Record<string, string>)[look[field]];
     return <>{choices('Style', field, field)}{usual && colors('Color', `${field}Color`, usual)}</>;
   };
-  const character = (name: 'MALE' | 'FEMALE' | 'LKTY' | 'AKMK') => (
+  const character = (name: ReadyMade) => (
     <Choice key={name} stage={stage} label={name} look={readyMade(look, name)} shot="card" on={look.character === name} onPick={() => { if (look.character !== name) set(readyMade(look, name)); }} />
   );
 
@@ -396,7 +399,7 @@ export function Customize({ name, onName, stage, look, onChange, onSave, onBack,
         <div className="look-options" key={`${tab} ${layer} ${foot} ${ownHead} ${part} ${extra}`}>
           {tab === 'Head' && !ownHead && <>
             <section><h3>Default</h3><div className="look-choices">{DEFAULTS.map(character)}</div></section>
-            <section><h3>Special</h3><div className="look-choices">{character('LKTY')}{character('AKMK')}</div></section>
+            <section><h3>Special</h3><div className="look-choices">{SPECIAL.map(character)}</div></section>
           </>}
           {tab === 'Head' && ownHead && part === 'Hair' && <>{choices('Style', 'hair', 'hair')}{colors('Color', 'hairColor')}</>}
           {tab === 'Head' && ownHead && part === 'Face' && <>{choices('Shape', 'face', 'face')}{colors('Skin', 'skin')}{choices('Cheeks', 'cheeks', 'cheeks')}</>}
@@ -404,7 +407,7 @@ export function Customize({ name, onName, stage, look, onChange, onSave, onBack,
           {tab === 'Head' && ownHead && part === 'Nose' && choices('Shape', 'nose', 'nose')}
           {tab === 'Head' && ownHead && part === 'Ears' && choices('Shape', 'ears', 'ears')}
           {tab === 'Head' && ownHead && part === 'Mouth' && <>{choices('Shape', 'mouth', 'mouth')}{choices('Moustache & beard', 'moustache', 'moustache')}{look.moustache !== 'None' && colors('Moustache color', 'moustacheColor')}</>}
-          {tab === 'Accessories' && extra === 'Glasses' && <>{choices('Style', 'glasses', 'glasses')}{look.glasses !== 'None' && colors('Frame color', 'frameColor')}</>}
+          {tab === 'Accessories' && extra === 'Glasses' && <>{choices('Style', 'glasses', 'glasses')}{look.glasses !== 'None' && colors('Frame color', 'frameColor', USUAL_FRAMES[look.character])}</>}
           {tab === 'Accessories' && extra !== 'Glasses' && accessory(EXTRAS[extra].field)}
           {tab === 'Tops' && layer === 'Inner' && <>
             {choices('Type', 'inner', 'jacket')}

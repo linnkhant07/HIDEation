@@ -8,7 +8,7 @@ export const OFFICE_HUNT_ROOM = 'office-hunt';
 export const TOWER_HUNT_ROOM = 'tower-hunt';
 export const TOWER_ROOM = 'tower-practice';
 // 3: drawers and cabinets (`storage` in the shared state). 4: how each player looks (`look` in PlayerState).
-export const HUNT_PROTOCOL = 4;
+export const HUNT_PROTOCOL = 5;
 export const MIN_HUNT_PLAYERS = 2;
 export const MAX_HUNT_HIDERS = 4;
 export const MAX_HUNT_SEEKERS = 2;

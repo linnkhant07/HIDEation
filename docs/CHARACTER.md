@@ -2,13 +2,13 @@
 
 Players choose how they look on the main menu. Ark owns the design. The two default characters are **MALE** and **FEMALE**, cartoon figures in a red track jacket over a white T-shirt, with a white name tag on the back like the ones in *Running Man*. They replaced the capsule placeholder on 2026-12-22, and customizing was added on 2026-12-23.
 
-**LKTY** and **AKMK** are ready-made characters modelled on real people. Ark approved both looks on 2026-12-22. Their photos are not in this repository, and a real person needs to agree before being added.
+**AKMK**, **KK**, **KMSM**, **LKTY**, **SKTN**, **TZ** and **ZJA** are ready-made characters modelled on real people, who agreed to it. Ark approved the looks of LKTY and AKMK on 2026-12-22 and the others on 2026-12-23. Their photos are not in this repository, and a real person needs to agree before being added.
 
 ## What players see
 
 - **First screen.** The player's character, caught in a flashlight with a shocked face. The round yellow button opens customizing. **Player Name** is required: Create Private Room, Practice and Join stay off until it is filled in.
 - **Customizing.** The character stands on a plate and turns when dragged (or with the arrow keys). At the top is the same Player Name, and a switch between Close-Up, which follows the part being changed, and Full Body. The tabs are Head, Tops, Bottoms, Feet and Accessories.
-  - **Head → Characters** picks MALE, FEMALE, LKTY or AKMK. Switching to another one replaces the head and takes off all accessories, except that AKMK comes with square glasses. Tops, bottoms, socks and shoes stay. **Head → Customize** is the player's own head: hair, face, eyes, nose, ears and mouth, with a moustache or beard. It starts exactly as MALE or FEMALE, never as LKTY or AKMK, keeps the clothes and accessories except AKMK's square glasses, and **Reset to** puts it back.
+  - **Head → Characters** picks MALE, FEMALE or one of the special characters. Switching to another one replaces the head and takes off all accessories, except that AKMK and KK come with square glasses and TZ with dark brown Classic ones. Tops, bottoms, socks and shoes stay. **Head → Customize** is the player's own head: hair, face, eyes, nose, ears and mouth, with a moustache or beard. It starts exactly as MALE or FEMALE, never as a special character, keeps the clothes and accessories except the glasses that came with the character, and **Reset to** puts it back.
   - **Tops** are two layers that combine: the inner one (T-shirt to Tank Top) and the outer one (none, Track Jacket to Cardigan), each with short or long sleeves.
   - **Bottoms**, **Socks**, **Shoes** and **Accessories** (hats, glasses, masks, neck, gloves, wrist) go on any character. Clothes come in their own color, which is first in the color row. Only clothes with stripes offer stripe colors.
   - Most colors can be mixed freely behind the rainbow **+**. Eyebrows and moustaches follow the hair until changed.
@@ -26,7 +26,7 @@ Players choose how they look on the main menu. Ark owns the design. The two defa
 2. The server passes it through `cleanLook`. A missing or unknown value becomes MALE's; it is never an error. The colors in `MIXED_COLORS` may be any `#rrggbb` color, in lower case.
 3. `look` in `PlayerState` is that look packed into one short text (`packLook`). Read it with `unpackLook`. It is set on joining and never changes after that. It replaced `suit`.
 
-`HUNT_PROTOCOL` went from 3 to 4 with this, so match rooms turn older clients away with the usual "update" message. Adding a field or a choice changes the packed text: raise it again.
+`HUNT_PROTOCOL` went from 3 to 4 with this, and to 5 with the five characters added on 2026-12-23, so match rooms turn older clients away with the usual "update" message. Adding a field or a choice changes the packed text: raise it again.
 
 ## Fairness
 
@@ -51,7 +51,7 @@ Hats and hands reach further than the shape players move by, so what others see 
 | Tops, bottoms with socks, and shoes | [tops.ts](../packages/client/src/tops.ts), [bottoms.ts](../packages/client/src/bottoms.ts), [shoes.ts](../packages/client/src/shoes.ts) |
 | Hats, masks, neckwear, gloves and wristwear | [accessories.ts](../packages/client/src/accessories.ts) |
 | Glasses | [glasses.ts](../packages/client/src/glasses.ts) |
-| LKTY's and AKMK's heads and hair | [friends.ts](../packages/client/src/friends.ts) |
+| The special characters' heads and hair | [friends.ts](../packages/client/src/friends.ts) |
 | Colours, and painted parts | [pieces.ts](../packages/client/src/pieces.ts) |
 | Rounded shapes the model is built from | [body-shapes.ts](../packages/client/src/body-shapes.ts) |
 | Drawing the name on the tag | [name-tag.ts](../packages/client/src/name-tag.ts) |
@@ -70,7 +70,7 @@ One character is about 21 to 30 meshes. The default one is about 34,000 triangle
 
 1. Every character has the same body and can wear any clothes. Only the head is their own.
 2. For a person, add their measurements, colours and hair to [friends.ts](../packages/client/src/friends.ts) with `makeHead`. The top of the hair is always at 1.71 m. Check their shocked face on the first screen too.
-3. Add the name to `LOOK_CHOICES.character` in [looks.ts](../packages/shared/src/looks.ts), the head to `FRIENDS` in [character.ts](../packages/client/src/character.ts), and the card to **Special** in [customize.tsx](../packages/client/src/customize.tsx).
+3. Add the name to `LOOK_CHOICES.character` in [looks.ts](../packages/shared/src/looks.ts), the head to `FRIENDS` in [character.ts](../packages/client/src/character.ts). Its card appears under **Special** by itself, in alphabetical order. Raise `HUNT_PROTOCOL`.
 4. For a new hairstyle, face, nose and so on, add it to `LOOK_CHOICES` and to its table in [heads.ts](../packages/client/src/heads.ts). The type check fails until both have it, and its picture appears by itself.
 5. Leave `SKELETON` alone. The poses, the first-person camera and the desk and locker fits depend on it.
 
