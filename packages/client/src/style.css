@@ -563,6 +563,9 @@ form .create span { position: absolute; right: 1rem; }
 .map-about { flex: 0 1 30rem; display: grid; align-content: center; gap: 0.9rem; }
 .map-about h2 { margin: 0; color: var(--accent); font-size: 1.1rem; outline: 0; }
 .map-about strong { display: block; font-size: clamp(2.8rem, 5.4vw, 4.8rem); line-height: 1; letter-spacing: -0.03em; }
+.map-steady { display: grid; }
+.map-steady > div { grid-area: 1 / 1; min-width: 0; }
+.map-unseen { visibility: hidden; }
 .map-about p { margin: 1.1rem 0 0; font-size: 1.25rem; line-height: 1.45; }
 .map-about .map-more { margin-top: 0.7rem; color: var(--soft); font-size: 1.05rem; }
 .map-about ul { display: flex; flex-wrap: wrap; gap: 0.55rem; margin: 1rem 0 0; padding: 0; list-style: none; }

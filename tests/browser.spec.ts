@@ -197,6 +197,29 @@ test('shows the floor plans of each map before choosing one, without moving the 
   await expect(plan(/^Floor plan/)).toHaveCount(0);
 });
 
+test('keeps every part of the map screen in place when another map is chosen', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Player Name').fill('Tester');
+  for (const [open, view] of [['Practice', 'Overview'], ['Create Private Room', 'Floor Plan']] as const) {
+    await page.getByRole('button', { name: open }).click();
+    await page.getByRole('button', { name: view, exact: true }).click();
+    for (const width of [1280, 1000, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const tops = async (map: string) => {
+        await page.getByRole('button', { name: map, exact: true }).click();
+        const shown = page.locator('.map-steady > div:not(.map-unseen) > *');
+        await expect(shown.first()).toHaveText(map);
+        return shown.evaluateAll(parts => parts.map(part => part.getBoundingClientRect().top - document.querySelector('.map-about')!.getBoundingClientRect().top));
+      };
+      const office = await tops('Office Building');
+      expect(office).toHaveLength(4);
+      expect(await tops('Test Map'), `${open} at ${width}`).toEqual(office);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('button', { name: '← Back' }).click();
+  }
+});
+
 test('plays a practice puzzle and can create a Test Map match room', async ({ page }, info) => {
   test.setTimeout(90_000);
   await page.goto('/');

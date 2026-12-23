@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { HUNT_ROOM, OFFICE_FLOOR_PLANS, OFFICE_HUNT_ROOM, ROOM_TYPE, TOWER_FLOOR_PLANS, TOWER_HUNT_ROOM, TOWER_ROOM } from '@hop/shared';
 import type { PlanDrawing } from '@hop/shared';
 import type { GameMode } from './network';
@@ -49,6 +50,11 @@ export function MapMenu({ play, busy, error, onStart, onBack }: {
   const [asPlan, setAsPlan] = useState(false);
   const [level, setLevel] = useState('');
   const plan = asPlan ? chosen.plans.find(entry => entry.level === level) ?? chosen.plans[0] : undefined;
+  // Every map's version of a part lies in the same place, all but the chosen one hidden. Each part is then as tall as its
+  // longest version, so nothing below it moves when another map is chosen.
+  const steady = (part: (map: MapChoice) => ReactNode) => (
+    <div className="map-steady">{maps.map(map => <div key={map.name} className={map === chosen ? undefined : 'map-unseen'}>{part(map)}</div>)}</div>
+  );
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
   return (
@@ -67,10 +73,10 @@ export function MapMenu({ play, busy, error, onStart, onBack }: {
         <div className="map-about">
           <h2 ref={title} tabIndex={-1}>Choose a Map</h2>
           <div aria-live="polite">
-            <strong>{chosen.name}</strong>
-            <p>{chosen.about}</p>
-            {chosen.more && <p className="map-more">{chosen.more}</p>}
-            <ul>{chosen.facts.map(fact => <li key={fact}>{fact}</li>)}</ul>
+            {steady(map => <strong>{map.name}</strong>)}
+            {steady(map => <p>{map.about}</p>)}
+            {steady(map => <p className="map-more">{map.more}</p>)}
+            {steady(map => <ul>{map.facts.map(fact => <li key={fact}>{fact}</li>)}</ul>)}
           </div>
         </div>
         {plan && (
