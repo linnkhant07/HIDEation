@@ -1,20 +1,50 @@
-# First- and third-person camera
+# First-person camera and free look
 
-The game has one player character and one movement system. Only the camera changes between views. Press V, or click the 🎥 **1P / 3P** button in the bottom-right corner, to switch. A switch takes 0.35 seconds and never moves or turns the player.
+The game is first person only. The camera sits at the player's eyes, lower while sneaking, and the mouse or arrow keys turn it. CCTV is the one other view (see [CCTV](CCTV.md)).
 
-- **Third person** keeps the original camera: behind and above the right shoulder, trailing the player slightly. It pulls in front of walls, shelves and locker doors. The center dot sits over the shoulder, about half a metre right of the character. To aim at a locker, stand a little to its left. Inside a large locker it moves to the top back corner of the locker and looks over your head instead (see [Lockers](LOCKERS.md)).
-- **First person** puts the camera at eye height (lower while sneaking) and hides your own character. You can look further up and down than in third person.
+## Three directions
 
-Locker targeting always uses the center of the screen, so it follows whichever view is active. Reach (2.4 m from the chest) and every other rule stay the same in both views.
+| Direction | Value | Set by |
+| --- | --- | --- |
+| Body | `yaw` | The mouse, except during free look |
+| Movement | WASD relative to `yaw` | The keys. Looking never steers |
+| Look | `yaw + headYaw`, and `pitch` | The mouse, always |
 
-## Settings
+## Free look
 
-All settings are in [camera.ts](../packages/client/src/camera.ts):
+Hold **Left Alt** and move the mouse to look around without turning your body. You can stand, walk or run meanwhile, and you keep going the way your body faces. Let go and the view swings back to straight ahead in about 0.2 seconds.
 
-- `DEFAULT_CAMERA_MODE` sets the view a game starts in (`'third'` or `'first'`). The choice lasts until the browser tab closes.
-- `CAMERA_MODES` lists the views players can use. Remove one to drop that view. With only one left, the button disappears and V does nothing.
-- `CAMERA_SWITCH_SECONDS` and `PITCH_LIMITS` control the switch speed and how far each view can look up and down.
+- **Limits.** 120° to either side (`FREE_LOOK_YAW`) and about 69° up or down (`LOOK_PITCH`). You can see well over your shoulder, not straight back.
+- **What others see.** Your head turns and nods where you look, in free look or not. The neck turns up to 80° (`NECK_YAW`). Past that the shoulders turn the rest, and the legs keep facing where the body does.
+- **Using and tagging.** The target must be under the center dot and within 75° of where your body faces, as before. You can't use or tag something behind you by looking back at it.
+- **Hiding.** Free look does nothing in a locker or under a desk. A desk has its own limits (see [Desks](DESKS.md)).
+- **Other Alt shortcuts.** While Left Alt is held, the game's keys stay the game's. Other keys, such as Alt+Tab, are left to the browser and the system.
+
+## Your own body
+
+Looking down shows your own body, without the head you look out of. Your chest is drawn 12 cm further back and 5 cm lower for you than for others, so the camera doesn't cut into it. The body is left out inside a locker and for the 0.3 seconds it takes to get under a desk or out again.
+
+## Network
+
+`input` messages carry optional `headYaw` and `pitch` beside `yaw`. The server limits both with `limitLook`, and shares them on the player, so they sync only when they change. `headYaw` is always 0 in a locker and under a desk. A message with a value that isn't a possible angle is ignored.
+
+| Part | Owner file |
+| --- | --- |
+| Limits (`limitLook`) | [look.ts](../packages/shared/src/look.ts) |
+| Message and player fields | [contracts.ts](../packages/shared/src/contracts.ts), [state.ts](../packages/shared/src/state.ts) |
+| Server check | [practice-room.ts](../packages/server/src/practice-room.ts) |
+| Alt, mouse and swinging back | [play.ts](../packages/client/src/play.ts) |
+| Camera position | [camera.ts](../packages/client/src/camera.ts) |
+| Head, shoulders and own body (`poseLook`, `settleOwnChest`) | [avatar.ts](../packages/client/src/avatar.ts) |
 
 ## Verification
 
-`tests/camera.test.ts` checks both camera positions, the smooth blend, the mode toggle, and locker targeting from both views on all five rows of the locker wall. The browser test `uses office lockers in third and first person…` opens and picks up items in both views. It also checks that switching leaves the server position unchanged and keeps the inventory.
+- `tests/camera.test.ts`: eye position, and aiming at all five rows of the locker wall.
+- `tests/free-look.test.ts`: limits, message checks, head, shoulders and legs, and the camera staying clear of the player's own body.
+- `tests/free-look-room.test.ts`: two real clients looking around at once while one walks, and the server's limits.
+- `pnpm test:e2e`: no camera button, V does nothing, running straight on while looking back, swinging back on release, and a second player watching the head turn.
+
+## Known gaps
+
+- The placeholder body has no arms on foot, and its round torso hides the legs from its own view while standing still.
+- Automated tests can't show how every browser treats Left Alt. Check Alt+D and Alt+arrow keys by hand in the browsers you play in.

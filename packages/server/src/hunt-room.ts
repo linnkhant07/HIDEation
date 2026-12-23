@@ -3,7 +3,7 @@ import { ErrorCode, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
   CAPTURE_MODES, DEFAULT_HUNT_RULES, HUNT_FIXTURE, HUNT_PROTOCOL, INTERACT_DISTANCE, MIN_HUNT_PLAYERS,
-  SIM_HZ, distance, huntMovementSpeeds, huntTeamSplit, validHuntSeekerCount, validHuntSpeed,
+  SIM_HZ, distance, huntMovementSpeeds, huntTeamSplit, validHeadStart, validHuntSeekerCount, validHuntSpeed, validRoundSeconds,
 } from '@hop/shared';
 import type { CaptureEvent, CaptureMode, HuntMap, HuntRules, ItemStatus, Power, Station, Team } from '@hop/shared';
 import { HuntItem, HuntParticipant, HuntState } from '@hop/shared/hunt-state';
@@ -33,6 +33,8 @@ export class HuntRoom extends PracticeRoom {
 
   override async onCreate() {
     this.round.seekerCount = this.rules.seekers;
+    this.round.headStartSeconds = this.rules.headStartSeconds;
+    this.round.huntSeconds = this.rules.huntSeconds;
     this.depth = new HuntDepth(this.state, this.map, (id, type, value) => this.clients.getById(id)?.send(type, value),
       (id, point, range) => this.canReach(id, point, range), id => this.cancelPuzzle(id),
       (id, point, range) => this.canUseAt(id, point, range), id => this.lockers.concealed(id),
@@ -114,7 +116,7 @@ export class HuntRoom extends PracticeRoom {
     if (this.round.tick >= this.deadline) {
       if (this.round.phase === 'head-start') {
         this.round.phase = 'hunting';
-        this.deadline += Math.ceil(this.rules.huntSeconds * SIM_HZ);
+        this.deadline += Math.ceil(this.round.huntSeconds * SIM_HZ);
       } else {
         this.finish(this.round.escapes ? 'hider' : 'seeker');
         return;
@@ -213,9 +215,13 @@ export class HuntRoom extends PracticeRoom {
     const seekerCount = 'seekerCount' in value ? value.seekerCount : this.round.seekerCount;
     const hiderSpeed = 'hiderSpeed' in value ? value.hiderSpeed : this.round.hiderSpeed;
     const seekerSpeed = 'seekerSpeed' in value ? value.seekerSpeed : this.round.seekerSpeed;
+    // A timer that is not changed keeps its value, which may be one set by the server's own rules.
+    const headStartSeconds = 'headStartSeconds' in value ? value.headStartSeconds : this.round.headStartSeconds;
+    const huntSeconds = 'huntSeconds' in value ? value.huntSeconds : this.round.huntSeconds;
     if (!validHuntSpeed(hiderSpeed) || !validHuntSpeed(seekerSpeed) || typeof seekerCount !== 'number' ||
-        ('seekerCount' in value && seekerCount !== 0 && !validHuntSeekerCount(this.state.players.size, seekerCount))) return;
-    Object.assign(this.round, { seekerCount, hiderSpeed, seekerSpeed });
+        ('seekerCount' in value && seekerCount !== 0 && !validHuntSeekerCount(this.state.players.size, seekerCount)) ||
+        ('headStartSeconds' in value && !validHeadStart(headStartSeconds)) || ('huntSeconds' in value && !validRoundSeconds(huntSeconds))) return;
+    Object.assign(this.round, { seekerCount, hiderSpeed, seekerSpeed, headStartSeconds, huntSeconds });
   }
 
   private sample<T>(values: Iterable<T>, count: number): T[] {
@@ -253,9 +259,9 @@ export class HuntRoom extends PracticeRoom {
       round.participants.set(id, participant);
       this.place(id, seeker < 0 ? this.map.spawns[player.slot] : this.map.seekerSpawns[seeker]);
     }
-    const headStartTicks = Math.ceil(this.rules.headStartSeconds * SIM_HZ);
+    const headStartTicks = Math.ceil(round.headStartSeconds * SIM_HZ);
     round.phase = headStartTicks ? 'head-start' : 'hunting';
-    this.deadline = headStartTicks || Math.ceil(this.rules.huntSeconds * SIM_HZ);
+    this.deadline = headStartTicks || Math.ceil(round.huntSeconds * SIM_HZ);
     round.remainingMs = Math.ceil(this.deadline * 1000 / SIM_HZ);
     this.depth.reset();
     this.lockers.reset();

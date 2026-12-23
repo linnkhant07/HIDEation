@@ -63,10 +63,11 @@ export const deskReach = (desk: DeskSpec): Vec3 =>
   ({ x: desk.center.x, y: desk.center.y + desk.height + 0.1, z: desk.center.z });
 
 // Where a hider is placed and how they lie. The body lies along the desk with the head toward +x: `bodyYaw` turns the
-// avatar so its back points that way. `feet` is the avatar's origin on the floor, under the hips; HIP_SHIFT puts the
+// avatar so its back points that way; the pose then rolls it onto its side, facing out through the open side.
+// `feet` is the avatar's origin on the floor, under the hips; HIP_SHIFT puts the
 // figure in the middle of the cavity. `lookYaw` is where the view starts: straight out through the open side.
 // The client's pose (avatar.ts) and its test keep the figure inside deskCavity.
-export const HIP_SHIFT = 0.44;
+export const HIP_SHIFT = 0.45;
 export function deskHidingSpot(desk: DeskSpec): { feet: Vec3; bodyYaw: number; lookYaw: number } {
   return {
     feet: { x: desk.center.x - HIP_SHIFT, y: desk.center.y + 0.02, z: desk.center.z },
@@ -76,11 +77,27 @@ export function deskHidingSpot(desk: DeskSpec): { feet: Vec3; bodyYaw: number; l
   };
 }
 
+// How far a hider's head turns from straight out through the open side, in radians: to either side, and up or down. The
+// hider's own view, the head everyone sees and the server all keep to this.
+export const DESK_LOOK = { yaw: Math.PI / 3, pitch: 70 * Math.PI / 180 } as const;
+
+// Turns a hider's look by `turn` and keeps it within DESK_LOOK of the desk's open side. A turn stops at the limit, however
+// large it is; a look that starts beyond it comes back to the nearer side.
+export function deskLook(desk: DeskSpec, look: { yaw: number; pitch: number }, turn = { yaw: 0, pitch: 0 }) {
+  const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+  const limit = (angle: number, max: number) => Math.min(max, Math.max(-max, angle));
+  const { lookYaw } = deskHidingSpot(desk);
+  return {
+    yaw: wrap(lookYaw + limit(wrap(look.yaw - lookYaw) + turn.yaw, DESK_LOOK.yaw)),
+    pitch: limit(look.pitch + turn.pitch, DESK_LOOK.pitch),
+  };
+}
+
 // Points inside the body of a hider lying under a desk: middle of the torso (first), head and knees. Captures and stuns
 // aim at these instead of a standing player's chest, so the desk and chair block them as they block the view.
 export function deskBody(desk: DeskSpec): Vec3[] {
   const { x, y, z } = desk.center;
-  return [[-0.1, 0.35], [0.53, 0.41], [-0.55, 0.45]].map(([dx, dy]) => ({ x: x + dx, y: y + dy, z }));
+  return [[-0.1, 0], [0.53, 0.07], [-0.55, 0.2]].map(([dx, out]) => ({ x: x + dx, y: y + 0.34, z: z + desk.facing * out }));
 }
 
 // Places to come out to, best first: beside the chair on the open side, further out past it, then behind the desk and
@@ -113,8 +130,9 @@ export type WorkstationOptions = {
 const block = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
   ({ id, center: { x, y, z }, size: { x: w, y: h, z: d }, color });
 
-// A desk with its chair pulled up to the open side, facing the desk. Returns the desk and every solid to add to the map.
-export function workstation(o: WorkstationOptions): { desk: DeskSpec; solids: Box[] } {
+// A desk with its chair pulled up to the open side, facing the desk. Returns the desk, every solid to add to the map, and
+// the small parts that are only drawn.
+export function workstation(o: WorkstationOptions): { desk: DeskSpec; solids: Box[]; drawn: Box[] } {
   const color = o.color ?? '#8b5a2b';
   const chair = o.chairColor ?? '#2f343b';
   const { id, x, z, floor: y0, width, depth, facing } = o;
@@ -142,6 +160,8 @@ export function workstation(o: WorkstationOptions): { desk: DeskSpec; solids: Bo
       parts: desk.map(part => part.id),
     },
     solids: [...desk, ...seats],
+    // Joins the backrest to the seat, across the gap left between them.
+    drawn: [block(`${id}-chair-joint`, x, y0 + (SEAT.top + BACKREST.bottom) / 2, backZ, 0.3, 0.06, 0.03, chair)],
   };
 }
 

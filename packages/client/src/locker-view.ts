@@ -10,9 +10,20 @@ export type LockerSnapshot = Readonly<{ open: boolean; item: string; occupant?: 
 export type LockerHit = Readonly<{ lockerId: string; part: LockerAimPart }>;
 type Tag = { lockerId: string; part: LockerAimPart };
 
+// A shut, still locker is drawn as one copy in a shared mesh for its floor: two draw calls for all of a floor's locker
+// doors and numbers. Its own door and number move to this layer, which is not drawn but which the aim rays still test.
+// While it opens, closes, stands open or is highlighted, its own door is drawn and its copy is not.
+export const LOCKER_STILL_LAYER = 1;
+// Numbers for the shared meshes: one texture holding every number, and where each one is in it (x, y, width, height).
+export type LockerNumbers = Readonly<{ texture: THREE.Texture; cell: (text: string) => readonly [number, number, number, number] }>;
+type Copy = { mesh: THREE.InstancedMesh; index: number; matrix: THREE.Matrix4 };
+
 type View = {
   spec: LockerSpec;
   pivot: THREE.Group;
+  parts: THREE.Object3D[];
+  copies: Copy[];
+  live: boolean;
   door: THREE.MeshStandardMaterial;
   item?: THREE.Group;
   itemId: string;
@@ -47,7 +58,7 @@ function release(object: THREE.Object3D) {
 
 // Draws every locker door, its contents and invisible aim targets. Each locker animates on its own.
 export function createLockerViews(scene: THREE.Object3D, lockers: readonly LockerSpec[],
-  label?: (text: string, width: number) => THREE.Object3D) {
+  label?: (text: string, width: number) => THREE.Object3D, numbers?: LockerNumbers) {
   const root = new THREE.Group();
   root.name = 'lockers';
   scene.add(root);
@@ -61,15 +72,18 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
     const hinge = lockerHinge(spec);
     const pivot = new THREE.Group();
     pivot.position.set(hinge.x, hinge.y, hinge.z);
+    pivot.userData.storey = true;
     const door = new THREE.MeshStandardMaterial({ color: spec.door.color, roughness: 0.6, metalness: 0.15 });
     const panel = new THREE.Mesh(new THREE.BoxGeometry(spec.door.width, spec.door.height, LOCKER_DOOR_THICKNESS), door);
     panel.position.set(spec.facing * spec.door.width / 2, 0, -spec.facing * LOCKER_DOOR_THICKNESS / 2);
+    const parts: THREE.Object3D[] = [panel];
     if (label) {
       const sign = label(spec.tag, Math.min(0.6, spec.door.width * 0.75));
       sign.position.set(0, spec.door.height > 1 ? spec.door.height / 2 - 0.3 : 0, spec.facing * (LOCKER_DOOR_THICKNESS / 2 + 0.002));
       if (spec.facing < 0) sign.rotation.y = Math.PI;
       sign.raycast = () => {};
       panel.add(sign);
+      parts.push(sign);
     }
     pivot.add(panel);
     tag(panel, { lockerId: spec.id, part: 'door' });
@@ -84,8 +98,67 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
     root.add(opening);
     targets.push(opening);
 
-    views.set(spec.id, { spec, pivot, door, itemId: '', open: false, from: 0, to: 0, start: -Infinity });
+    views.set(spec.id, { spec, pivot, parts, copies: [], live: true, door, itemId: '', open: false, from: 0, to: 0, start: -Infinity });
   }
+
+  // The shared meshes, one pair for each floor, placed where every shut door and its number are.
+  root.updateMatrixWorld(true);
+  const NONE = new THREE.Matrix4().makeScale(0, 0, 0);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const still = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.15 });
+  const plate = new THREE.MeshBasicMaterial({ map: numbers?.texture ?? null, transparent: true });
+  // Each number shows its own part of the shared texture.
+  plate.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec4 cell;\n' + shader.vertexShader.replace('#include <uv_vertex>',
+      '#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv = cell.xy + vMapUv * cell.zw;\n#endif');
+  };
+  const floors = new Map<number, View[]>();
+  for (const view of views.values()) {
+    const storey = Math.floor((view.spec.front.y + 0.5) / 4);
+    floors.set(storey, [...floors.get(storey) ?? [], view]);
+  }
+  const shared = (geometry: THREE.BufferGeometry, material: THREE.Material, count: number) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.userData.storey = true;
+    mesh.raycast = () => {};
+    root.add(mesh);
+    return mesh;
+  };
+  for (const list of floors.values()) {
+    const doorCopies = shared(box, still, list.length);
+    const signs = list.filter(view => view.parts[1]);
+    const cells = new THREE.InstancedBufferAttribute(new Float32Array(signs.length * 4), 4);
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    geometry.setAttribute('cell', cells);
+    const numberCopies = numbers && signs.length ? shared(geometry, plate, signs.length) : undefined;
+    list.forEach((view, index) => {
+      const [panel, sign] = view.parts as [THREE.Mesh, THREE.Mesh | undefined];
+      const size = (panel.geometry as THREE.BoxGeometry).parameters;
+      const matrix = panel.matrixWorld.clone().multiply(new THREE.Matrix4().makeScale(size.width, size.height, size.depth));
+      doorCopies.setColorAt(index, new THREE.Color(view.spec.door.color));
+      view.copies.push({ mesh: doorCopies, index, matrix });
+      if (numberCopies && sign) {
+        const at = signs.indexOf(view);
+        const flat = (sign.geometry as THREE.PlaneGeometry).parameters;
+        view.copies.push({ mesh: numberCopies, index: at, matrix: sign.matrixWorld.clone().multiply(new THREE.Matrix4().makeScale(flat.width, flat.height, 1)) });
+        cells.setXYZW(at, ...numbers!.cell(view.spec.tag));
+      }
+    });
+    for (const mesh of [doorCopies, numberCopies]) if (mesh) for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, NONE);
+  }
+
+  // Draws a locker either as its copy in the shared mesh or, while it moves, stands open or is highlighted, on its own.
+  function show(view: View, live: boolean) {
+    if (view.live === live || !view.copies.length) return;
+    view.live = live;
+    for (const part of view.parts) part.layers.set(live ? 0 : LOCKER_STILL_LAYER);
+    for (const { mesh, index, matrix } of view.copies) {
+      mesh.setMatrixAt(index, live ? NONE : matrix);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+  for (const view of views.values()) show(view, false);
+  for (const { mesh } of [...views.values()].flatMap(view => view.copies)) { mesh.computeBoundingBox(); mesh.computeBoundingSphere(); }
 
   function placeItem(view: View, itemId: string) {
     if (view.item) {
@@ -119,7 +192,7 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
 
   return {
     targets,
-    // Door panels, which also block the third-person camera.
+    // Door panels, which also stop the center dot.
     doors,
     // Applies server state. Only lockers whose state changed start animating.
     sync(states: ReadonlyMap<string, LockerSnapshot>, now: number) {
@@ -136,7 +209,13 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
       }
     },
     update(now: number) {
-      for (const view of views.values()) view.pivot.rotation.y = -angle(view, now);
+      for (const view of views.values()) {
+        const turned = angle(view, now);
+        view.pivot.rotation.y = -turned;
+        // Nobody can see into a shut locker.
+        if (view.item) view.item.visible = turned > 0;
+        show(view, turned > 0 || now - view.start < LOCKER_ANIMATION_MS || highlighted?.lockerId === view.spec.id);
+      }
     },
     moving(id: string, now: number) {
       const view = views.get(id);
@@ -168,6 +247,7 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
       highlighted = hit && { ...hit };
       if (!hit) return;
       const view = views.get(hit.lockerId);
+      if (view) show(view, true);
       if (hit.part === 'door' || (hit.part === 'opening' && !view?.item)) view?.door.emissive.setHex(HIGHLIGHT);
       else setEmissive(view?.item, ITEM_HIGHLIGHT);
     },
@@ -175,6 +255,7 @@ export function createLockerViews(scene: THREE.Object3D, lockers: readonly Locke
       scene.remove(root);
       release(root);
       hidden.dispose();
+      numbers?.texture.dispose();
     },
   };
 }

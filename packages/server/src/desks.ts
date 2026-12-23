@@ -1,4 +1,4 @@
-import { INTERACT_DISTANCE, deskBody, deskExitSpots, deskHidingSpot, deskReach, readDeskRequest } from '@hop/shared';
+import { INTERACT_DISTANCE, deskBody, deskExitSpots, deskHidingSpot, deskLook, deskReach, readDeskRequest } from '@hop/shared';
 import type { DeskSpec, Vec3 } from '@hop/shared';
 import { DeskSlot } from '@hop/shared/state';
 import type { PracticeState } from '@hop/shared/state';
@@ -34,6 +34,12 @@ export class DeskSystem {
   body(playerId: string): Vec3[] | undefined {
     const spec = this.specs.get(this.hiding.get(playerId) ?? '');
     return spec && deskBody(spec);
+  }
+
+  // Where a player under a desk ends up looking when they ask to look `look`: no further round than a neck turns.
+  look(playerId: string, look: { yaw: number; pitch: number }) {
+    const spec = this.specs.get(this.hiding.get(playerId) ?? '');
+    return spec ? deskLook(spec, look) : look;
   }
 
   // Frees whatever desk a player is under, without moving them. Used when they leave, are captured, moved by the game

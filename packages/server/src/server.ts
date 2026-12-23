@@ -4,7 +4,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import {
-  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, validateMap,
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM, validateMap,
 } from '@hop/shared';
 import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
@@ -37,8 +37,11 @@ export async function createServer({
   playtestKey?: string;
 } = {}) {
   const rules: HuntRules = { ...DEFAULT_HUNT_RULES, ...huntRules };
+  // Office Tower is five floors, so it starts with a longer head start and round. Timers given to the server still win,
+  // and the host can change both in the lobby.
+  const towerRules: HuntRules = { ...rules, ...TOWER_HUNT_TIMES, ...pickTimers(huntRules) };
   const errors = [
-    ...validateMap(map), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules),
+    ...validateMap(map), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules), ...validateHunt(TOWER_MAP, towerRules),
   ];
   if (lockerItemChance !== undefined && !(lockerItemChance >= 0 && lockerItemChance <= 1)) {
     errors.push('The locker item chance must be a number from 0 to 1.');
@@ -61,18 +64,20 @@ export async function createServer({
       if (serveClient) app.use(express.static(fileURLToPath(new URL('../../client/dist/', import.meta.url))));
     },
   });
-  server.define(ROOM_TYPE, class extends PracticeRoom {
-    protected override map = map;
-    protected override puzzleRandom = puzzleRandomIndex;
-    protected override lockerChance = chance;
-    protected override lockerRandom = random;
-    protected override reconnectSeconds = reconnectSeconds;
-    protected override playtestKey = playtestKey;
-  });
-  for (const [name, layout] of [[HUNT_ROOM, huntMap], [OFFICE_HUNT_ROOM, OFFICE_HUNT_MAP]] as const) {
+  for (const [name, layout] of [[ROOM_TYPE, map], [TOWER_ROOM, TOWER_MAP]] as const) {
+    server.define(name, class extends PracticeRoom {
+      protected override map = layout;
+      protected override puzzleRandom = puzzleRandomIndex;
+      protected override lockerChance = chance;
+      protected override lockerRandom = random;
+      protected override reconnectSeconds = reconnectSeconds;
+      protected override playtestKey = playtestKey;
+    });
+  }
+  for (const [name, layout, roomRules] of [[HUNT_ROOM, huntMap, rules], [OFFICE_HUNT_ROOM, OFFICE_HUNT_MAP, rules], [TOWER_HUNT_ROOM, TOWER_MAP, towerRules]] as const) {
     server.define(name, class extends HuntRoom {
       protected override map = layout;
-      protected override rules = rules;
+      protected override rules = roomRules;
       protected override randomIndex = huntRandomIndex;
       protected override puzzleRandom = puzzleRandomIndex;
       protected override lockerChance = chance;
@@ -83,6 +88,11 @@ export async function createServer({
   }
   return { server, transport };
 }
+
+// Office Tower's own head start and round: 45 seconds and 15 minutes.
+const TOWER_HUNT_TIMES = { headStartSeconds: 45, huntSeconds: 15 * 60 } as const;
+const pickTimers = (rules: Partial<HuntRules> = {}): Partial<HuntRules> => Object.fromEntries(
+  (['headStartSeconds', 'huntSeconds'] as const).filter(key => rules[key] !== undefined).map(key => [key, rules[key]]));
 
 function validateHunt(map: HuntMap, rules: HuntRules): string[] {
   const starts = [...map.spawns, ...map.seekerSpawns, map.jailSpawn, map.release];

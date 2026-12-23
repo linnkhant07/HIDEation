@@ -1,11 +1,12 @@
 import { beforeAll, expect, it } from 'vitest';
 import {
-  CAPTURE_RANGE, CHAIR_REACH, INTERACT_DISTANCE, OFFICE_MAP, deskBody, deskCavity, distance, deskExitSpots, deskHidingSpot, deskReach, facesTarget,
+  CAPTURE_RANGE, CHAIR_REACH, INTERACT_DISTANCE, OFFICE_MAP, deskBody, deskCavity, distance, deskExitSpots, deskHidingSpot, deskLook, deskReach, DESK_LOOK, facesTarget,
 } from '@hop/shared';
 import type { Box, DeskSpec, Vec3 } from '@hop/shared';
 import { LobbyPhysics, initializePhysics } from '@hop/shared/physics';
 import { createAimWorld } from '../packages/client/src/aim.js';
-import { avatarPoints, createAvatar, setTuck } from '../packages/client/src/avatar.js';
+import { NECK_LIMIT, avatarPoints, bodyInView, createAvatar, eyesOf, facingOf, setTuck } from '../packages/client/src/avatar.js';
+import { deskPose } from '../packages/client/src/camera.js';
 import { yawToward } from './facing.js';
 
 const DESKS = OFFICE_MAP.desks ?? [];
@@ -22,15 +23,18 @@ beforeAll(async () => {
   physics = new LobbyPhysics(OFFICE_MAP);
 });
 
-// Every vertex of the hider's posed body, in the world, lying under `desk`.
-function posedBody(desk: DeskSpec): Vec3[] {
+// The hider lying under `desk`, looking straight out of it or where `look` says.
+function posed(desk: DeskSpec, look = { yaw: deskHidingSpot(desk).lookYaw, pitch: 0 }) {
   const avatar = createAvatar(0xffffff);
   const { feet, bodyYaw } = deskHidingSpot(desk);
   avatar.root.position.set(feet.x, feet.y, feet.z);
   avatar.root.rotation.y = bodyYaw;
-  setTuck(avatar, 1);
-  return avatarPoints(avatar);
+  avatar.side = desk.facing;
+  setTuck(avatar, 1, look);
+  return avatar;
 }
+// Every vertex of that body, in the world.
+const posedBody = (desk: DeskSpec, look?: { yaw: number; pitch: number }): Vec3[] => avatarPoints(posed(desk, look));
 
 it('gives every desk on every floor a chair, with 12 workstations in each third-floor room', () => {
   expect(DESKS).toHaveLength(68);
@@ -109,6 +113,100 @@ it('lays every hider fully under the desktop, between the panels, clear of the c
     // Low: the body lies down, it does not sit or stand.
     expect(Math.max(...body.map(point => point.y)) - desk.center.y).toBeLessThan(0.75);
     expect(Math.max(...body.map(point => point.x)) - Math.min(...body.map(point => point.x))).toBeGreaterThan(1.3);
+  }
+});
+
+it('turns the hider to face out of the desk, with the head following where they look', () => {
+  const angle = (a: Vec3, b: Vec3) => Math.acos(Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
+  for (const desk of [DESKS.find(entry => entry.facing === 1)!, DESKS.find(entry => entry.facing === -1)!]) {
+    const out = deskHidingSpot(desk).lookYaw;
+    // The chest faces the open side, not the desktop.
+    const chest = facingOf(posed(desk).upper);
+    expect(chest.z * desk.facing).toBeGreaterThan(0.95);
+    expect(Math.abs(chest.y)).toBeLessThan(0.05);
+    const { center, size } = deskCavity(desk);
+    for (const turn of [-DESK_LOOK.yaw, -0.5, 0, 0.5, DESK_LOOK.yaw]) for (const pitch of [-DESK_LOOK.pitch, -0.6, 0, 0.6, DESK_LOOK.pitch]) {
+      const look = { yaw: out + turn, pitch };
+      const gaze = { x: -Math.sin(look.yaw) * Math.cos(pitch), y: -Math.sin(pitch), z: -Math.cos(look.yaw) * Math.cos(pitch) };
+      expect(angle(facingOf(posed(desk, look).head), gaze), `${desk.id} ${turn} ${pitch}`).toBeLessThan(0.01);
+      for (const point of posedBody(desk, look)) for (const axis of ['x', 'y', 'z'] as const) {
+        expect(Math.abs(point[axis] - center[axis]), `${desk.id} ${turn} ${pitch} ${axis}`).toBeLessThan(size[axis] / 2);
+      }
+    }
+    // Looking at the back panel, the head stops at the neck's limit.
+    const back = posed(desk, { yaw: out + Math.PI, pitch: 0.1 });
+    expect(angle(facingOf(back.head), facingOf(back.upper))).toBeCloseTo(NECK_LIMIT, 2);
+  }
+});
+
+it('stops a hider looking further round than a neck turns, measured from the open side of their own desk', () => {
+  for (const desk of [DESKS.find(entry => entry.facing === 1)!, DESKS.find(entry => entry.facing === -1)!]) {
+    const { lookYaw } = deskHidingSpot(desk);
+    const offset = (yaw: number) => Math.atan2(Math.sin(yaw - lookYaw), Math.cos(yaw - lookYaw));
+    const straight = { yaw: lookYaw, pitch: 0 };
+    // Inside the limits a turn is exactly what the mouse asked for.
+    const small = deskLook(desk, straight, { yaw: 0.4, pitch: -0.5 });
+    expect(offset(small.yaw)).toBeCloseTo(0.4);
+    expect(small.pitch).toBeCloseTo(-0.5);
+    for (const sign of [-1, 1]) {
+      // However hard the mouse is thrown, the view stops on that side and never comes round the back.
+      for (const turn of [1.2, 3, 5, 40]) {
+        const stopped = deskLook(desk, straight, { yaw: sign * turn, pitch: sign * turn });
+        expect(offset(stopped.yaw)).toBeCloseTo(sign * DESK_LOOK.yaw);
+        expect(stopped.pitch).toBeCloseTo(sign * Math.min(turn, DESK_LOOK.pitch));
+        expect(Math.abs(stopped.yaw)).toBeLessThanOrEqual(Math.PI);
+        // Turning back responds at once.
+        expect(offset(deskLook(desk, stopped, { yaw: -sign * 0.1, pitch: 0 }).yaw)).toBeCloseTo(sign * (DESK_LOOK.yaw - 0.1));
+      }
+      // A look from before hiding, or a forged one, comes back to the nearer side.
+      expect(offset(deskLook(desk, { yaw: lookYaw + sign * 3, pitch: 0 }).yaw)).toBeCloseTo(sign * DESK_LOOK.yaw);
+    }
+  }
+});
+
+it('sees from the drawn head in first person, clear of the body, floor and desk, with the body in view', () => {
+  const steps = [-1, -0.5, 0, 0.5, 1];
+  const narrow = DESKS.reduce((a, b) => (a.width <= b.width ? a : b));
+  for (const desk of [narrow, ...[1, -1].map(side => DESKS.find(entry => entry.facing === side)!)]) {
+    const { lookYaw } = deskHidingSpot(desk);
+    const { center, size } = deskCavity(desk);
+    for (const turn of steps) for (const tilt of steps) {
+      const look = { yaw: lookYaw + turn * DESK_LOOK.yaw, pitch: tilt * DESK_LOOK.pitch };
+      const avatar = posed(desk, look);
+      const label = `${desk.id} ${turn} ${tilt}`;
+      const { eye } = deskPose(desk, look.yaw, look.pitch, eyesOf(avatar));
+      const { x, y, z } = avatar.head.getWorldPosition(avatar.root.position.clone());
+      expect(distance(eye, { x, y, z }), label).toBeLessThan(0.31);
+      for (const axis of ['x', 'y', 'z'] as const) {
+        expect(Math.abs(eye[axis] - center[axis]), `${label} ${axis}`).toBeLessThanOrEqual(size[axis] / 2 - 0.099);
+      }
+      // The head is hidden from its own eyes; nothing else may come nearer than the near plane's corners reach.
+      avatar.head.visible = false;
+      expect(Math.min(...avatarPoints(avatar).map(point => distance(point, eye))), label).toBeGreaterThan(0.085);
+    }
+    const seen = (look: { yaw: number; pitch: number }) => {
+      const avatar = posed(desk, look);
+      const { eye, target } = deskPose(desk, look.yaw, look.pitch, eyesOf(avatar));
+      return bodyInView(avatar, eye, target);
+    };
+    // Straight out, nothing is in the way. Down: an arm. Round toward the feet (-x): torso, arms and legs, none of them
+    // filling the view.
+    expect(seen({ yaw: lookYaw, pitch: 0 }), desk.id).toEqual({ torso: 0, arms: 0, legs: 0 });
+    expect(seen({ yaw: lookYaw, pitch: DESK_LOOK.pitch }).arms, desk.id).toBeGreaterThan(0.02);
+    const feet = seen({ yaw: lookYaw - desk.facing * DESK_LOOK.yaw, pitch: 0.2 });
+    expect(feet.torso, `${desk.id} torso`).toBeGreaterThan(0.01);
+    expect(feet.arms, `${desk.id} arms`).toBeGreaterThan(0.05);
+    expect(feet.legs, `${desk.id} legs`).toBeGreaterThan(0.01);
+    expect(feet.torso + feet.arms + feet.legs, desk.id).toBeLessThan(0.4);
+    // Getting down, the view never leaves the space under the desk, whatever the head passes through.
+    for (const tuck of [0, 0.25, 0.5, 0.75]) {
+      const avatar = posed(desk);
+      setTuck(avatar, tuck, { yaw: lookYaw, pitch: 0 });
+      const { eye } = deskPose(desk, lookYaw, 0, eyesOf(avatar));
+      for (const axis of ['x', 'y', 'z'] as const) {
+        expect(Math.abs(eye[axis] - center[axis])).toBeLessThanOrEqual(size[axis] / 2 - 0.099);
+      }
+    }
   }
 });
 

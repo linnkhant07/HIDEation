@@ -1,20 +1,27 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
-import { deskHidingSpot } from '@hop/shared';
-import type { CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, PlayerState, TurnInput, Vec3 } from '@hop/shared';
+import { deskHidingSpot, deskLook } from '@hop/shared';
+import type { Box, CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, MapSign, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
 import { TELEPORT_DISTANCE } from './player-trail';
+import { createCeilings, createSlopes } from './ceilings';
+import { createFloors } from './floors';
+import { drawnTexture } from './images';
+import { createPictures } from './pictures';
+import { createPlans } from './plans';
+import { createWalls } from './walls';
+import { DRAW_MARK, DRAW_OPEN, OUTDOOR_FAR, OUTDOOR_FOG, createOutdoors } from './outdoors';
 import { createLockerViews } from './locker-view';
-import { createAim, createUseSpots, deskPartIds } from './aim';
+import { createAim, createPlayerAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
 import type { UseAction } from './interaction';
 import { createDoorViews } from './door-view';
 import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
-import { blendPose, deskPose, firstPersonPose, lockerPose, thirdPersonPose } from './camera';
-import { createAvatar, poseUnderDesk } from './avatar';
+import { deskPose, firstPersonPose } from './camera';
+import { createAvatar, eyesOf, poseLook, poseUnderDesk, settleOwnChest } from './avatar';
 import type { Avatar } from './avatar';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
@@ -62,10 +69,42 @@ function avatar(player: PlayerState, local: boolean): Avatar {
   return actor;
 }
 
-// Every solid that belongs to a desk or its chair.
-function furnitureIds(map: MapDefinition) {
-  const prefixes = (map.desks ?? []).map(desk => `${desk.id}-`);
-  return new Set(map.solids.filter(solid => prefixes.some(prefix => solid.id.startsWith(prefix))).map(solid => solid.id));
+// A sign flat on a wall, with its text shrunk to fit.
+function wallSign({ text, position, facing, width, height, color, ink = '#ffffff', font = 'system-ui', plain = false }: MapSign) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = Math.round(384 * height / width);
+  const pen = canvas.getContext('2d')!;
+  // A plain sign is only its words, large, on a see-through background.
+  if (!plain) {
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.strokeStyle = '#f2f0e8';
+    pen.lineWidth = 5;
+    pen.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+  }
+  const size = Math.floor(canvas.height * (plain ? 0.9 : 0.52));
+  pen.font = `700 ${size}px ${font}`;
+  const fit = Math.min(1, (canvas.width - 36) / pen.measureText(text).width);
+  pen.font = `700 ${Math.floor(size * fit)}px ${font}`;
+  pen.fillStyle = ink;
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+    // Pulled toward the viewer in the depth test as well, so the wall behind never shows through from far off.
+    new THREE.MeshBasicMaterial(plain ? { map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 } : { map: texture }));
+  sign.position.set(position.x, position.y, position.z);
+  sign.rotation.y = Math.atan2(facing.x, facing.z);
+  sign.updateMatrix();
+  sign.userData.reach = 32;
+  // A sign belongs to every floor it reaches, from its bottom edge to its top, so a number on a half landing shows from
+  // the floor below and the floor above it.
+  sign.userData.span = [position.y - height / 2, position.y + height / 2];
+  return sign;
 }
 
 const PLAYER_FOV = 58;
@@ -74,12 +113,23 @@ const PLAYER_FOV = 58;
 const POST_TOP = 0.31;
 const POST_HEIGHT = 1 + POST_TOP;
 
-export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) {
+// The light on the roof, which is stronger than indoors. The views out of the windows are drawn in it too.
+const ROOF_SUN = 2.7;
+const ROOF_FILL = 1.7;
+// How high above its floor a storey's view out of the windows is drawn: a standing player's eyes.
+const VIEW_EYE = 1.7;
+
+// `everything` draws every storey whatever the camera's height, as the building looks from outside: for the menu's
+// picture of it, taken from high above the roof, where the roof's things would otherwise count as another floor.
+export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, { everything = false } = {}) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8f9a82);
-  scene.fog = new THREE.FogExp2(0x8f9a82, 0.021);
+  const indoorBackground = new THREE.Color(0x8f9a82);
+  const indoorFog = new THREE.FogExp2(0x8f9a82, 0.021);
+  scene.background = indoorBackground;
+  scene.fog = indoorFog;
   const camera = new THREE.PerspectiveCamera(PLAYER_FOV, 1, 0.05, 100);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // The stencil opens the outside windows for what is drawn for real beyond them (see outdoors.ts).
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   renderer.domElement.setAttribute('aria-label', `${map.name} 3D view`);
   host.append(renderer.domElement);
@@ -89,69 +139,174 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   const sun = new THREE.DirectionalLight(0xffd7a4, 2.15);
   sun.position.set(-7, 14, 10);
   scene.add(sun);
+  // Outdoors (a rooftop, from `map.sky.from` up): the sun casts shadows there, from the rooftop's objects onto the deck only.
+  // The light keeps its direction, so nothing indoors looks different.
+  const sky = map.sky;
+  const daylight = { sun: sun.color, sunIntensity: ROOF_SUN, sunFrom: new THREE.Vector3(-7, 14, 10), sky: fill.color, ground: fill.groundColor, fillIntensity: ROOF_FILL };
+  const outdoors = sky ? createOutdoors(scene, 60, 40, sky.from, daylight, Math.min(8, renderer.capabilities.getMaxAnisotropy())) : undefined;
+  if (sky) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    sun.target.position.set(0, sky.from, 0);
+    sun.position.set(-7 * 4, sky.from + 14 * 4, 10 * 4);
+    scene.add(sun.target);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 140 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+  }
 
   // Desk parts are aimed at to hide under the desk.
   const deskParts = deskPartIds(map);
-  // Desks and chairs (hundreds of small boxes) are drawn as one mesh per color plus one set of edges, so they cost a
-  // few draw calls. Each part keeps an invisible box of its own for aiming and the camera's wall check.
-  const furniture = furnitureIds(map);
+  // A map is thousands of boxes, so they are drawn together: one mesh per storey and 20 m square of the map (so whatever
+  // is out of view is skipped), with each box's color in its corners, plus one set of outlines for each square. Each solid also keeps a box of its
+  // own for aiming, which is never drawn and is not part of the scene.
   const hidden = new THREE.MeshBasicMaterial();
-  const merged = new Map<string, THREE.BufferGeometry[]>();
-  const mergedEdges: THREE.BufferGeometry[] = [];
   const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x172b22, transparent: true, opacity: 0.32 });
-  const solids = map.solids.map(({ id, center, size, color }) => {
-    const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
-    if (furniture.has(id)) {
-      const mesh = new THREE.Mesh(geometry, hidden);
-      mesh.position.set(center.x, center.y, center.z);
-      mesh.visible = false;
-      const desk = deskParts.get(id);
-      if (desk) mesh.userData.desk = desk;
-      scene.add(mesh);
-      const placed = geometry.clone().translate(center.x, center.y, center.z);
-      merged.set(color, [...(merged.get(color) ?? []), placed]);
-      mergedEdges.push(new THREE.EdgesGeometry(placed));
-      return mesh;
+  const merged = new Map<string, { look: Box['look']; roof: boolean; parts: THREE.BufferGeometry[] }>();
+  const outlines = new Map<string, { roof: boolean; parts: THREE.BufferGeometry[] }>();
+  const storeyOf = (y: number) => Math.floor((y + 0.5) / 4);
+  // Whatever runs through several storeys, such as an outer wall, is kept apart: it shows from every floor.
+  const squareOf = ({ id, center, size }: Box) =>
+    `${id.startsWith('roof')} ${size.y > 4.5 ? 'tall' : storeyOf(center.y)} ${Math.floor(center.x / 20)} ${Math.floor(center.z / 20)}`;
+  // Outside window panes, where the map has outdoors: they show the views out over the city, by square like the rest.
+  const panes = new Map<string, THREE.BufferGeometry[]>();
+  // A pane's id is `f<floor>-window-<room>-<side><n>`, as the tower's floors make them.
+  const isPane = (box: Box) => box.look === 'glow' && /^f\d+-window-.+-[nsew]\d+$/.test(box.id);
+  const draw = (box: Box, geometry: THREE.BufferGeometry, outlined: boolean) => {
+    const { center } = box;
+    const roof = box.id.startsWith('roof');
+    const square = squareOf(box);
+    const placed = geometry.clone().translate(center.x, center.y, center.z);
+    const side = outdoors && isPane(box);
+    if (side) {
+      if (!panes.has(square)) panes.set(square, []);
+      panes.get(square)!.push(placed);
+      return;
     }
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+    const { r, g, b } = new THREE.Color(box.color);
+    placed.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: placed.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
+    const key = `${square} ${box.look ?? ''}`;
+    if (!merged.has(key)) merged.set(key, { look: box.look, roof, parts: [] });
+    merged.get(key)!.parts.push(placed);
+    if (!outlined) return;
+    if (!outlines.has(square)) outlines.set(square, { roof, parts: [] });
+    outlines.get(square)!.parts.push(new THREE.EdgesGeometry(placed));
+  };
+  const solids = map.solids.map(box => {
+    const { id, center, size } = box;
+    const geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
+    const mesh = new THREE.Mesh(geometry, hidden);
     mesh.position.set(center.x, center.y, center.z);
-    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edgeMaterial.clone()));
-    scene.add(mesh);
+    mesh.updateMatrixWorld();
+    const desk = deskParts.get(id);
+    if (desk) mesh.userData.desk = desk;
+    draw(box, geometry, true);
     return mesh;
   });
-  for (const [color, parts] of merged) {
-    scene.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ color, roughness: 0.9 })));
+  for (const box of map.decor ?? []) {
+    const geometry = new THREE.BoxGeometry(box.size.x, box.size.y, box.size.z);
+    draw(box, geometry, false);
+    geometry.dispose();
+  }
+  // Left out of the view from above, which would otherwise show nothing but the roof.
+  const roof: THREE.Object3D[] = [];
+  const materials = {
+    plain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+    glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    glass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, transparent: true, opacity: 0.22, depthWrite: false }),
+  };
+  const add = (object: THREE.Object3D, onRoof: boolean) => {
+    object.matrixAutoUpdate = false;
+    scene.add(object);
+    if (onRoof) roof.push(object);
+  };
+  // Walls, slabs and furniture of one storey, hidden from two floors away.
+  const blocks: { object: THREE.Object3D; storey: number }[] = [];
+  const block = (object: THREE.Object3D, key: string, onRoof: boolean) => {
+    add(object, onRoof);
+    const storey = Number(key.split(' ')[1]);
+    if (!onRoof && Number.isFinite(storey)) blocks.push({ object, storey });
+  };
+  for (const [key, { look, roof: onRoof, parts }] of merged) {
+    const mesh = new THREE.Mesh(mergeGeometries(parts), materials[look ?? 'plain']);
+    block(mesh, key, onRoof);
+    // Out on the roof, everything up there casts a shadow, all but glass and lamps. Only the deck's floor takes them: on
+    // walls and objects, which would shade themselves, the shadow map leaves stripes that shimmer as the player moves.
+    if (sky && !look && Number(key.split(' ')[1]) >= storeyOf(sky.from)) mesh.castShadow = true;
     for (const part of parts) part.dispose();
   }
-  if (mergedEdges.length) {
-    scene.add(new THREE.LineSegments(mergeGeometries(mergedEdges), edgeMaterial));
-    for (const part of mergedEdges) part.dispose();
+  if (outdoors) {
+    for (const [key, parts] of panes) {
+      const geometry = mergeGeometries(parts);
+      block(new THREE.Mesh(geometry, outdoors.window), key, false);
+      // The same panes twice more, which open them for the street furniture outside to show through.
+      for (const [material, order] of [[outdoors.mark, DRAW_MARK], [outdoors.open, DRAW_OPEN]] as const) {
+        const opening = new THREE.Mesh(geometry, material);
+        opening.renderOrder = order;
+        block(opening, key, false);
+      }
+      for (const part of parts) part.dispose();
+    }
   }
+  for (const [key, { roof: onRoof, parts }] of outlines) {
+    block(new THREE.LineSegments(mergeGeometries(parts), edgeMaterial), key, onRoof);
+    for (const part of parts) part.dispose();
+  }
+  for (const sign of map.signs ?? []) add(wallSign(sign), false);
+  const sharp = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const floorCovers = createFloors(map.floors ?? [], sharp);
+  // Each floor covering is one mesh per material and height, so the rooftop's take shadows without any indoors doing so.
+  if (sky) for (const cover of floorCovers) if (new THREE.Box3().setFromObject(cover).min.y > sky.from - 0.1) cover.receiveShadow = true;
+  for (const cover of [...floorCovers, ...createCeilings(map.ceilings ?? [], sharp), ...createWalls(map.walls ?? [], sharp)]) {
+    add(cover, false);
+    // The stairwells can be seen into from the floors above and below.
+    if (cover.name !== 'stairwell') cover.userData.storey = true;
+  }
+  for (const slope of createSlopes(map.slopes ?? [], sharp)) add(slope, false);
+  for (const picture of createPictures(map.pictures ?? [], sharp)) scene.add(picture);
+  for (const plan of createPlans(map.plans ?? [], sharp)) scene.add(plan);
+  // Locker numbers repeat from room to room, so each number is drawn once and shared.
+  const numbers = new Map<string, THREE.Material>();
 
-  const lockers = createLockerViews(scene, map.lockers ?? [], (text, width) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 64;
-    const pen = canvas.getContext('2d')!;
+  // A locker number, white with a dark edge, in a 128 by 64 space whose top left corner is (x, y).
+  const writeNumber = (pen: CanvasRenderingContext2D, text: string, x = 0, y = 0) => {
     pen.font = '700 40px system-ui';
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
     pen.lineWidth = 6;
     pen.strokeStyle = '#000000';
     pen.fillStyle = '#ffffff';
-    pen.strokeText(text, 64, 34, 120);
-    pen.fillText(text, 64, 34, 120);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return new THREE.Mesh(new THREE.PlaneGeometry(width, width / 2),
-      new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
-  });
+    pen.strokeText(text, x + 64, y + 34, 120);
+    pen.fillText(text, x + 64, y + 34, 120);
+  };
+  // Every number at once, for the shut lockers drawn together.
+  const tags = [...new Set((map.lockers ?? []).map(locker => locker.tag))];
+  const [columns, rows] = [16, Math.max(1, Math.ceil(tags.length / 16))];
+  const sheet = drawnTexture(columns * 128, rows * 64, pen => tags.forEach((text, i) => writeNumber(pen, text, (i % columns) * 128, Math.floor(i / columns) * 64)));
+  sheet.anisotropy = sharp;
+  const cellOf = (text: string) => { const i = tags.indexOf(text); return [(i % columns) / columns, 1 - (Math.floor(i / columns) + 1) / rows, 1 / columns, 1 / rows] as const; };
+  const lockers = createLockerViews(scene, map.lockers ?? [], (text, width) => {
+    if (!numbers.has(text)) {
+      const texture = drawnTexture(128, 64, pen => writeNumber(pen, text));
+      numbers.set(text, new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
+    }
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 2), numbers.get(text));
+    plate.userData.reach = 14;
+    return plate;
+  }, { texture: sheet, cell: cellOf });
   const doors = createDoorViews(scene, map.doors ?? []);
   const cctv = createCctvViews(scene, map.depth?.cameras ?? [], map.depth?.monitors ?? []);
   const elevators = createElevatorViews(scene, map.elevators ?? []);
   const useSpots = createUseSpots(scene);
   const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots);
+  const playerAim = createPlayerAim([...solids, ...elevators.blockers, ...lockers.doors, ...doors.targets]);
   let aimReady = false;
+  let self = '';
+  // The floor whose view out of the windows was drawn last.
+  let viewFloor = -1;
 
   for (const room of map.id === OFFICE_MAP.id ? ROOMS : []) {
     const canvas = document.createElement('canvas');
@@ -177,17 +332,20 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     scene.add(sign);
   }
 
-  const grid = new THREE.GridHelper(32, 32, 0xb3ae83, 0x66786a);
-  grid.position.y = 0.013;
-  grid.scale.z = 0.84;
-  scene.add(grid);
+  // Maps without floor finishes of their own get a grid and a ring at each starting place.
+  if (!map.floors) {
+    const grid = new THREE.GridHelper(32, 32, 0xb3ae83, 0x66786a);
+    grid.position.y = 0.013;
+    grid.scale.z = 0.84;
+    scene.add(grid);
 
-  for (const spawn of map.spawns) {
-    const pad = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.61, 22),
-      new THREE.MeshBasicMaterial({ color: 0xd1b879, side: THREE.DoubleSide }));
-    pad.rotation.x = -Math.PI / 2;
-    pad.position.set(spawn.x, 0.023, spawn.z);
-    scene.add(pad);
+    for (const spawn of map.spawns) {
+      const pad = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.61, 22),
+        new THREE.MeshBasicMaterial({ color: 0xd1b879, side: THREE.DoubleSide }));
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(spawn.x, 0.023, spawn.z);
+      scene.add(pad);
+    }
   }
 
   const indicators = new Map(map.interactions.map(point => {
@@ -225,11 +383,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   clue.visible = false;
 
   const actors = new Map<string, ReturnType<typeof avatar>>();
-  const follow = new THREE.Vector3();
-  const eye = new THREE.Vector3();
-  const ray = new THREE.Raycaster();
   const direction = new THREE.Vector3();
-  let cameraReady = false;
 
   const resize = () => {
     const width = Math.max(1, host.clientWidth);
@@ -250,9 +404,34 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
   let underDesks: ReadonlyMap<string, DeskSpec> = new Map();
   let underDesk: DeskSpec | undefined;
 
+  // `yaw` and `pitch` are where this player looks, which free look can turn away from where their body faces.
+  // Small things that can't be made out from far off (locker numbers, door handles, signs, pictures) say how far they can
+  // be seen, in metres, as `userData.reach`. Beyond that, or on another floor, they are not drawn. Doors, lockers
+  // and finishes have `userData.storey` instead: they are drawn at any distance, but not from another floor. From halfway up the stairs both
+  // floors count as near.
+  const details: { object: THREE.Object3D; at: THREE.Vector3; reach: number; storeys: readonly number[] }[] = [];
+  const storeyParts: { object: THREE.Object3D; storey: number }[] = [];
+  // How far a storey's middle is above the camera. CCTV cameras hang near the ceiling, so for them a little above is already
+  // the next floor.
+  const above = (storey: number) => storey * 4 + 1 - camera.position.y;
+  const near = (storey: number, feed: boolean) => above(storey) > -3.35 && above(storey) < (feed ? 1.2 : 3.35);
+  scene.updateMatrixWorld();
+  scene.traverse(object => {
+    const reach = object.userData.reach as number | undefined;
+    if (!reach && !object.userData.storey) return;
+    // A finish is one mesh for its whole storey, placed by its shape.
+    const at = object instanceof THREE.Mesh && object.userData.storey ? new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3()) : object.getWorldPosition(new THREE.Vector3());
+    if (reach) {
+      const [low, high] = (object.userData.span as [number, number] | undefined) ?? [at.y, at.y];
+      const storeys = Array.from({ length: storeyOf(high) - storeyOf(low) + 1 }, (_, i) => storeyOf(low) + i);
+      details.push({ object, at, reach, storeys });
+    }
+    else storeyParts.push({ object, storey: storeyOf(at.y) });
+  });
+
   function render(players: readonly PlayerState[], localId: string, yaw: number, pitch: number,
     active: ReadonlySet<string>, dt: number, fixed?: CameraAnchor,
-    blackout = false, marker?: Vec3, cameraBlend = 1) {
+    blackout = false, marker?: Vec3) {
     sun.intensity = blackout ? 0.18 : 2.15;
     fill.intensity = blackout ? 0.38 : 2.2;
     renderer.toneMappingExposure = blackout ? 0.43 : 1;
@@ -276,9 +455,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       scene.remove(actor.root);
       release(actor.root);
     }
-    let local: THREE.Vector3 | undefined;
-    let localRoot: THREE.Object3D | undefined;
-    let snapCamera = false;
+    let own: Avatar | undefined;
     for (const player of players) {
       const isLocal = player.id === localId;
       let actor = actors.get(player.id);
@@ -289,6 +466,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       }
       const root = actor.root;
       root.visible = true;
+      actor.head.visible = true;
+      if (isLocal) own = actor;
       // A hider shut in a closed locker keeps their body (the door hides it) but not the name tag above it.
       for (const child of root.children) if (child.userData.nameplate) child.visible = !concealed.has(player.id);
       const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
@@ -301,15 +480,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       // Under a desk the body lies along it, whichever way the hider looks.
       const desk = underDesks.get(player.id);
       const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
-      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk && jumped ? 1 : blend);
+      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk ? (jumped ? 1 : blend) : isLocal ? 1 : blend);
       root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak && !desk ? 0.77 : 1, blend);
-      if (poseUnderDesk(actor, !!desk, dt)) {
+      if (poseUnderDesk(actor, desk?.facing, desk ? deskLook(desk, player) : player, dt)) {
         actor.stride = 0;
-        if (isLocal) {
-          local = root.position;
-          localRoot = root;
-          snapCamera = jumped;
-        }
         continue;
       }
 
@@ -323,18 +497,17 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const step = Math.sin(actor.phase) * actor.stride;
       actor.legs[0].hip.rotation.x = step;
       actor.legs[1].hip.rotation.x = -step;
-      actor.upper.position.y = Math.abs(step) * 0.075;
-      if (isLocal) {
-        local = root.position;
-        localRoot = root;
-        snapCamera = jumped;
-      }
+      actor.upper.position.set(0, Math.abs(step) * 0.075, 0);
+      poseLook(actor, player, isLocal ? 1 : blend);
+      if (isLocal) settleOwnChest(actor);
     }
     for (const [id, light] of indicators) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
       light.emissive.setHex(active.has(id) ? 0x70e83a : 0xbd6925);
     }
     cctv.update(dt);
+    // Before joining, a building with ceilings is shown from its entrance camera: from above there is only its roof.
+    if (!own && map.ceilings) fixed ??= map.depth?.cameras[0];
     cctv.viewFrom(fixed?.id);
     // A CCTV feed uses its camera's own field of view; the player's view uses the default.
     const fov = fixed ? fixed.fov ?? CCTV_FOV : PLAYER_FOV;
@@ -348,41 +521,54 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
       const { position: from, direction } = feed;
       camera.position.set(from.x, from.y, from.z);
       camera.lookAt(from.x + direction.x, from.y + direction.y, from.z + direction.z);
-      cameraReady = false;
-    } else if (local) {
-      // One camera for both perspectives: blend 0 is first person, 1 is third person.
-      const crouch = localRoot?.scale.y ?? 1;
-      const third = thirdPersonPose(local, yaw, pitch);
-      // Hidden in a locker, third person looks out over the hider's head from inside it (no wall check needed).
-      const pose = underDesk
-        ? blendPose(deskPose(underDesk, yaw, pitch, 'first'), deskPose(underDesk, yaw, pitch, 'third'), cameraBlend)
-        : blendPose(firstPersonPose(local, yaw, pitch, crouch), hiding ? lockerPose(hiding, yaw, pitch) : third, cameraBlend);
-      eye.set(pose.eye.x, pose.eye.y, pose.eye.z);
-      let hit: THREE.Intersection | undefined;
-      if (cameraBlend > 0 && !hiding && !underDesk) {
-        // Keep the camera in front of walls, shelves, locker doors and room doors between the player and the camera.
-        follow.set(third.pivot.x, third.pivot.y, third.pivot.z);
-        direction.copy(eye).sub(follow);
-        const length = direction.length();
-        if (length > 0.001) {
-          ray.set(follow, direction.normalize());
-          ray.far = length;
-          hit = ray.intersectObjects([...solids, ...lockers.doors, ...doors.targets, ...elevators.blockers], false)[0];
-          if (hit) eye.copy(follow).addScaledVector(direction, Math.max(0.12, hit.distance - 0.2));
-        }
-      }
-      // Third person trails the player slightly. First person and the switch itself stay exact.
-      if (!cameraReady || hit || snapCamera || cameraBlend < 1) camera.position.copy(eye);
-      else camera.position.lerp(eye, 1 - Math.exp(-28 * dt));
-      camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
-      // Hide your own body once the camera is close enough to see inside it.
-      if (localRoot) localRoot.visible = cameraBlend > 0.35;
-      cameraReady = true;
+    } else if (own) {
+      const { root, tuck } = own;
+      const { eye, target } = underDesk
+        ? deskPose(underDesk, yaw, pitch, eyesOf(own))
+        : firstPersonPose(root.position, yaw, pitch, root.scale.y);
+      camera.position.set(eye.x, eye.y, eye.z);
+      camera.lookAt(target.x, target.y, target.z);
+      // The player sees their own body, all but the head they look out of. It is left out where the camera would be
+      // inside it: while getting under or out from a desk, and in a locker.
+      own.head.visible = false;
+      root.visible = !hiding && tuck === (underDesk ? 1 : 0);
     } else {
       camera.position.set(24, 20, 25);
       camera.lookAt(0, 0, -1);
     }
-    aimReady = !fixed && !!local;
+    for (const mesh of roof) mesh.visible = !!feed || !!own;
+    for (const { object, at, reach, storeys } of details) {
+      object.visible = storeys.some(storey => near(storey, !!feed)) && Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < reach;
+    }
+    // From outside, before joining, everything shows.
+    const outside = everything || (!feed && !own);
+    for (const { object, storey } of storeyParts) object.visible = outside || near(storey, !!feed);
+    for (const { object, storey } of blocks) object.visible = outside || (above(storey) > -6.5 && above(storey) < 5.9);
+    // Up on the roof: sky, skyline and haze instead of the indoor fog, and a stronger sun.
+    const open = !!sky && camera.position.y > sky.from + 0.3;
+    outdoors?.update(open, camera.position);
+    scene.fog = open ? OUTDOOR_FOG : indoorFog;
+    scene.background = open ? null : indoorBackground;
+    const far = open ? OUTDOOR_FAR : 100;
+    if (camera.far !== far) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+    if (open && !blackout) {
+      sun.intensity = ROOF_SUN;
+      fill.intensity = ROOF_FILL;
+    }
+    // Below the roof, the windows show the view from the floor the camera is on: drawn again when it moves to another.
+    const floor = Math.min(storeyOf(sky?.from ?? 0) - 1, Math.max(0, storeyOf(camera.position.y)));
+    if (outdoors && !open && floor !== viewFloor) {
+      viewFloor = floor;
+      const [indoorSun, indoorFill] = [sun.intensity, fill.intensity];
+      [sun.intensity, fill.intensity] = [ROOF_SUN, ROOF_FILL];
+      outdoors.paintViews(renderer, floor * 4 + VIEW_EYE);
+      [sun.intensity, fill.intensity] = [indoorSun, indoorFill];
+    }
+    aimReady = !fixed && !!own;
+    self = localId;
     renderer.render(scene, camera);
   }
 
@@ -392,9 +578,18 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     return lockerAim.fromCamera(camera);
   }
 
+  // The other players under the center of the screen, nearest first, as last drawn.
+  function aimPlayers() {
+    if (!aimReady) return [];
+    return playerAim.fromCamera(camera, Array.from(actors).filter(([id]) => id !== self).map(([id, { root }]) =>
+      ({ id, feet: root.position.clone(), height: root.scale.y, desk: underDesks.get(id) })));
+  }
+
+
   return {
     render,
     aim,
+    aimPlayers,
     syncLockers: (states: ReadonlyMap<string, LockerSnapshot>) => lockers.sync(states, performance.now()),
     setConcealed: (ids: ReadonlySet<string>) => { concealed = ids; },
     setHiding: (locker: LockerSpec | undefined, shut: boolean) => {
@@ -419,6 +614,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP) 
     setUseSpots: (actions: readonly UseAction[]) => useSpots.set(actions),
     dispose() {
       observer.disconnect();
+      playerAim.dispose();
       release(scene);
       renderer.dispose();
       renderer.forceContextLoss();

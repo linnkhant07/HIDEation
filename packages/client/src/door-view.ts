@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR_OPEN_ANGLE, DOOR_SWING_SECONDS, leafPose, sealsShut } from '@hop/shared';
 import type { DoorSpec } from '@hop/shared';
 import { createDoorModel } from './door-model';
@@ -27,9 +28,11 @@ export function createDoorViews(scene: THREE.Scene, doors: readonly DoorSpec[], 
   };
   for (const spec of doors) {
     const view: View = { spec, leaves: [], panels: [], seals: [], shown: 0, target: 0 };
-    for (const { center, size } of spec.seals) {
-      const seal = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), sealLook);
-      seal.position.set(center.x, center.y, center.z);
+    // A door's seals show and hide together, so they are one mesh.
+    if (spec.seals.length) {
+      const seal = new THREE.Mesh(mergeGeometries(spec.seals.map(({ center, size }) => new THREE.BoxGeometry(size.x, size.y, size.z)
+        .translate(center.x - spec.center.x, center.y - spec.center.y, center.z - spec.center.z))), sealLook);
+      seal.position.set(spec.center.x, spec.center.y, spec.center.z);
       // Aiming at a seal aims at its door.
       seal.userData.door = spec.id;
       scene.add(seal);
@@ -38,6 +41,7 @@ export function createDoorViews(scene: THREE.Scene, doors: readonly DoorSpec[], 
     }
     for (const leaf of spec.leaves) {
       const { root, panels: parts } = model(leaf, spec.color);
+      root.userData.storey = true;
       for (const panel of parts) panel.userData.door = spec.id;
       scene.add(root);
       view.leaves.push(root);

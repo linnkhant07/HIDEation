@@ -15,7 +15,14 @@ export function validateMap(map: MapDefinition): string[] {
   const doors = map.doors ?? [];
   const elevators = map.elevators ?? [];
   const desks = map.desks ?? [];
-  const ids = [...map.solids, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
+  const signs = map.signs ?? [];
+  const decor = map.decor ?? [];
+  const pictures = map.pictures ?? [];
+  const plans = map.plans ?? [];
+  const floors = [...map.floors ?? [], ...map.ceilings ?? []];
+  const walls = map.walls ?? [];
+  const slopes = map.slopes ?? [];
+  const ids = [...map.solids, ...decor, ...signs, ...pictures, ...plans, ...floors, ...walls, ...slopes, ...map.interactions, ...stations, ...cameras, ...monitors, ...barriers, ...lockers, ...doors, ...elevators, ...desks].map(({ id }) => id);
   if (!map.id || !map.name) errors.push('Map needs a stable ID and a name.');
   if (map.spawns.length < MAX_PLAYERS || map.spawns.some(spawn => !finite(spawn))) {
     errors.push(`Provide at least ${MAX_PLAYERS} finite spawn points.`);
@@ -32,6 +39,27 @@ export function validateMap(map: MapDefinition): string[] {
         break;
       }
     }
+  }
+  for (const { id, center, size, color } of decor) {
+    if (!finite(center) || !finite(size) || Math.min(size.x, size.y, size.z) <= 0 || !/^#[0-9a-f]{6}$/i.test(color)) errors.push(`Invalid decor: ${id}`);
+  }
+  if (signs.some(sign => !sign.text || !finite(sign.position) || !(sign.width > 0 && sign.height > 0))) {
+    errors.push('Signs need text, a finite position and a positive size.');
+  }
+  if (pictures.some(({ position, width, height, art }) => !art || !finite(position) || !(width > 0 && height > 0))) {
+    errors.push('Pictures need placeholder art, a finite position and a positive size.');
+  }
+  if (plans.some(({ title, position, width, height, size, rooms }) => !title || !finite(position) || !(width > 0 && height > 0) || !(size.x > 0 && size.z > 0) || !rooms.length)) {
+    errors.push('Floor plans need a title, a finite position, a positive size and rooms.');
+  }
+  if (floors.some(({ material, center, width, depth }) => !material || !finite(center) || !(width > 0 && depth > 0))) {
+    errors.push('Floor and ceiling coverings need a material, a finite position and a positive size.');
+  }
+  if (walls.some(({ material, center, width, height, up }) => !material || !finite(center) || !Number.isFinite(up) || !(width > 0 && height > 0))) {
+    errors.push('Wall finishes need a material, a finite position and a positive size.');
+  }
+  if (slopes.some(({ from, to, width }) => !finite(from) || !finite(to) || !(width > 0) || Math.hypot(to.x - from.x, to.z - from.z) < 0.01)) {
+    errors.push('Slopes need two finite ends apart from each other and a positive width.');
   }
   if (map.interactions.some(point => !finite(point.position) || !point.label)) {
     errors.push('Interaction points need a finite position and label.');

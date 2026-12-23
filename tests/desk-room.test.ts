@@ -4,14 +4,14 @@ import { Client } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { afterEach, expect, it } from 'vitest';
 import {
-  HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAYERS, ROOM_TYPE, deskExitSpots, deskHidingSpot, deskReach,
+  HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAYERS, ROOM_TYPE, DESK_LOOK, deskExitSpots, deskHidingSpot, deskReach,
   workstation,
 } from '@hop/shared';
 import type { Box, DeskRequest, DeskSpec, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 import { createServer } from '../packages/server/src/server.js';
-import { face, nextSeq } from './facing.js';
+import { face, faceAway, nextSeq } from './facing.js';
 
 const ground: Box = { id: 'ground', center: { x: 0, y: -0.5, z: 0 }, size: { x: 30, y: 1, z: 30 }, color: '#ffffff' };
 const wall = (id: string, x: number, z: number, w: number, d: number, h = 2): Box =>
@@ -107,13 +107,20 @@ it('lays a player under a desk, shows them there to everyone, keeps them still, 
   // Walking does nothing while under the desk, and nothing sinks or drifts, but looking round still turns the view.
   const before = { ...feet(host) };
   for (let i = 0; i < 20; i++) {
-    host.send('input', { ...IDLE, z: -1, x: 1, yaw: 0.5, seq: nextSeq(host) });
+    host.send('input', { ...IDLE, z: -1, x: 1, yaw: spot.lookYaw - 0.5, pitch: 0.4, seq: nextSeq(host) });
     await delay(34);
   }
   await delay(150);
   expect(near(feet(host), before, 0.001)).toBe(true);
   expect(feet(host).y).toBeCloseTo(before.y, 3);
-  expect(feet(host).yaw).toBeCloseTo(0.5, 2);
+  expect(feet(host).yaw).toBeCloseTo(spot.lookYaw - 0.5, 2);
+  // Others see where the hider looks, up and down too.
+  expect(feet(guest, host.sessionId).pitch).toBeCloseTo(0.4, 2);
+
+  // A client that asks to look behind itself is stopped at the neck's limits, for everyone.
+  host.send('input', { ...IDLE, yaw: spot.lookYaw - 3, pitch: 1.5, seq: nextSeq(host) });
+  await poll(() => Math.abs(feet(guest, host.sessionId).yaw - (spot.lookYaw - DESK_LOOK.yaw)) < 0.01).toBe(true);
+  expect(feet(guest, host.sessionId).pitch).toBeCloseTo(DESK_LOOK.pitch, 2);
 
   // The guest cannot squeeze under the same desk, and the hider cannot take a second one.
   await hide(guest, A.desk);
@@ -130,6 +137,7 @@ it('lays a player under a desk, shows them there to everyone, keeps them still, 
   const exits = deskExitSpots(A.desk);
   await poll(() => exits.slice(0, 2).some(exit => near(feet(guest, host.sessionId), exit))).toBe(true);
   expect(under(feet(host), A.desk)).toBe(false);
+  expect(feet(guest, host.sessionId).pitch).toBe(0);
   await walk(host, { x: 0, y: 0, z: 7.5 }, 80);
   expect(feet(host).z).toBeGreaterThan(7);
 
@@ -222,6 +230,12 @@ it('lets a seeker tag a hider under a desk, jailing them and freeing the desk, a
   // From beside the chair, the body is in the open: tagged, jailed, and the desk is free again.
   await walk(seeker, { x: -4.6, y: 0, z: -0.4 }, 80);
   await walk(seeker, { x: -3.6, y: 0, z: -0.5 }, 80);
+  // Turned away, the tag is refused; facing the hider, it lands.
+  await faceAway(seeker, feet(seeker, hiderId));
+  seeker.send('hunt', { kind: 'tag', targetId: hiderId });
+  await poll(() => notices.at(-1)).toBe('Face the hider to tag.');
+  expect(seeker.state.round.participants.get(hiderId)?.status).toBe('active');
+  await face(seeker, feet(seeker, hiderId));
   seeker.send('hunt', { kind: 'tag', targetId: hiderId });
   await poll(() => seeker.state.round.participants.get(hiderId)?.status).toBe('jailed');
   await poll(() => occupant(seeker, HUNT_DESK.desk)).toBe('');

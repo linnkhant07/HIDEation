@@ -6,6 +6,8 @@ import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
 import type { DoorSpec } from './doors.js';
 import { monitorDesk } from './cctv.js';
 import { workstation } from './desks.js';
+import { cameraMount } from './depth.js';
+import type { CameraAnchor } from './depth.js';
 import type { DeskSpec } from './desks.js';
 import type { CctvMonitor } from './cctv.js';
 import { elevatorShaft } from './elevators.js';
@@ -15,9 +17,18 @@ const position = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const box = (id: string, x: number, y: number, z: number, w: number, h: number, d: number, color: string): Box =>
   ({ id, center: position(x, y, z), size: position(w, h, d), color });
 
-const WALL_H = 2.5;
-const T = 0.4;
-const FLOOR_Y: Record<number, number> = { 1: 0, 2: 4, 3: 8 };
+// ---------- Heights: every floor, slab, wall and shaft takes its height from these ----------
+
+const FLOORS = 3;
+// From one floor to the next, and the thickness of the slab between them (its top is the floor you walk on).
+const STOREY = 4;
+const SLAB_T = 0.6;
+// From a floor to the ceiling above it. Room walls are this tall, so rooms are enclosed unless they say otherwise.
+export const CEILING_H = STOREY - SLAB_T;
+const FLOOR_Y: Record<number, number> =
+  Object.fromEntries(Array.from({ length: FLOORS }, (_, i) => [i + 1, i * STOREY]));
+const BUILDING_H = FLOORS * STOREY;
+const T = 0.4; // thickness of room walls
 const SLAB = '#555b63';
 // A doorway in a wall. Doorways with a label get a door that swings into the room, hinged on the `hinge` jamb.
 type Door = { offset: number; width: number; label?: string; hinge?: 1 | -1 };
@@ -37,21 +48,21 @@ const DOORS: DoorSpec[] = [];
 
 // A straight wall with an optional doorway gap. A doorway with a door also gets a lintel above it.
 function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, length: number,
-                 y0: number, color: string, door?: Door, inward: 1 | -1 = 1): Box[] {
+                 y0: number, color: string, door?: Door, inward: 1 | -1 = 1, height = CEILING_H): Box[] {
   const pieces: [number, number][] = door
     ? [[-length / 2, door.offset - door.width / 2], [door.offset + door.width / 2, length / 2]]
     : [[-length / 2, length / 2]];
   const walls = pieces.filter(([a, b]) => b - a > 0.05).map(([a, b], i) => {
     const mid = center + (a + b) / 2;
     const len = b - a;
-    const y = y0 + WALL_H / 2;
+    const y = y0 + height / 2;
     return axis === 'x'
-      ? box(`${id}-${i}`, mid, y, fixed, len, WALL_H, T, color)
-      : box(`${id}-${i}`, fixed, y, mid, T, WALL_H, len, color);
+      ? box(`${id}-${i}`, mid, y, fixed, len, height, T, color)
+      : box(`${id}-${i}`, fixed, y, mid, T, height, len, color);
   });
   if (!door?.label) return walls;
   const at = center + door.offset;
-  const lintelH = WALL_H - DOOR_HEIGHT;
+  const lintelH = height - DOOR_HEIGHT;
   const y = y0 + DOOR_HEIGHT + lintelH / 2;
   walls.push(axis === 'x'
     ? box(`${id}-lintel`, at, y, fixed, door.width, lintelH, T, color)
@@ -65,14 +76,22 @@ function wallRun(id: string, axis: 'x' | 'z', fixed: number, center: number, len
   return walls;
 }
 
-// A rectangular room with doorways on any sides.
+// Every room built with `room`, for the enclosure check in tests/room-walls.test.ts. `cx`, `cz`, `w` and `d` are the
+// wall center lines, and `height` is how tall its walls are.
+export type RoomShell = Readonly<{ id: string; cx: number; cz: number; w: number; d: number; floor: number; height: number }>;
+export const ROOM_SHELLS: RoomShell[] = [];
+
+// A rectangular room with doorways on any sides. Its walls reach the ceiling. Pass a lower `height` only for a space
+// that is meant to be open above its walls. The north and south walls cover the corners and the other two fit between
+// them, so corners are solid and no two walls overlap.
 function room(id: string, cx: number, cz: number, w: number, d: number, y0: number, color: string,
-              doors: Partial<Record<Side, Door>>): Box[] {
+              doors: Partial<Record<Side, Door>>, height = CEILING_H): Box[] {
+  ROOM_SHELLS.push({ id, cx, cz, w, d, floor: y0, height });
   return [
-    ...wallRun(`${id}-n`, 'x', cz - d / 2, cx, w, y0, color, doors.n, 1),
-    ...wallRun(`${id}-s`, 'x', cz + d / 2, cx, w, y0, color, doors.s, -1),
-    ...wallRun(`${id}-w`, 'z', cx - w / 2, cz, d, y0, color, doors.w, 1),
-    ...wallRun(`${id}-e`, 'z', cx + w / 2, cz, d, y0, color, doors.e, -1),
+    ...wallRun(`${id}-n`, 'x', cz - d / 2, cx, w + T, y0, color, doors.n, 1, height),
+    ...wallRun(`${id}-s`, 'x', cz + d / 2, cx, w + T, y0, color, doors.s, -1, height),
+    ...wallRun(`${id}-w`, 'z', cx - w / 2, cz, d - T, y0, color, doors.w, 1, height),
+    ...wallRun(`${id}-e`, 'z', cx + w / 2, cz, d - T, y0, color, doors.e, -1, height),
   ];
 }
 
@@ -123,9 +142,12 @@ export const ROOMS: RoomInfo[] = [
 // Every desk in the tower is a workstation a player can hide under, with its chair pulled up on the open side. Filled
 // in as rooms are built below.
 const DESKS: DeskSpec[] = [];
+// Only drawn: the joints between each chair's seat and backrest.
+const DESK_PARTS: Box[] = [];
 function station(...args: Parameters<typeof workstation>): Box[] {
-  const { desk, solids } = workstation(...args);
+  const { desk, solids, drawn } = workstation(...args);
   DESKS.push(desk);
+  DESK_PARTS.push(...drawn);
   return solids;
 }
 
@@ -205,15 +227,15 @@ function stairs(id: string, x: number, baseY: number, zStart: number, dir: 1 | -
 
 // Floor 2 slab with a hole above each stair A.
 function floorTwoSlab(): Box[] {
-  const y = 3.7;
+  const y = FLOOR_Y[2] - SLAB_T / 2;
   return [
-    box('f2-slab-mid', 0, y, 0, 31.8, 0.6, 30, SLAB),
+    box('f2-slab-mid', 0, y, 0, 31.8, SLAB_T, 30, SLAB),
     ...[-1, 1].flatMap(s => {
       const n = s < 0 ? 'w' : 'e';
       return [
-        box(`f2-slab-${n}-edge`, s * 19.45, y, 0, 1.1, 0.6, 30, SLAB),
-        box(`f2-slab-${n}-north`, s * 17.4, y, -8.7, SW, 0.6, 12.6, SLAB),
-        box(`f2-slab-${n}-south`, s * 17.4, y, 12.5, SW, 0.6, 5, SLAB),
+        box(`f2-slab-${n}-edge`, s * 19.45, y, 0, 1.1, SLAB_T, 30, SLAB),
+        box(`f2-slab-${n}-north`, s * 17.4, y, -8.7, SW, SLAB_T, 12.6, SLAB),
+        box(`f2-slab-${n}-south`, s * 17.4, y, 12.5, SW, SLAB_T, 5, SLAB),
       ];
     }),
   ];
@@ -221,19 +243,22 @@ function floorTwoSlab(): Box[] {
 
 // Floor 3 slab with a hole above each stair B (z from 1.2 to 9.6).
 function floorThreeSlab(): Box[] {
-  const y = 7.7;
+  const y = FLOOR_Y[3] - SLAB_T / 2;
   return [
-    box('f3-slab-mid', 0, y, 0, 25.8, 0.6, 30, SLAB),
+    box('f3-slab-mid', 0, y, 0, 25.8, SLAB_T, 30, SLAB),
     ...[-1, 1].flatMap(s => {
       const n = s < 0 ? 'w' : 'e';
       return [
-        box(`f3-slab-${n}-outer`, s * 17.95, y, 0, 4.1, 0.6, 30, SLAB),
-        box(`f3-slab-${n}-north`, s * 14.4, y, -6.9, SW, 0.6, 16.2, SLAB),
-        box(`f3-slab-${n}-south`, s * 14.4, y, 12.3, SW, 0.6, 5.4, SLAB),
+        box(`f3-slab-${n}-outer`, s * 17.95, y, 0, 4.1, SLAB_T, 30, SLAB),
+        box(`f3-slab-${n}-north`, s * 14.4, y, -6.9, SW, SLAB_T, 16.2, SLAB),
+        box(`f3-slab-${n}-south`, s * 14.4, y, 12.3, SW, SLAB_T, 5.4, SLAB),
       ];
     }),
   ];
 }
+
+// The roof: floor 3's ceiling. It fits inside the outer walls.
+const roof = () => box('roof', 0, BUILDING_H - SLAB_T / 2, 0, 38.8, SLAB_T, 28.8, SLAB);
 
 // Railings around the stair A holes on floor 2 (the north end stays open so you can step off).
 function railsFloorTwo(): Box[] {
@@ -265,7 +290,7 @@ function railsFloorThree(): Box[] {
 // ---------- Elevators ----------
 //
 // Two cars side by side in the north-east corner, doors facing south onto a small lobby on every floor.
-// Each shaft runs from a shallow pit under floor 1 to a roof above floor 3. The floor slabs have a hole over the
+// Each shaft runs from a shallow pit under floor 1 to floor 3's ceiling. The slabs and the roof have a hole over the
 // shafts, so the only ways in are the landing doorways.
 
 const ELEVATOR_FLOORS = [1, 2, 3].map(floor => ({ label: String(floor), y: FLOOR_Y[floor] }));
@@ -276,7 +301,7 @@ export const ELEVATORS: readonly ElevatorSpec[] = [
   elevator('elevator-right', 'Right Elevator', 18.2),
 ];
 const SHAFT_BOTTOM = -0.6;
-const SHAFT_TOP = 11;
+const SHAFT_TOP = FLOOR_Y[FLOORS] + CEILING_H;
 // Everything the shafts and their landing walls cover, which no floor slab may cross.
 const SHAFT_HOLE = { x0: 14.2, x1: 19.4, z0: -14.4, z1: -11.6 };
 
@@ -297,7 +322,7 @@ function cutHole(slab: Box, hole: typeof SHAFT_HOLE): Box[] {
     ...piece('s', mx0, mx1, Math.min(z1, hole.z1), z1),
   ];
 }
-const isSlab = (solid: Box) => solid.id === 'floor-1' || solid.id.startsWith('f2-slab') || solid.id.startsWith('f3-slab');
+const isSlab = (solid: Box) => solid.id === 'floor-1' || solid.id === 'roof' || solid.id.startsWith('f2-slab') || solid.id.startsWith('f3-slab');
 const withShaftHoles = (solids: Box[]) => solids.flatMap(solid => isSlab(solid) ? cutHole(solid, SHAFT_HOLE) : [solid]);
 
 // ---------- Lockers ----------
@@ -316,20 +341,30 @@ export const LOCKERS: readonly LockerSpec[] = [...LOCKER_WALL.lockers, ...OFFICE
 
 // ---------- The map ----------
 
-export const OFFICE_MAP: MapDefinition = {
-  id: 'office-tower',
-  name: 'Office Tower',
-  solids: withShaftHoles([
-    // Ground floor and outer shell (12 tall = three floors)
-    box('floor-1', 0, -0.3, 0, 40, 0.6, 30, SLAB),
-    box('outer-north', 0, 6, -14.7, 40, 12, 0.6, '#8a8f98'),
-    box('outer-south', 0, 6, 14.7, 40, 12, 0.6, '#8a8f98'),
-    box('outer-west', -19.7, 6, 0, 0.6, 12, 29.4, '#8a8f98'),
-    box('outer-east', 19.7, 6, 0, 0.6, 12, 29.4, '#8a8f98'),
+// In switching order: Camera 01 to Camera 04. Each hangs from the ceiling, just below it.
+const CAMERAS: CameraAnchor[] = [
+  { id: 'cam-lobby', label: 'Ground Floor Lobby', position: position(9, 3.1, 14.1), lookAt: position(-3, 0.5, 6.5), fov: 75 },
+  { id: 'cam-corridor', label: 'Ground Floor Corridor', position: position(19.1, 3, -4.5), lookAt: position(-12, 0.8, -4.5), fov: 60 },
+  { id: 'cam-floor2', label: 'Second Floor Hall', position: position(15, 7, -5.3), lookAt: position(-4, 4.3, 6), fov: 70 },
+  { id: 'cam-floor3', label: 'Third Floor Aisle', position: position(0, 10.8, -14.1), lookAt: position(0, 8.3, 8), fov: 65 },
+];
 
-    // Floors 2 and 3 slabs, then the switchback stairs on both sides
+export const OFFICE_MAP: MapDefinition = {
+  // The original tower, kept for testing features. The main map is in tower/.
+  id: 'office-tower-test',
+  name: 'Test Map',
+  solids: withShaftHoles([
+    // Ground floor and outer shell (as tall as all its floors)
+    box('floor-1', 0, -SLAB_T / 2, 0, 40, SLAB_T, 30, SLAB),
+    box('outer-north', 0, BUILDING_H / 2, -14.7, 40, BUILDING_H, 0.6, '#8a8f98'),
+    box('outer-south', 0, BUILDING_H / 2, 14.7, 40, BUILDING_H, 0.6, '#8a8f98'),
+    box('outer-west', -19.7, BUILDING_H / 2, 0, 0.6, BUILDING_H, 29.4, '#8a8f98'),
+    box('outer-east', 19.7, BUILDING_H / 2, 0, 0.6, BUILDING_H, 29.4, '#8a8f98'),
+
+    // Floors 2 and 3 slabs and the roof, then the switchback stairs on both sides
     ...floorTwoSlab(),
     ...floorThreeSlab(),
+    roof(),
     ...stairs('stair-w', -17.4, 0, 9.6, -1, '#9aa5b1'),
     ...stairs('stair-e', 17.4, 0, 9.6, -1, '#9aa5b1'),
     ...stairs('stair2-w', -14.4, 4, -2.4, 1, '#b8c2cd'),
@@ -385,15 +420,11 @@ export const OFFICE_MAP: MapDefinition = {
       { id: 'office-word', game: 'word', position: position(-2.7, 1, 8.4) },
       { id: 'office-mines', game: 'mines', position: position(1.9, 1, 8.4) },
     ],
-    // In switching order: Camera 01 to Camera 04. Each hangs just below a ceiling or high on a wall.
-    cameras: [
-      { id: 'cam-lobby', label: 'Ground Floor Lobby', position: position(9, 3.1, 14.1), lookAt: position(-3, 0.5, 6.5), fov: 75 },
-      { id: 'cam-corridor', label: 'Ground Floor Corridor', position: position(19.1, 3, -4.5), lookAt: position(-12, 0.8, -4.5), fov: 60 },
-      { id: 'cam-floor2', label: 'Second Floor Hall', position: position(15, 7, -5.3), lookAt: position(-4, 4.3, 6), fov: 70 },
-      { id: 'cam-floor3', label: 'Third Floor Aisle', position: position(0, 10.8, -14.1), lookAt: position(0, 8.3, 8), fov: 65 },
-    ],
+    cameras: CAMERAS,
     monitors: [JAIL_MONITOR],
   },
+  // After the solids, which fill DESK_PARTS.
+  decor: [...DESK_PARTS, ...CAMERAS.flatMap(camera => cameraMount(camera, FLOOR_Y[Math.floor(camera.position.y / STOREY) + 1] + CEILING_H))],
   lockers: LOCKERS,
   doors: DOORS,
   elevators: ELEVATORS,

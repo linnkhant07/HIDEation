@@ -1,12 +1,12 @@
 import { Client, ErrorCode, MatchMakeError } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
-import { DEFAULT_MAP, HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_CODE_PATTERN, ROOM_TYPE } from '@hop/shared';
+import { DEFAULT_MAP, HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_CODE_PATTERN, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 
-export type GameMode = typeof ROOM_TYPE | typeof HUNT_ROOM | typeof OFFICE_HUNT_ROOM;
-export const isHunt = (name: string) => name === HUNT_ROOM || name === OFFICE_HUNT_ROOM;
-export const roomMap = (name?: string) => name === OFFICE_HUNT_ROOM ? OFFICE_HUNT_MAP : name === HUNT_ROOM ? HUNT_FIXTURE : DEFAULT_MAP;
+export type GameMode = typeof ROOM_TYPE | typeof HUNT_ROOM | typeof OFFICE_HUNT_ROOM | typeof TOWER_ROOM | typeof TOWER_HUNT_ROOM;
+export const isHunt = (name: string) => name === HUNT_ROOM || name === OFFICE_HUNT_ROOM || name === TOWER_HUNT_ROOM;
+export const roomMap = (name?: string) => name === TOWER_ROOM || name === TOWER_HUNT_ROOM ? TOWER_MAP : name === OFFICE_HUNT_ROOM ? OFFICE_HUNT_MAP : name === HUNT_ROOM ? HUNT_FIXTURE : DEFAULT_MAP;
 export type PracticeConnection = Room<unknown, PracticeState>;
 
 const inviteKey = 'hop.playtest';

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MAX_PLAYERS, DEFAULT_MAP, SIM_HZ } from '@hop/shared';
@@ -12,7 +12,6 @@ import { DepthUi } from './depth-ui';
 import { LockerHud } from './inventory-ui';
 import { CctvUi } from './cctv-ui';
 import type { CctvOverlay } from './cctv-ui';
-import { CAMERA_MODES, cameraMode } from './camera';
 import type { SceneOverlay } from './depth-ui';
 import './style.css';
 
@@ -34,27 +33,62 @@ function App() {
   const [showInventory, setShowInventory] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
+  // The room whose 3D view has drawn its first frame. Until it has, the loading screen covers the room.
+  const [shown, setShown] = useState<PracticeConnection | null>(null);
   const host = useRef<HTMLDivElement>(null);
-  const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get);
   const overlay = useRef<SceneOverlay>({});
   const cctv = useRef<CctvOverlay>({});
   const map = roomMap(room?.name);
 
   useEffect(() => {
-    try {
-      // The match HUD and the CCTV screen each add to what the game loop sees: pauses, objects to use and the CCTV
-      // camera.
-      return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => {
-        const match = overlay.current;
-        const screen = cctv.current;
-        return {
-          ...match, paused: match.paused || screen.paused || (room !== null && !room.connection.isOpen), cctv: screen.cameraId, cctvTurn: screen.turn,
-          actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
-        };
-      });
-    } catch {
-      setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
-    }
+    const start = () => {
+      try {
+        // The match HUD and the CCTV screen each add to what the game loop sees: pauses, objects to use and the CCTV
+        // camera.
+        return startPlay(host.current!, room, setReadout, setRenderError, isFixture, () => {
+          const match = overlay.current;
+          const screen = cctv.current;
+          return {
+            ...match, paused: match.paused || screen.paused || (room !== null && !room.connection.isOpen), cctv: screen.cameraId, cctvTurn: screen.turn,
+            actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
+          };
+        });
+      } catch {
+        setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
+      }
+    };
+    // The menu shows a saved picture of the Office Tower (public/menu-tower.jpg, from `pnpm menu-picture`): drawing the
+    // tower itself would take seconds, with the page unable to answer meanwhile. The fixture preview draws at once.
+    // A room's map takes seconds to build, all at once, and the page cannot draw while it does, so the loading screen is
+    // drawn first: its bar moves on the compositor, which carries on through the build. Once the map's first frame is
+    // drawn, the screen fades out.
+    if (isFixture) return start();
+    if (!room) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    const pending = new Set<() => void>();
+    // After the next frame is drawn, or a moment later in a tab the browser is not drawing, such as one in the background.
+    const afterFrame = (then: () => void) => {
+      let done = false;
+      const run = () => {
+        if (done || cancelled) return;
+        done = true;
+        pending.delete(clear);
+        then();
+      };
+      const [frame, timer] = [requestAnimationFrame(() => setTimeout(run, 0)), setTimeout(run, 150)];
+      const clear = () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+      pending.add(clear);
+    };
+    afterFrame(() => {
+      stop = start();
+      afterFrame(() => setShown(room));
+    });
+    return () => {
+      cancelled = true;
+      for (const clear of pending) clear();
+      stop?.();
+    };
   }, [room]);
 
   useEffect(() => {
@@ -167,8 +201,10 @@ function App() {
               onChange={event => setGuest(event.target.value)} />
             <label htmlFor="game-mode">Room mode (host only)</label>
             <select id="game-mode" value={mode} onChange={event => setMode(event.target.value as GameMode)}>
-              <option value="practice">Office Tower practice</option>
-              <option value="office-hunt">Office Tower match</option>
+              <option value="practice">Test Map practice</option>
+              <option value="office-hunt">Test Map match</option>
+              <option value="tower-practice">Office Tower practice</option>
+              <option value="tower-hunt">Office Tower match</option>
               <option value="hunt">Fixture match</option>
             </select>
             <button type="submit" disabled={busy}>Create private room <span aria-hidden="true">↗</span></button>
@@ -202,6 +238,16 @@ function App() {
             </div>
           </header>
           {reconnecting && <div className="network-status" role="status">Reconnecting to room…</div>}
+          <div className={shown === room ? 'loading-screen done' : 'loading-screen'} role="status" aria-live="polite"
+            aria-hidden={shown === room}>
+            <div className="loading-card">
+              <div className="studio">LINNKAR STUDIOS</div>
+              <p className="loading-map">{map.name}</p>
+              <div className="loading-bar" aria-hidden="true"><span /></div>
+              <p className="loading-note">{shown === room ? 'Ready' : 'Building the map…'}</p>
+              <p className="loading-code">Room code <code>{room.roomId}</code></p>
+            </div>
+          </div>
           <VoiceUi room={room} />
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
           <CctvUi key={`cctv-${room.roomId}`} room={room} map={map} readout={readout} overlay={cctv} />
@@ -218,12 +264,6 @@ function App() {
               {readout.nearby.label} {readout.nearbyActive ? 'on' : 'off'}
             </div>}
             <div className="hud-actions">
-              {CAMERA_MODES.length > 1 && <button type="button" className="camera-toggle" data-camera={view}
-                title="Switch camera (V)"
-                aria-label={`Camera: ${view === 'first' ? 'first person' : 'third person'}. Switch with V.`}
-                onClick={event => { cameraMode.toggle(); event.currentTarget.blur(); }}>
-                <span aria-hidden="true">🎥</span> {view === 'first' ? '1P' : '3P'}
-              </button>}
               <button type="button" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>Controls</button>
               <button type="button" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>Diagnostics</button>
             </div>
@@ -231,8 +271,8 @@ function App() {
           {showControls && <aside className="controls" aria-label="Controls">
             <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
             <p>Click the 3D view once to look with the mouse, or use arrow keys</p>
-            <p>Point the center dot at something, then <kbd>E</kbd> / <kbd>Left click</kbd> to use it (doors, lockers, CCTV, elevator buttons, rescue…) <kbd>H</kbd> Hide in / exit a large locker <kbd>F</kbd> Tag <kbd>Tab</kbd> Inventory</p>
-            <p><kbd>V</kbd> Switch first and third person</p>
+            <p>Point the center dot at something, then <kbd>E</kbd> / <kbd>Left click</kbd> to use it (doors, lockers, CCTV, elevator buttons, rescue…) <kbd>H</kbd> Hide in / exit a large locker <kbd>F</kbd> Tag the hider under the dot <kbd>Tab</kbd> Inventory</p>
+            <p>Hold <kbd>Left Alt</kbd> to look around without turning your body</p>
             <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
           </aside>}
           {showDetails && <aside className="diagnostics" aria-label="Developer diagnostics">

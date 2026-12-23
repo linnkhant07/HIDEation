@@ -78,6 +78,7 @@ export function createCctvViews(scene: THREE.Scene, cameras: readonly CameraAnch
     const model = createCameraModel();
     const { x, y, z } = anchor.position;
     model.root.position.set(x, y, z);
+    model.root.userData.reach = 40;
     // Object3D.lookAt points +z at the target; the lens faces -z, so look away from the target.
     model.mount.lookAt(2 * x - anchor.lookAt.x, 2 * y - anchor.lookAt.y, 2 * z - anchor.lookAt.z);
     scene.add(model.root);

@@ -3,7 +3,10 @@ import { MAX_PLAYERS } from './contracts.js';
 import type { MapDefinition, Vec3 } from './contracts.js';
 
 export const HUNT_ROOM = 'hunt';
+// Match and practice rooms: the Test Map uses `office-hunt` and `practice`, the main Office Tower these two.
 export const OFFICE_HUNT_ROOM = 'office-hunt';
+export const TOWER_HUNT_ROOM = 'tower-hunt';
+export const TOWER_ROOM = 'tower-practice';
 export const HUNT_PROTOCOL = 2;
 export const MIN_HUNT_PLAYERS = 2;
 export const MAX_HUNT_HIDERS = 4;
@@ -27,6 +30,23 @@ export function huntTeamSplit(players: number, preferredSeekers = 0) {
 export function validHuntSpeed(speed: unknown): speed is number {
   return typeof speed === 'number' && Number.isInteger(speed) && speed >= HUNT_SPEED_MIN &&
     speed <= HUNT_SPEED_MAX && speed % 5 === 0;
+}
+
+// The timers the host may choose before a round: a head start of 15 to 120 seconds in steps of 5, and a round of 3 to
+// 30 whole minutes. The server only accepts these; the lobby offers exactly these.
+export const HEAD_START_MIN = 15;
+export const HEAD_START_MAX = 120;
+export const ROUND_MINUTES_MIN = 3;
+export const ROUND_MINUTES_MAX = 30;
+export const HEAD_START_CHOICES = Array.from({ length: (HEAD_START_MAX - HEAD_START_MIN) / 5 + 1 }, (_, index) => HEAD_START_MIN + index * 5);
+export const ROUND_MINUTE_CHOICES = Array.from({ length: ROUND_MINUTES_MAX - ROUND_MINUTES_MIN + 1 }, (_, index) => ROUND_MINUTES_MIN + index);
+
+export function validHeadStart(seconds: unknown): seconds is number {
+  return typeof seconds === 'number' && HEAD_START_CHOICES.includes(seconds);
+}
+// `seconds` is the whole round after the head start.
+export function validRoundSeconds(seconds: unknown): seconds is number {
+  return typeof seconds === 'number' && ROUND_MINUTE_CHOICES.includes(seconds / 60);
 }
 
 export type HuntPhase = 'waiting' | 'head-start' | 'hunting' | 'finished';
@@ -76,6 +96,6 @@ export function huntMovementSpeeds(team: Team, percent: number): MovementSpeeds 
 
 export type HuntAction =
   | { kind: 'start' | 'rematch' }
-  | { kind: 'settings'; seekerCount?: number; hiderSpeed?: number; seekerSpeed?: number }
+  | { kind: 'settings'; seekerCount?: number; hiderSpeed?: number; seekerSpeed?: number; headStartSeconds?: number; huntSeconds?: number }
   | { kind: 'mode'; mode: CaptureMode }
   | { kind: 'tag' | 'rescue' | 'pickup' | 'recover' | 'escape'; targetId: string };
