@@ -186,6 +186,59 @@ function hat(kind: string, color: Tint): Part[] {
 // ---------- Masks ----------
 const ray = new THREE.Raycaster();
 const hitter = (g: G) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); return (from: V, to: V) => { ray.set(from, to.clone().sub(from).normalize()); return ray.intersectObject(m)[0]?.point; }; };
+// Ribbed cloth over a fine grid of points, `grid[row][column]` from the top down, as its raised and its sunk ribs. Points
+// down a column are left out where the cloth is as good as straight there and the light falls on it the same, so it looks
+// like the whole grid for a fraction of the triangles. Both sides of a column leave out the same ones: there are no gaps.
+function ribs(grid: readonly V[][], open: (row: number, column: number) => boolean, isRaised: (column: number) => boolean): [raised: G, sunk: G] {
+  const FLAT = 0.0015, LIT = 0.5, last = grid.length - 1, across = grid[0].length;
+  const cells = Array.from({ length: across - 1 }, (_, i) => Array.from({ length: last }, (_, k) => !open(k, i)));
+  const full = [true, false].map(side => {
+    const triangles: number[] = [];
+    cells.forEach((cell, i) => cell.forEach((cloth, k) => { const a = k * across + i; if (cloth && isRaised(i) === side) triangles.push(a, a + 1, a + across, a + 1, a + across + 1, a + across); }));
+    return shape(grid.flatMap(row => row.flatMap(q => [q.x, q.y, q.z])), triangles).attributes.normal;
+  });
+  const light = full.map(normals => grid.map((row, k) => row.map((_, i) => new THREE.Vector3().fromBufferAttribute(normals, k * across + i))));
+  // The rows kept in each column: where the cloth begins and ends beside it, and those between that matter.
+  const edge = (i: number, k: number) => !!cells[i] && !!cells[i][k - 1] !== !!cells[i][k];
+  const kept = grid[0].map((_, i) => {
+    const rows = grid.map((_, k) => k).filter(k => k === 0 || k === last || edge(i - 1, k) || edge(i, k));
+    const between = (from: number, to: number): number[] => {
+      let [worst, at] = [1, 0];
+      for (let k = from + 1; k < to; k++) {
+        const t = (k - from) / (to - from), off = (row: V[][]) => row[from][i].clone().lerp(row[to][i], t).distanceTo(row[k][i]);
+        const much = Math.max(off(grid as V[][]) / FLAT, ...light.map(row => off(row) / LIT));
+        if (much > worst) [worst, at] = [much, k];
+      }
+      return at ? [...between(from, at), at, ...between(at, to)] : [];
+    };
+    return rows.flatMap((k, n) => (n ? [...between(rows[n - 1], k), k] : [k]));
+  });
+  return [true, false].map((side, n) => {
+    const positions: number[] = [], normals: number[] = [], triangles: number[] = [], made = new Map<number, number>();
+    const point = (k: number, i: number) => {
+      const id = k * across + i;
+      if (!made.has(id)) { made.set(id, made.size); positions.push(...grid[k][i].toArray()); normals.push(...light[n][k][i].toArray()); }
+      return made.get(id)!;
+    };
+    cells.forEach((cell, i) => {
+      if (isRaised(i) !== side) return;
+      for (let from = 0; from < last; from++) {
+        if (!cell[from]) continue;
+        let to = from; while (cell[to]) to++;
+        const [left, right] = [kept[i], kept[i + 1]].map(rows => rows.filter(k => k >= from && k <= to));
+        for (let a = 0, b = 0; a + 1 < left.length || b + 1 < right.length;) {
+          const top = [point(left[a], i), point(right[b], i + 1)];
+          if ((left[a + 1] ?? Infinity) <= (right[b + 1] ?? Infinity)) triangles.push(...top, point(left[++a], i));
+          else triangles.push(...top, point(right[++b], i + 1));
+        }
+        from = to;
+      }
+    });
+    const cloth = shape(positions, triangles);
+    cloth.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    return cloth;
+  }) as [G, G];
+}
 function mask(kind: string, color: Tint, skull: G): Part[] {
   const hit = hitter(skull);
   const round = (a: number, y: number, o: number) => { const yy = Math.max(y, -0.172), axis = at(0, yy, -0.03), p = hit(at(Math.sin(a) * 2, yy, -0.03 - Math.cos(a) * 2), axis)!; p.add(at(Math.sin(a) * o, 0, -Math.cos(a) * o)); p.y = y; return p; };
@@ -214,13 +267,14 @@ function mask(kind: string, color: Tint, skull: G): Part[] {
     };
     const step = P * 2 / 88 / 4, angles = Array.from({ length: 353 }, (_, i) => i * step - P), heights = Array.from({ length: 84 }, (_, i) => 0.1985 - i * 0.438 / 83);
     const knit = (i: number) => 0.0125 + (i % 4 < 2 ? 0.0021 : -0.0009), cols = angles.length;
-    const grid = heights.map(y => angles.map((a, i) => pt(a, y, y > 0.17 ? lerp(knit(i), 0.0125, (y - 0.17) / 0.03) : knit(i)))), positions: number[] = [], raised: number[] = [], sunk: number[] = [];
-    for (const row of grid) for (const q of row) positions.push(q.x, q.y, q.z);
-    for (let k = 0; k + 1 < heights.length; k++) for (let i = 0; i + 1 < cols; i++) { const a = k * cols + i, m = grid[k][i].clone().add(grid[k + 1][i + 1]).multiplyScalar(0.5); if (m.z < -0.05 && within(m.x, m.y)) continue; (i % 4 < 2 ? raised : sunk).push(a, a + 1, a + cols, a + 1, a + cols + 1, a + cols); }
-    const rims = holes.map(([cx, cy, w, h, tip]) => tube(ringPath(44, t => { const [u, v] = [Math.cos(t) * w, Math.sin(t) * h], px = cx + u * Math.cos(tip) - v * Math.sin(tip), py = cy + u * Math.sin(tip) + v * Math.cos(tip); let a = Math.asin(px / 0.2); for (let n = 0; n < 8; n++) a += (px - pt(a, py).x) / 0.17; return pt(a, py, 0.0125); }), [0.0046, 0.0046], { around: 8, steps: 96 }));
-    // The neck, folded over the collar.
-    const roll = (part: number) => sheet((u, v) => { const a = u * P * 2, t = v * P * 2, r = 0.102 + 0.016 * Math.cos(t) + (Math.floor(u * 352) % 4 < 2 ? 0.0016 : -0.0008); const behind = (1 - Math.cos(a)) / 2; return at(Math.sin(a) * r * 1.04, -0.23 + 0.027 * behind + (0.019 + 0.008 * behind) * Math.sin(t) * part, -Math.cos(a) * r + 0.008 * behind); }, 352, 10);
-    return [[shape(positions, raised), color], [shape(positions, sunk), dark(color, 0.62)], [mergeGeometries(rims), dark(color, 0.8)], [roll(1), dark(color, 0.92)], [ball(0, 0.2085, 0, 0.026, 0.005, 0.026), dark(color, 0.85)]];
+    const grid = heights.map(y => angles.map((a, i) => pt(a, y, y > 0.17 ? lerp(knit(i), 0.0125, (y - 0.17) / 0.03) : knit(i))));
+    const open = (row: number, col: number) => { const m = grid[row][col].clone().add(grid[row + 1][col + 1]).multiplyScalar(0.5); return m.z < -0.05 && within(m.x, m.y); };
+    const [raised, sunk] = ribs(grid, open, i => i % 4 < 2);
+    const rims = holes.map(([cx, cy, w, h, tip]) => tube(ringPath(44, t => { const [u, v] = [Math.cos(t) * w, Math.sin(t) * h], px = cx + u * Math.cos(tip) - v * Math.sin(tip), py = cy + u * Math.sin(tip) + v * Math.cos(tip); let a = Math.asin(px / 0.2); for (let n = 0; n < 8; n++) a += (px - pt(a, py).x) / 0.17; return pt(a, py, 0.0125); }), [0.0046, 0.0046], { around: 6, steps: 48 }));
+    // The neck, folded over the collar. Its inner side, against the neck, is left out.
+    const ROLLED = P * 0.62;
+    const roll = (part: number) => sheet((u, v) => { const a = u * P * 2, t = (v * 2 - 1) * ROLLED, r = 0.102 + 0.016 * Math.cos(t) + (Math.floor(u * 352) % 4 < 2 ? 0.0016 : -0.0008); const behind = (1 - Math.cos(a)) / 2; return at(Math.sin(a) * r * 1.04, -0.23 + 0.027 * behind + (0.019 + 0.008 * behind) * Math.sin(t) * part, -Math.cos(a) * r + 0.008 * behind); }, 352, 6);
+    return [[raised, color], [sunk, dark(color, 0.62)], [mergeGeometries(rims), dark(color, 0.8)], [roll(1), dark(color, 0.92)], [ball(0, 0.2085, 0, 0.026, 0.005, 0.026), dark(color, 0.85)]];
   }
   if (kind === 'Face mask') {
     const low = (a: number) => -0.178 + 0.052 * (a / 1.1) ** 2, pt = (a: number, v: number, o = 0.011) => { const y = low(a) + (top(a) - low(a)) * v; return round(a, y, o + nose(a, y)); };

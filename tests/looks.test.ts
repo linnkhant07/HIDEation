@@ -24,6 +24,13 @@ function leafOf({ center, size }: Box) {
 }
 const deskOf = (map: { desks?: readonly DeskSpec[] }) => map.desks ?? [];
 
+it('keeps the knitted Thief mask within its budget of triangles', () => {
+  let triangles = 0;
+  createAvatar({ ...DEFAULT_LOOK, mask: 'Thief' }).root.traverse(node => { if (node.name === 'mask') triangles += (node as Avatar['torso']).geometry.index!.count / 3; });
+  expect(triangles).toBeGreaterThan(10_000);
+  expect(triangles).toBeLessThan(20_000);
+}, 30_000);
+
 it('draws every combination of the two layers of tops, and every sock with every bottom and shoe', () => {
   for (const inner of LOOK_CHOICES.inner) for (const innerSleeves of LOOK_CHOICES.innerSleeves) for (const outer of LOOK_CHOICES.outer) for (const outerSleeves of LOOK_CHOICES.outerSleeves) {
     const avatar = createAvatar({ ...DEFAULT_LOOK, inner, innerSleeves, outer, outerSleeves });

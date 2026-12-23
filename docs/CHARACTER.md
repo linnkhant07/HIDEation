@@ -64,7 +64,7 @@ The menu's 3D view draws only when something changes, so it costs nothing while 
 
 The joints are `hips` → `spine` → `neck` → `head`, `spine` → `shoulder` → `elbow` → `wrist`, and `hips` → `hip` → `knee` → `ankle`, left and right. Each part is a separate named mesh on its joint: head, face, hair, neck, torso, pelvis, upper arms, forearms, hands, thighs, shins, feet and name tag. The parts are rounded and overlap, so bends stay closed.
 
-One character is about 21 to 30 meshes. The default one is about 34,000 triangles, and the heaviest outfit possible is 170,000. The knitted Thief mask alone is 64,000, so start there if a full room draws slowly. The shapes are built once and shared by everyone who wears them; only the colours differ.
+One character is about 21 to 30 meshes. The default one is about 34,000 triangles, and the heaviest outfit found is 122,000. The knitted Thief mask is 19,000: `ribs` in [accessories.ts](../packages/client/src/accessories.ts) leaves out the points nobody would miss. The shapes are built once and shared by everyone who wears them; only the colours differ.
 
 ## Adding a character or a choice
 
