@@ -170,7 +170,7 @@ export function furnishFloor2(out: Parts) {
   f.hanging(20.7, 29.55, 'D', 'x', 0.5);
 
   // Break kitchen.
-  f.kitchen(0.35, 35, 0.7, 4.6, 0.9, '#b7a68d', { room: NAMES.breakKitchen, front: 'e' });
+  f.kitchen(0.35, 35, 0.7, 4.6, 0.9, '#b7a68d', { room: NAMES.breakKitchen, front: 'e', title: 'Counter' });
   f.cupboard(0.18, 34, 0.36, 0.8, 0.65, '#cdbb9c', { room: NAMES.breakKitchen, front: 'e', bottom: 1.55, rows: 1 });
   f.drawn('counter-top', 0.36, 35, 0.74, 4.64, 0.9, 0.94, '#4f5358');
   f.drawn('kettle', 0.35, 33.4, 0.22, 0.22, 0.94, 1.2, '#2f6f9f');

@@ -1,6 +1,6 @@
 # Drawers and cabinets
 
-Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope) **and floors 2 to 4** (plan for floors 2 to 5 and the rooftop approved by Ark on 2026-12-23). A floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
+Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope) **and floors 2 to 5** (plan for floors 2 to 5 and the rooftop approved by Ark on 2026-12-23). A floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
 
 Drawers and cabinet doors on Office Building furniture can be opened and closed with E or left click, the same way as doors and lockers. Some of them hold an item, which can be picked up the same way as from a locker. Every player in the room sees the same drawers open and the same items. Hiding under desks and in lockers with H works exactly as it does now.
 
@@ -139,6 +139,10 @@ Two pieces moved so their drawers and doors open clear: the Archive filing cabin
 ## Floor 4
 
 94 things open on floor 4: a drawer under each of the 46 desks, 14 server-rack doors (12 in the Server Hall, 2 in the Network Lab), the Maintenance Workshop's workbench (4 doors, 4 drawers) and tool cart (4 drawers), the Staff Break Room's counter (5 doors, 5 drawers), wall cupboard and fridge (2 doors each), and 8 filing-cabinet drawers. New detail: server racks with doors, lights and cables, cooling units, air handlers, ducts, a pump and a tank in the plant rooms, and the Test Lab's test rig. Nothing moved. Only some racks open, so that no two doors that face each other across an aisle meet.
+
+## Floor 5
+
+86 things open on floor 5: a drawer under each of the 21 desks, the Kitchen's counter and island and the Cafeteria's serving counter (21 doors and 21 drawers), the Craft Workshop's workbench (3 doors, 3 drawers), 8 filing-cabinet drawers in the Photo Studio, the Kitchen's wall cupboard and fridge and the Large Meeting Room sideboard (2 doors each), the coin doors of the two arcade machines, and the vending machine's flap. New detail: the piano, drum kit and amplifier, the Photo Studio's camera and lamps, the pool table, arcade machines and vending machine, beanbags, the fountain and flowers, the cooker, hood and food, and the Cafeteria's tables. Nothing moved, but the piano's keys now face its stool, on the side a player sits.
 
 ## Details
 

@@ -356,9 +356,9 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
       for (const off of [-0.17, -0.07]) drawn(`${id}-cup${off}`, ...at(-length * 0.3 + off + 0.42), 0.07, 0.07, height, height + 0.09, '#eef2f2');
     },
     // Kitchen base units under a worktop: a row of drawers over cupboards. The worktop itself is drawn by the floor.
-    kitchen(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side }) {
+    kitchen(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side; title?: string }) {
       const length = where.front === 'n' || where.front === 's' ? w : d;
-      unit('kitchen', titled(where.room, 'Kitchen'), x, z, w, d, height, where.front, {
+      unit('kitchen', titled(where.room, where.title ?? 'Kitchen'), x, z, w, d, height, where.front, {
         cols: Math.round(length / 0.6), rows: [0.62, 0.18], cell: (_, row) => row ? 'drawer' : 'door', frame: color,
         handle: '#6d7378', plinth: 0.1, noun: 'Cupboard', name: (n, kind) => kind === 'drawer' ? `Drawer ${n}` : `Cupboard ${n}`,
       });

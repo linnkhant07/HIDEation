@@ -13,6 +13,7 @@ const LEVELS = [
   { level: 2, piece: 'Filing Room Filing Cabinet', desk: 'Cubicle Hall Desk' },
   { level: 3, piece: 'Law Library Bookcase', desk: 'Law Library Desk' },
   { level: 4, piece: 'Server Hall Server Rack', desk: 'Development Office Desk' },
+  { level: 5, piece: 'Games Room Arcade', desk: 'Workshop Desk' },
 ];
 
 const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;
@@ -60,7 +61,7 @@ for (const { level, piece, desk } of LEVELS) for (const [what, name] of [['furni
     const other = await browser.newContext();
     const guest = await other.newPage();
     for (const player of [page, guest]) {
-      await player.setViewportSize({ width: 640, height: 400 });
+      await player.setViewportSize({ width: 760, height: 480 });
       player.on('pageerror', error => errors.push(error.message));
     }
     try {

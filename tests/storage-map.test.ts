@@ -78,6 +78,7 @@ const LEVELS: { level: number; name: string; pieces: Record<string, number> }[] 
   { level: 2, name: 'floor 2', pieces: { desk: 66, filing: 86, sideboard: 4, kitchen: 26, fridge: 2, cupboard: 8, bookcase: 2 } },
   { level: 3, name: 'floor 3', pieces: { desk: 22, filing: 11, sideboard: 18, kitchen: 14, fridge: 2, bookcase: 21 } },
   { level: 4, name: 'floor 4', pieces: { desk: 46, filing: 8, kitchen: 10, cupboard: 2, fridge: 2, rack: 14, workbench: 8, toolchest: 4 } },
+  { level: 5, name: 'floor 5', pieces: { desk: 21, filing: 8, sideboard: 2, kitchen: 42, cupboard: 2, fridge: 2, workbench: 6, vending: 1, arcade: 2 } },
 ];
 const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;
 const near = (level: number) => (box: Pick<Box, 'center' | 'size'>) => box.center.y + box.size.y / 2 > floorY(level) - 0.5 && box.center.y - box.size.y / 2 < floorY(level) + 3.6;

@@ -18,6 +18,7 @@ const LEVELS: { level: number; pieces: string[] }[] = [
   { level: 2, pieces: ['filing', 'kitchen', 'cupboard', 'fridge'] },
   { level: 3, pieces: ['bookcase', 'sideboard', 'kitchen', 'filing'] },
   { level: 4, pieces: ['rack', 'workbench', 'toolchest', 'cupboard'] },
+  { level: 5, pieces: ['vending', 'arcade', 'kitchen', 'workbench'] },
 ];
 
 type Seat = Room<unknown, PracticeState>;
