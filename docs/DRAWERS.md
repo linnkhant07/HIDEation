@@ -1,6 +1,6 @@
 # Drawers and cabinets
 
-Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope) **and floors 2 and 3** (plan for floors 2 to 5 and the rooftop approved by Ark on 2026-12-23). A floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
+Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope) **and floors 2 to 4** (plan for floors 2 to 5 and the rooftop approved by Ark on 2026-12-23). A floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
 
 Drawers and cabinet doors on Office Building furniture can be opened and closed with E or left click, the same way as doors and lockers. Some of them hold an item, which can be picked up the same way as from a locker. Every player in the room sees the same drawers open and the same items. Hiding under desks and in lockers with H works exactly as it does now.
 
@@ -85,7 +85,7 @@ Store and archive shelving, copiers, coolers, counters and crates get detail onl
 
 The rules, messages and synchronized state do not change, so `HUNT_PROTOCOL` stays as it is.
 
-6. **`StorageSpec.panel.style?: 'louvres' | 'window'`** (`storage.ts`): only how a door looks, with slats across it or a dark pane set in it. Left out, it is plain as before.
+6. **`StorageSpec.panel.style?: 'louvres' | 'window'`** (`storage.ts`): only how a door looks, with slats across it or a dark pane with lights behind it. Left out, it is plain as before.
 7. **`Box.shade?: false`** (`contracts.ts`): the box casts no shadow on a sunlit roof. For small details there, so that they add nothing to the shadow map.
 8. **More slots in `PracticeState.storage`**: 146 with floor 1 alone, about 620 with every level. What a player is sent on joining grows from about 57 KB, most of it lockers, to about 74 KB. `Encoder.BUFFER_SIZE` in `packages/server/src/server.ts` is 128 KB for it (the default is 8 KB, which grows by itself but logs a warning, as it already did).
 9. **`createServer({ towerMap })`**: the Office Building practice room with other spawns, for tests and measurements that start on an upper level (`scripts/level-server.mjs`). The game never sets it.
@@ -135,6 +135,10 @@ Two pieces moved so their drawers and doors open clear: the Archive filing cabin
 ## Floor 3
 
 88 things open on floor 3: a drawer under each of the 22 desks, 21 bookcase doors (Director Suite, Partner Office 1 and the three Law Library rows), 18 sideboard doors (the Executive Lounge's drinks cabinet, the meeting rooms and the directors' offices), 11 filing-cabinet drawers, the Pantry counter (7 doors and 7 drawers), and its two fridge doors. New detail: books on both sides of the Law Library rows, armchairs, rug borders, a globe, three different sculptures in the Gallery, bench pads, name cards and microphones in the Boardroom, and a coffee machine. Nothing moved. The Director Suite bookcase is divided into four columns, not five, and the Meeting Room 3A sideboard into three doors, so that every door opens clear of the seats beside it.
+
+## Floor 4
+
+94 things open on floor 4: a drawer under each of the 46 desks, 14 server-rack doors (12 in the Server Hall, 2 in the Network Lab), the Maintenance Workshop's workbench (4 doors, 4 drawers) and tool cart (4 drawers), the Staff Break Room's counter (5 doors, 5 drawers), wall cupboard and fridge (2 doors each), and 8 filing-cabinet drawers. New detail: server racks with doors, lights and cables, cooling units, air handlers, ducts, a pump and a tank in the plant rooms, and the Test Lab's test rig. Nothing moved. Only some racks open, so that no two doors that face each other across an aisle meet.
 
 ## Details
 

@@ -35,7 +35,7 @@ export type StorageSpec = Readonly<{
   // The empty space inside: width (across the front), height, depth (into the furniture).
   opening: Readonly<{ width: number; height: number; depth: number }>;
   // The drawer front or door, which sits just outside the front face, centred on `front`.
-  // `style` is only how it looks: slats across it, or a dark pane set in it.
+  // `style` is only how it looks: slats across it, or a dark pane with lights behind it.
   panel: Readonly<{ width: number; height: number; color: string; style?: PanelStyle }>;
   handle: string;
   // Drawer: how far it slides out. 0 for a door.

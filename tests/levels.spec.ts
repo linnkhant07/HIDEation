@@ -12,17 +12,19 @@ import { joinRoom, makeRoom, practiceCode } from './menu.js';
 const LEVELS = [
   { level: 2, piece: 'Filing Room Filing Cabinet', desk: 'Cubicle Hall Desk' },
   { level: 3, piece: 'Law Library Bookcase', desk: 'Law Library Desk' },
+  { level: 4, piece: 'Server Hall Server Rack', desk: 'Development Office Desk' },
 ];
 
 const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;
 const free = (p: Pick<Vec3, 'x' | 'z'>, floor: number) => !TOWER_MAP.solids.some(({ center, size }) =>
   Math.abs(center.x - p.x) < size.x / 2 + 0.36 && Math.abs(center.z - p.z) < size.z / 2 + 0.36 &&
   center.y + size.y / 2 > floor + 0.05 && center.y - size.y / 2 < floor + 1.8);
-// Two places to stand side by side in front of it, both able to look at it.
+// Two places to stand side by side in front of it, both able to look into it: not behind a door that stands open.
 function standing(spec: StorageSpec, floor: number) {
   const spots = [1.05, 1.25, 0.9].flatMap(out => [0, 0.75, -0.75, 0.6, -0.6].map(along => ({
     x: spec.front.x + spec.facing.x * out + Math.abs(spec.facing.z) * along, z: spec.front.z + spec.facing.z * out + Math.abs(spec.facing.x) * along,
-  }))).filter(p => free(p, floor));
+  }))).filter(p => free(p, floor) && (spec.kind === 'drawer' ||
+    spec.hinge * ((p.x - spec.front.x) * spec.facing.z - (p.z - spec.front.z) * spec.facing.x) < 0.1));
   const second = spots.find(p => Math.hypot(p.x - spots[0].x, p.z - spots[0].z) > 0.7);
   return second ? [spots[0], second] : undefined;
 }
