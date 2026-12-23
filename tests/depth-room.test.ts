@@ -20,7 +20,7 @@ it('validates a five-player match, privately awards a puzzle once, and triggers 
   try {
     await server.listen(0, '127.0.0.1');
     const endpoint = `http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`;
-    const options = { huntProtocol: HUNT_PROTOCOL };
+    const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
     const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
     clients.push(host);
     for (let i = 1; i < 5; i++) clients.push(await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState));

@@ -54,11 +54,11 @@ const feet = (room: Seat) => room.state.players.get(room.sessionId)!;
 
 it('lets several players watch different cameras at once and lights exactly the watched cameras for everyone', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
   rooms.push(a);
   const others: Seat[] = [];
   for (let i = 0; i < 3; i++) {
-    const seat = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+    const seat = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
     rooms.push(seat);
     others.push(seat);
   }
@@ -118,7 +118,7 @@ it('gives jailed hiders and seekers CCTV in a match, ends it on capture, and cut
   const endpoint = await start({
     huntMap: HUNT_FIXTURE, huntRules: { headStartSeconds: 0, huntSeconds: 60 }, huntRandomIndex: () => 0,
   });
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
   const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   // A third player keeps the round going after one hider is caught.
@@ -203,9 +203,9 @@ async function walkTo(room: Seat, goal: Vec3) {
 
 it('turns one physical camera for every viewer and every client, within its limits, from held keys only', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
-  const far = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
+  const far = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(a, b, far);
   await poll(() => far.state.players.size).toBe(3);
   const [A, B] = [a, b].map(watch);

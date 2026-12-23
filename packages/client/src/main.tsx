@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MAX_NAME, MAX_PLAYERS, DEFAULT_MAP, SIM_HZ, nameSoFar } from '@hop/shared';
+import { DEFAULT_LOOK, MAX_NAME, MAX_PLAYERS, DEFAULT_MAP, SIM_HZ, cleanName, nameSoFar, packLook } from '@hop/shared';
+import type { PlayerLook } from '@hop/shared';
+import { MapMenu } from './map-menu';
+import type { Play } from './map-menu';
+import { Customize, CustomizeButton, MenuStage, saveLook, savedLook } from './customize';
+import type { Stage } from './stage';
 import { enterRoom, resumeRoom, roomMap } from './network';
 import { VoiceUi } from './voice-ui';
 import type { GameMode, PracticeConnection } from './network';
@@ -21,8 +26,14 @@ const isFixture = new URLSearchParams(window.location.search).has('fixture');
 function App() {
   const [room, setRoom] = useState<PracticeConnection | null>(null);
   const [guest, setGuest] = useState('');
-  const [mode, setMode] = useState<GameMode>('practice');
+  // How the player looks: undefined until they choose, and what they are trying on while customizing.
+  const [look, setLook] = useState(savedLook);
+  const [trying, setTrying] = useState<PlayerLook>();
+  const [customized, setCustomized] = useState(false);
+  const [stage, setStage] = useState<Stage>();
   const [code, setCode] = useState('');
+  // Choosing the map for a new room.
+  const [choosing, setChoosing] = useState<Play>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [renderError, setRenderError] = useState('');
@@ -57,8 +68,8 @@ function App() {
         setRenderError('The 3D view needs a browser with WebGL 2 enabled.');
       }
     };
-    // The menu shows a saved picture of the Office Tower (public/menu-tower.jpg, from `pnpm menu-picture`): drawing the
-    // tower itself would take seconds, with the page unable to answer meanwhile. The fixture preview draws at once.
+    // The menu has its own small view of the player's character (stage.ts); this one starts with a room. The fixture preview
+    // draws at once.
     // A room's map takes seconds to build, all at once, and the page cannot draw while it does, so the loading screen is
     // drawn first: its bar moves on the compositor, which carries on through the build. Once the map's first frame is
     // drawn, the screen fades out.
@@ -128,16 +139,24 @@ function App() {
     };
   }, [room]);
 
-  async function connect(event: FormEvent<HTMLFormElement>, joining: boolean) {
-    event.preventDefault();
-    if (busy) return;
+  // Making a room starts with choosing its map.
+  const chooseMap = (play: Play) => {
+    if (busy || !cleanName(guest)) return;
+    setError('');
+    setChoosing(play);
+  };
+  // Makes a room of this kind, or joins the one with the code.
+  async function connect(to: { mode: GameMode } | { code: string }) {
+    if (busy || !cleanName(guest)) return;
     setBusy(true);
     setError('');
     try {
-      const joined = await enterRoom(guest, joining ? code : undefined, mode);
+      const joined = await enterRoom(guest, to, look);
       setRenderError('');
       setReadout(undefined);
       setCopyStatus('');
+      setCustomized(false);
+      setChoosing(undefined);
       setRoom(joined);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not connect to the room.');
@@ -184,44 +203,51 @@ function App() {
     </main>
   );
 
+  const closeCustomize = (save: boolean) => {
+    if (save && trying) {
+      saveLook(trying);
+      setLook(trying);
+    }
+    setTrying(undefined);
+    setCustomized(true);
+  };
   const count = readout?.roster.length ?? 0;
   return (
     <main className={room ? 'play-screen' : 'menu-screen'}>
       <div ref={host} className="yard" />
-      {!room ? (
+      {!room && !choosing && <MenuStage view={trying ? 'studio' : 'caught'} look={trying ?? look ?? DEFAULT_LOOK} name={cleanName(guest)} onStage={setStage} />}
+      {!room && trying ? (
+        <Customize name={guest} onName={typed => setGuest(nameSoFar(typed))} stage={stage} look={trying} onChange={setTrying} changed={packLook(trying) !== packLook(look ?? DEFAULT_LOOK)}
+          onSave={() => closeCustomize(true)} onBack={() => closeCustomize(false)} />
+      ) : !room && choosing ? (
+        <MapMenu play={choosing} busy={busy} error={error} onStart={mode => void connect({ mode })} onBack={() => { setError(''); setChoosing(undefined); }} />
+      ) : !room ? <>
         <section className="menu" aria-label="Main menu">
           <div className="studio">LINNKAR STUDIOS</div>
           <div className="identity">
             <h1>HOP<span>.</span></h1>
             <p>Hide or get Punished</p>
           </div>
-          <form onSubmit={event => void connect(event, false)}>
-            <label htmlFor="guest">Guest name</label>
-            <input id="guest" autoComplete="nickname" placeholder="Optional" value={guest} maxLength={MAX_NAME}
-              aria-describedby="guest-rule" onChange={event => setGuest(nameSoFar(event.target.value))} />
-            <small id="guest-rule">English letters and numbers, up to {MAX_NAME}.</small>
-            <label htmlFor="game-mode">Room mode (host only)</label>
-            <select id="game-mode" value={mode} onChange={event => setMode(event.target.value as GameMode)}>
-              <option value="practice">Test Map practice</option>
-              <option value="office-hunt">Test Map match</option>
-              <option value="tower-practice">Office Tower practice</option>
-              <option value="tower-hunt">Office Tower match</option>
-              <option value="hunt">Fixture match</option>
-            </select>
-            <button type="submit" disabled={busy}>Create private room <span aria-hidden="true">↗</span></button>
+          <form onSubmit={(event: FormEvent) => { event.preventDefault(); chooseMap('match'); }}>
+            <label htmlFor="guest">Player Name</label>
+            <input id="guest" autoComplete="nickname" placeholder="Required" required value={guest} maxLength={MAX_NAME}
+              onChange={event => setGuest(nameSoFar(event.target.value))} />
+            <button type="submit" className="create" disabled={busy || !cleanName(guest)}>Create Private Room <span aria-hidden="true">↗</span></button>
+            <button type="button" className="practice" disabled={busy || !cleanName(guest)} onClick={() => chooseMap('practice')}>Practice</button>
           </form>
-          <form className="join" onSubmit={event => void connect(event, true)}>
-            <label htmlFor="room-code">Room code</label>
+          <form className="join" onSubmit={(event: FormEvent) => { event.preventDefault(); if (code.trim()) void connect({ code }); }}>
+            <label htmlFor="room-code">Room Code</label>
             <div>
-              <input id="room-code" placeholder="10 characters" autoComplete="off" spellCheck={false}
+              <input id="room-code" placeholder="10 Characters" autoComplete="off" spellCheck={false}
                 value={code} maxLength={10} onChange={event => setCode(event.target.value.toUpperCase())} />
-              <button type="submit" disabled={busy || !code.trim()}>Join</button>
+              <button type="submit" disabled={busy || !cleanName(guest) || !code.trim()}>Join</button>
             </div>
           </form>
           {busy && <p role="status">Connecting…</p>}
           {error && <p className="error" role="alert">{error}</p>}
         </section>
-      ) : (
+        <CustomizeButton focused={customized} onClick={() => setTrying(look ?? DEFAULT_LOOK)} />
+      </> : (
         <>
           <header className="room-bar">
             <div className="room-info">

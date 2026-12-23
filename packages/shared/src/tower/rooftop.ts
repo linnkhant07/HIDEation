@@ -295,7 +295,8 @@ export function buildRooftop(out: Parts) {
   solid('crane', 16.5, 38.6, 5, 2.8, 0, 1.6, '#c9a227');
   solid('crane-cab', 15.2, 38.6, 2.2, 2.4, 1.6, 2.6, '#a8871f');
   drawn('crane-window', 15.2, 37.39, 1.6, 0.02, 1.9, 2.4, '#b9d6e8', 'glow');
-  drawn('crane-boom', 18.3, 38.6, 3.6, 0.3, 1.6, 1.9, '#3a3f44');
+  // Above everyone's head, hat and all.
+  drawn('crane-boom', 18.15, 38.6, 3.9, 0.3, 2.4, 2.7, '#3a3f44');
   for (const x of [14.6, 18.4]) drawn(`crane-wheel-${x}`, x, 37.18, 0.6, 0.04, 0.05, 0.6, '#24272b');
   drawn('crane-stripes', 16.5, 37.19, 5, 0.02, 0.2, 0.4, '#24272b');
 

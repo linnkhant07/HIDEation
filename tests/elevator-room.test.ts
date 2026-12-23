@@ -79,11 +79,11 @@ async function push(room: Seat, move: Partial<Movement>, ms: number) {
 
 it('runs the two elevators independently, for every client, and carries two riders to different floors', async () => {
   const endpoint = await start({ map: PRACTICE });
-  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
   rooms.push(a);
   const others: Seat[] = [];
   for (let i = 0; i < 4; i++) {
-    const seat = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+    const seat = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
     rooms.push(seat);
     others.push(seat);
   }
@@ -151,7 +151,7 @@ it('stops both elevators dead in a blackout, keeps riders in, refuses buttons, a
   const endpoint = await start({
     huntMap: HUNT, huntRules: { headStartSeconds: 0, huntSeconds: 90 }, huntRandomIndex: () => 0,
   });
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
   const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   const third = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);

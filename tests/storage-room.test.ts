@@ -49,8 +49,8 @@ async function start(options: Parameters<typeof createServer>[0] = {}) {
 }
 async function practice() {
   const endpoint = await start({ map: MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(host, guest);
   await poll(() => guest.state.players.size).toBe(2);
   return { endpoint, host, guest };
@@ -174,7 +174,7 @@ it('shows a late joiner every drawer as it is, and keeps a reconnecting playerâ€
   await use(host, TOP, true);
   await poll(() => slot(host, TOP).open).toBe(true);
 
-  const late = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const late = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(late);
   await poll(() => late.state.storage.size).toBe(STORAGE.length);
   expect(slot(late, LOW)).toMatchObject({ open: true, item: '' });
@@ -197,8 +197,8 @@ it('shuts every drawer and rolls new contents when a match round starts', async 
   // A drawer just north of the host's lobby spot (-3, 0), its front toward it.
   const spec: StorageSpec = { ...LOW, id: 'hunt-drawer', front: { x: -3, y: 0.8, z: -1.2 }, rest: { x: -3, y: 0.62, z: -1.4 } };
   const endpoint = await start({ huntMap: { ...HUNT_FIXTURE, storage: [spec] } });
-  const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, { huntProtocol: HUNT_PROTOCOL }, HuntState);
-  const guest = await new Client(endpoint).joinById<HuntState>(host.roomId, { huntProtocol: HUNT_PROTOCOL }, HuntState);
+  const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, { name: 'Tester', huntProtocol: HUNT_PROTOCOL }, HuntState);
+  const guest = await new Client(endpoint).joinById<HuntState>(host.roomId, { name: 'Tester', huntProtocol: HUNT_PROTOCOL }, HuntState);
   rooms.push(host, guest);
   await poll(() => guest.state.players.size).toBe(2);
   const drawer = () => host.state.storage.get(spec.id)!;
@@ -217,5 +217,5 @@ it('shuts every drawer and rolls new contents when a match round starts', async 
 
 it('turns away an old client that does not know about drawers', async () => {
   const endpoint = await start();
-  await expect(new Client(endpoint).create(HUNT_ROOM, { huntProtocol: HUNT_PROTOCOL - 1 })).rejects.toThrow();
+  await expect(new Client(endpoint).create(HUNT_ROOM, { name: 'Tester', huntProtocol: HUNT_PROTOCOL - 1 })).rejects.toThrow();
 });

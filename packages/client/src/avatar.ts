@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import type { HeadLook } from '@hop/shared';
+import { deskHidingSpot } from '@hop/shared';
+import type { DeskSpec, HeadLook, PlayerLook } from '@hop/shared';
 import { SKELETON, createCharacter } from './character';
-import type { Character, CharacterName } from './character';
+import { swing } from './bottoms';
+import type { Character, Paints } from './character';
+import type { Mood } from './pieces';
 
 // Poses a player's character (character.ts): walking, running, sneaking, looking around and lying under a desk. The origin
 // is on the floor between the feet; the figure faces -z. Nameplates hang on `root`; everything else drawn is in `figure`.
@@ -19,9 +22,9 @@ export type Avatar = Character & {
   look: { headYaw: number; pitch: number };
 };
 
-export function createAvatar(suit: string, character: CharacterName = 'Default'): Avatar {
+export function createAvatar(look?: PlayerLook, mood?: Mood, paints?: Paints): Avatar {
   const avatar: Avatar = {
-    ...createCharacter(suit, character),
+    ...createCharacter(look, mood, paints),
     phase: 0, stride: 0, crouch: 0, tuck: 0, side: 1, look: { headYaw: 0, pitch: 0 },
   };
   poseWalk(avatar);
@@ -69,6 +72,7 @@ export function poseWalk(avatar: Avatar) {
     shoulder.rotation.set(lean * 0.8 - s * Math.sin(phase) * stride * (0.75 + 0.35 * run), 0, (i ? 1 : -1) * ARM_OUT);
     elbow.rotation.x = 0.06 + stride * 0.35 + 1.15 * run + CROUCH.elbow * crouch;
   });
+  swing(avatar.skirt, avatar.legs.map(({ hip }) => hip.rotation.x));
   avatar.upper.rotation.x = -lean;
   avatar.neck.rotation.x = CROUCH.neck * crouch;
 }
@@ -94,6 +98,8 @@ export function poseLook(avatar: Avatar, { headYaw, pitch }: HeadLook, blend: nu
   // However the back leans, the head looks exactly where the player does.
   head.rotation.set(-look.pitch, look.headYaw, 0, 'YXZ');
   head.quaternion.premultiply(inverse.copy(upper.quaternion).multiply(neck.quaternion).invert());
+  // What stands up on a hood stays nearly upright however the head tips.
+  if (avatar.top) avatar.top.rotation.x = look.pitch * 0.92;
   const nod = look.pitch > 0 ? NOD.down : NOD.up;
   head.position.set(0, nod, 0).applyQuaternion(head.quaternion);
   head.position.y += HEAD_REST - nod;
@@ -163,9 +169,20 @@ function turnHead({ head, neck }: Avatar, { yaw, pitch }: Look, amount: number) 
   head.quaternion.slerp(turn, amount * Math.min(1, NECK_LIMIT / Math.max(angle, 0.001)));
 }
 
+// The body is down before `DOWN` of the way, and slides under the desk in the rest.
+const DOWN = 0.6;
+// Where somebody getting under a desk (or out from it) is drawn: from where they stand to in front of the desk while they
+// lie down, then straight in.
+export function deskSlide(at: THREE.Vector3, desk: DeskSpec, stand: THREE.Vector3Like, tuck: number) {
+  const { feet } = deskHidingSpot(desk);
+  at.set(feet.x, feet.y, feet.z + desk.facing * (desk.depth + 0.1));
+  if (tuck < DOWN) at.lerpVectors(stand as THREE.Vector3, at, THREE.MathUtils.smoothstep(tuck, 0, DOWN * 0.7));
+  else at.z = THREE.MathUtils.lerp(at.z, feet.z, THREE.MathUtils.smoothstep(tuck, DOWN, 1));
+}
+
 // Applies a blend between standing (0) and the full under-desk pose (1), smoothed at both ends.
 export function setTuck(avatar: Avatar, tuck: number, look: Look) {
-  const t = tuck * tuck * (3 - 2 * tuck);
+  const t = THREE.MathUtils.smoothstep(tuck, 0, DOWN);
   avatar.stride = avatar.crouch = 0;
   poseWalk(avatar);
   avatar.upper.rotation.set(0, 0, 0);

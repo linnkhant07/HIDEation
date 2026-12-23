@@ -53,8 +53,8 @@ const feet = (room: Seat) => room.state.players.get(room.sessionId)!;
 
 it('shares each door between players, swings it fully, blocks walking while closed and lets players through when open', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(host, guest);
   await poll(() => guest.state.players.size).toBe(2);
   expect(door(guest, 'door-a')).toMatchObject({ open: false, angle: 0 });
@@ -75,7 +75,7 @@ it('shares each door between players, swings it fully, blocks walking while clos
   expect(feet(host).z).toBeLessThan(3);
 
   // Out of reach (the guest is now about 4 m away from the host's side): nothing happens.
-  const far = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const far = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(far);
   await poll(() => far.state.players.size).toBe(3);
   await walkToward(far, { x: 7, y: 0, z: 9 }, 60);
@@ -86,8 +86,8 @@ it('shares each door between players, swings it fully, blocks walking while clos
 
 it('opens a door away from whoever pushes it, the same way for every player', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(host, guest);
   await poll(() => guest.state.players.size).toBe(2);
   const b = PRACTICE_DOORS[1];
@@ -126,7 +126,7 @@ it('lets both teams use doors when free to act, and closes every door for a new 
   const endpoint = await start({
     huntMap: HUNT_MAP, huntRules: { headStartSeconds: 4, huntSeconds: 60 }, huntRandomIndex: () => 0,
   });
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
   const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   rooms.push(host, other);

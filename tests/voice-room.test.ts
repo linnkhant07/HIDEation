@@ -67,7 +67,7 @@ it('protects a private playtest and preserves a reserved seat across reconnectio
   const sdk = new Client(`http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`);
   try {
     await expect(sdk.create(ROOM_TYPE)).rejects.toThrow(/private playtest invite/);
-    const host = await sdk.create<PracticeState>(ROOM_TYPE, { playtestKey }, PracticeState);
+    const host = await sdk.create<PracticeState>(ROOM_TYPE, { name: 'Tester', playtestKey }, PracticeState);
     const guest = await sdk.joinById<PracticeState>(host.roomId, { name: 'Guest', playtestKey }, PracticeState);
     const messages: VoiceMessage[] = [];
     host.onMessage<VoiceMessage>('voice', packet => messages.push(packet));
@@ -88,7 +88,7 @@ it('protects a private playtest and preserves a reserved seat across reconnectio
     await expect.poll(() => peers(messages).map(peer => peer.id)).toEqual([guest.sessionId]);
     await resumed.leave();
     await expect.poll(() => host.state.players.has(guest.sessionId)).toBe(false);
-    const expired = await sdk.joinById<PracticeState>(host.roomId, { playtestKey }, PracticeState);
+    const expired = await sdk.joinById<PracticeState>(host.roomId, { name: 'Tester', playtestKey }, PracticeState);
     await expect.poll(() => host.state.players.has(expired.sessionId)).toBe(true);
     expired.reconnection.enabled = false;
     expired.connection.close(4010);
@@ -113,7 +113,7 @@ it('links equipped hiders across jail and removes a hider from voice when they e
   });
   await server.listen(0, '127.0.0.1');
   const sdk = new Client(`http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`);
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   try {
     const a = await sdk.create<HuntState>(HUNT_ROOM, options, HuntState);
     const join = () => sdk.joinById<HuntState>(a.roomId, options, HuntState);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS, SUITS } from '@hop/shared';
+import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS, unpackLook } from '@hop/shared';
 import { deskHidingSpot, deskLook } from '@hop/shared';
 import type { Box, CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, MapSign, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
@@ -23,8 +23,9 @@ import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
 import { deskPose, firstPersonPose } from './camera';
-import { SNEAK_HEIGHT, createAvatar, eyesOf, poseLook, poseUnderDesk, poseWalk, settleOwnBody } from './avatar';
+import { SNEAK_HEIGHT, createAvatar, deskSlide, eyesOf, poseLook, poseUnderDesk, poseWalk, settleOwnBody } from './avatar';
 import type { Avatar } from './avatar';
+import { createBodyClearance } from './body-clearance';
 import { writeNameTag } from './name-tag';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
@@ -68,7 +69,7 @@ function release(object: THREE.Object3D) {
 const crouched = ({ crouch }: Avatar) => THREE.MathUtils.lerp(1, SNEAK_HEIGHT, crouch);
 
 function avatar(player: PlayerState, local: boolean): Avatar {
-  const actor = createAvatar(SUITS[player.suit].color);
+  const actor = createAvatar(unpackLook(player.look));
   void writeNameTag(actor, player.name);
   if (!local) actor.root.add(nameplate(player.name));
   actor.root.position.set(player.position.x, player.position.y, player.position.z);
@@ -294,6 +295,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   const storage = createStorageViews(scene, map.storage ?? []);
   const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots, storage);
   const playerAim = createPlayerAim([...solids, ...elevators.blockers, ...lockers.doors, ...doors.targets]);
+  const keepClear = createBodyClearance(map.solids, () => [...doors.targets, ...lockers.doors] as THREE.Mesh[]);
   let aimReady = false;
   let self = '';
   // The floor whose view out of the windows was drawn last.
@@ -387,6 +389,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   observer.observe(host);
   resize();
 
+  // The desk each player lies (or last lay) under, and where they stood when they got under it.
+  const desksUsed = new Map<string, { desk: DeskSpec; from: THREE.Vector3 }>();
   // Players shut in closed lockers, the locker this player hides in, and whether its door is shut.
   let concealed: ReadonlySet<string> = new Set();
   let hiding: LockerSpec | undefined;
@@ -444,6 +448,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
     for (const [id, actor] of actors) {
       if (ids.has(id)) continue;
       actors.delete(id);
+      desksUsed.delete(id);
       scene.remove(actor.root);
       release(actor.root);
     }
@@ -465,18 +470,30 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       const z = root.position.z;
       direction.set(player.position.x, player.position.y, player.position.z);
       const jumped = root.position.distanceToSquared(direction) > TELEPORT_DISTANCE ** 2;
-      if (jumped) root.position.copy(direction);
-      else root.position.lerp(direction, blend);
-      // Under a desk the body lies along it, whichever way the hider looks.
       const desk = underDesks.get(player.id);
-      const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
-      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk ? (jumped ? 1 : blend) : isLocal ? 1 : blend);
+      // Others see a hider get down in front of the desk before sliding in, and come out the same way: never through the
+      // desktop. The hider's own view is under the desk at once.
+      if (desk && !isLocal && desksUsed.get(player.id)?.desk !== desk) desksUsed.set(player.id, { desk, from: root.position.clone() });
+      const used = desksUsed.get(player.id);
+      if (used && (desk || actor.tuck)) deskSlide(root.position, used.desk, desk ? used.from : direction, actor.tuck);
+      else {
+        desksUsed.delete(player.id);
+        if (jumped) root.position.copy(direction);
+        else root.position.lerp(direction, blend);
+      }
+      // Under a desk the body lies along it, whichever way the hider looks.
+      const along = desk ?? (actor.tuck > 0.2 ? used?.desk : undefined);
+      const angle = (along ? deskHidingSpot(along).bodyYaw : player.yaw) - root.rotation.y;
+      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (along ? (jumped ? 1 : blend) : isLocal ? 1 : blend);
       actor.crouch = THREE.MathUtils.lerp(actor.crouch, player.sneak && !desk ? 1 : 0, blend);
       // A hider shut in a closed locker keeps their body (the door hides it) but not the name above it.
       for (const child of root.children) if (child.userData.nameplate) {
         child.visible = !concealed.has(player.id);
         child.position.y = NAMEPLATE_HEIGHT * crouched(actor);
       }
+      // Nor their hat, which could come through the door. It is back as soon as the door opens, and stays on under a desk,
+      // where everyone can see them.
+      for (const part of [actor.hat, actor.top]) if (part) part.visible = !!desk || !concealed.has(player.id);
       if (poseUnderDesk(actor, desk?.facing, desk ? deskLook(desk, player) : player, dt)) {
         actor.stride = 0;
         continue;
@@ -492,6 +509,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       poseWalk(actor);
       poseLook(actor, player, isLocal ? 1 : blend);
       if (isLocal) settleOwnBody(actor);
+      else keepClear(actor, jumped ? 1 : 1 - Math.exp(-30 * dt));
     }
     for (const [id, light] of indicators) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);

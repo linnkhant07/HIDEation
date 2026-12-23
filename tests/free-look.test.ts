@@ -18,7 +18,7 @@ it('keeps a look within the limits and leaves the rest alone', () => {
 
 it('turns the head to the look, the shoulders only past the neck, and the legs never', () => {
   for (const body of [0, 2.5]) for (const headYaw of [-FREE_LOOK_YAW, -1.6, -0.6, 0, 0.6, 1.6, FREE_LOOK_YAW]) for (const pitch of [-LOOK_PITCH, 0, 0.5, LOOK_PITCH]) {
-    const avatar = createAvatar('#ffffff');
+    const avatar = createAvatar();
     avatar.root.rotation.y = body;
     poseLook(avatar, { headYaw, pitch }, 1);
     const want = gaze(body + headYaw, pitch);
@@ -30,14 +30,14 @@ it('turns the head to the look, the shoulders only past the neck, and the legs n
     for (const leg of avatar.legs) expect(distance(facingOf(leg.hip), gaze(body, 0)), label).toBeLessThan(0.001);
   }
   // Others see the head ease round rather than snap.
-  const avatar = createAvatar('#ffffff');
+  const avatar = createAvatar();
   poseLook(avatar, { headYaw: 1, pitch: 0 }, 0.25);
   expect(turned(facingOf(avatar.head))).toBeCloseTo(0.25);
 });
 
 it('keeps the first-person camera clear of the player\'s own body, standing or sneaking, wherever they look', () => {
   for (const crouch of [1, SNEAK_HEIGHT]) for (const side of [-1, -0.5, 0, 0.5, 1]) for (const tilt of [-1, 0, 0.5, 1]) {
-    const avatar = createAvatar('#ffffff');
+    const avatar = createAvatar();
     const look = { headYaw: side * FREE_LOOK_YAW, pitch: tilt * LOOK_PITCH };
     avatar.crouch = crouch === 1 ? 0 : 1;
     poseWalk(avatar);

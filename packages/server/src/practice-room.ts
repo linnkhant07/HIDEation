@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
-  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, STORAGE_ITEM_CHANCE, cleanName, distance, facesTarget, limitLook, pickSuit, readInput,
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, STORAGE_ITEM_CHANCE, DEFAULT_LOOK, SUITS, cleanLook, cleanName, distance, facesTarget, limitLook, packLook, pickSuit, readInput, unpackLook,
 } from '@hop/shared';
 import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
@@ -121,7 +121,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.clock.setInterval(() => this.voice.publish(), 100);
   }
 
-  onAuth(_client: Client, options?: { playtestKey?: unknown }) {
+  onAuth(_client: Client, options?: { playtestKey?: unknown; name?: unknown }) {
     const expected = this.playtestKey;
     if (expected) {
       const value = options?.playtestKey;
@@ -130,18 +130,21 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
         throw new ServerError(ErrorCode.AUTH_FAILED, 'Open the private playtest invite link before joining.');
       }
     }
+    if (!cleanName(options?.name)) throw new ServerError(ErrorCode.AUTH_FAILED, 'Fill in your player name first.');
     return true;
   }
 
-  onJoin(client: Client, options?: { name?: unknown }) {
+  onJoin(client: Client, options?: { name?: unknown; look?: unknown }) {
     const occupied = new Set(Array.from(this.state.players.values(), player => player.slot));
     const slot = this.map.spawns.findIndex((_, index) => index < MAX_PLAYERS && !occupied.has(index));
     const spawn = this.map.spawns[slot];
     const character = this.physics.addCharacter(spawn);
-    const suit = pickSuit(Array.from(this.state.players.values(), player => player.suit));
+    const worn = Array.from(this.state.players.values(), player => SUITS.findIndex(({ color }) => color === unpackLook(player.look).outerColor));
+    const suit = SUITS[pickSuit(worn)].color;
+    const look = packLook(cleanLook(options?.look) ?? { ...DEFAULT_LOOK, outerColor: suit, bottomsColor: suit });
     const player = new Player();
     Object.assign(player, {
-      name: cleanName(options?.name) || `Guest ${slot + 1}`, slot, suit, x: spawn.x, y: spawn.y, z: spawn.z,
+      name: cleanName(options?.name), slot, look, x: spawn.x, y: spawn.y, z: spawn.z,
     });
     this.sessions.set(client.sessionId, { character, queue: [], lastSeq: 0 });
     this.state.players.set(client.sessionId, player);

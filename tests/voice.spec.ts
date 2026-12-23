@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { joinRoom, makeRoom } from './menu.js';
 import type { Page } from '@playwright/test';
 
 async function observeAudio(page: Page) {
@@ -47,13 +48,12 @@ test('exchanges microphone audio, drops distant peers, and resumes the same room
     const guest = await other.newPage();
     await Promise.all([observeAudio(page), observeAudio(guest)]);
     await page.goto('/');
-    await page.getByRole('button', { name: 'Create private room' }).click();
+    await makeRoom(page);
     const room = page.getByTestId('room-code');
     await expect(room).toHaveText(/^[A-F0-9]{10}$/);
     const code = (await room.textContent())!;
     await guest.goto('/');
-    await guest.getByLabel('Room code').fill(code);
-    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await joinRoom(guest, code);
     await expect(guest.getByTestId('room-code')).toHaveText(code);
 
     for (const client of [page, guest]) {

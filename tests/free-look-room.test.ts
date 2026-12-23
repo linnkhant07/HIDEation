@@ -22,8 +22,8 @@ it('shows everyone where each player looks, within limits, while they walk the w
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(host, guest);
   await poll(() => guest.state.players.size).toBe(2);
   await poll(() => host.state.players.size).toBe(2);

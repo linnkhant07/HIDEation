@@ -72,8 +72,13 @@ function draw(name: string) {
   return texture;
 }
 
-export async function writeNameTag({ tagCloth }: Pick<Character, 'tagCloth'>, name: string) {
+// The picture of a name, for the caller to use and dispose of.
+export async function nameTexture(name: string) {
   await loadFont();
-  tagCloth.material.map = draw(name);
+  return draw(name);
+}
+
+export async function writeNameTag({ tagCloth }: Pick<Character, 'tagCloth'>, name: string) {
+  tagCloth.material.map = await nameTexture(name);
   tagCloth.material.needsUpdate = true;
 }

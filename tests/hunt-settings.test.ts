@@ -35,7 +35,7 @@ it('starts two- and three-player rooms and only accepts host speed edits before 
   try {
     await server.listen(0, '127.0.0.1');
     const endpoint = `http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`;
-    const options = { huntProtocol: HUNT_PROTOCOL };
+    const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
     const create = async (id?: string) => {
       const client = new Client(endpoint);
       const room = id ? await client.joinById<HuntState>(id, options, HuntState)
@@ -103,7 +103,7 @@ it('lets only the host change the head start and round time, only before a round
   try {
     await server.listen(0, '127.0.0.1');
     const endpoint = `http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`;
-    const options = { huntProtocol: HUNT_PROTOCOL };
+    const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
     const join = async (type: string, id?: string) => {
       const client = new Client(endpoint);
       const room = id ? await client.joinById<HuntState>(id, options, HuntState) : await client.create<HuntState>(type, options, HuntState);

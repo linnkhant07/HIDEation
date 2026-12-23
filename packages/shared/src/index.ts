@@ -16,5 +16,6 @@ export * from './elevators.js';
 export * from './reach.js';
 export * from './look.js';
 export * from './players.js';
+export * from './looks.js';
 
 export type { VoiceIceServer, VoiceMessage, VoiceMode, VoicePeer, VoiceRequest, VoiceSignal } from './voice.js';

@@ -32,7 +32,7 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 
 [Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, three capture modes, and blackout on the fixture and Office Tower.
 
-[Office Tower](docs/OFFICE_TOWER.md): the main map, five floors and a rooftop. Choose it under Room mode. The original map stays available as Test Map.
+[Office Tower](docs/OFFICE_TOWER.md): the main map, five floors and a rooftop. Choose it after Create Private Room or Practice. The original map stays available as Test Map.
 
 [Test Map rooms and walls](docs/OFFICE_MAP.md): every room is enclosed from floor to ceiling. Read it before adding a room.
 
@@ -40,7 +40,7 @@ The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on 
 
 [Desks](docs/DESKS.md): every Office Tower desk has a chair, and players can hide under any desk with H. The hider lies under it for everyone to see, partly screened by the chair.
 
-[Characters](docs/CHARACTER.md): the default character, tracksuit colours, name tags, name rules, and how to add more characters.
+[Characters](docs/CHARACTER.md): customizing on the menu, what a player's look may be, name tags, name rules, and how to add more characters and choices.
 
 [Doors and interaction](docs/DOORS.md): Office Tower rooms have solid doors that anyone can open and close. E and left click share one interaction system.
 

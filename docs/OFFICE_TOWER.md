@@ -18,18 +18,20 @@ The rooftop is an open deck on the roof slab, 20 m up, with the city around it. 
 
 ## The menu picture
 
-The main menu shows the Office Tower from above its south-east corner. It is a saved picture, `packages/client/public/menu-tower.jpg`, not the tower itself: building the tower takes seconds, and the page cannot answer while it builds. After changing how the tower or the city round it looks from outside, run `pnpm menu-picture` and commit the new picture. The script starts its own Vite server on port 5198, draws `packages/client/menu-picture.html` (the camera is `MENU_VIEW` in `src/menu-picture.ts`) at 1600 by 1200 and saves it as a JPEG. The page draws every storey (`createYard`'s `everything`): from that high above the roof, the game would otherwise hide the roof's things as another floor's. The `?fixture` preview still draws its map.
+The menu's map screen shows a picture of each map: `packages/client/public/menu-tower.jpg` is the Office Tower from above its south-east corner, and `menu-test.jpg` is the Test Map's second floor. Run `pnpm menu-picture` after changing how either looks. The script starts its own Vite server on port 5198, draws `packages/client/menu-picture.html` (the cameras are in `src/menu-picture.ts`) at 1600 by 1200 and saves both as JPEGs. The page draws every storey (`createYard`'s `everything`): from that high above the roof, the game would otherwise hide the roof's things as another floor's. The `?fixture` preview still draws its map.
 
 ## Opening each map
 
-Choose the map under **Room mode** in the main menu. Guests join with the room code and get the host's map. The tower takes a few seconds to build in the browser; a loading screen with the map's name, a moving bar and the room code covers the room until its first frame is drawn, then fades out (`main.tsx`). The bar is a CSS transform, so it keeps moving while the build holds up the page.
+Fill in a player name, press **Create Private Room** or **Practice**, and choose the map ([map-menu.tsx](../packages/client/src/map-menu.tsx)). Guests join with the room code and get the host's map. The tower takes a few seconds to build in the browser; a loading screen with the map's name, a moving bar and the room code covers the room until its first frame is drawn, then fades out (`main.tsx`). The bar is a CSS transform, so it keeps moving while the build holds up the page.
 
-| Room mode | Map | Room type |
+| Button | Map | Room type |
 | --- | --- | --- |
-| Test Map practice (default for now) | Test map | `practice` |
-| Test Map match | Test map | `office-hunt` |
-| Office Tower practice | Office Tower | `tower-practice` |
-| Office Tower match | Office Tower | `tower-hunt` |
+| Create Private Room | Office Tower (chosen first) | `tower-hunt` |
+| Create Private Room | Test Map | `office-hunt` |
+| Practice | Office Tower (chosen first) | `tower-practice` |
+| Practice | Test Map | `practice` |
+
+`/?fixture-map` also offers the small Hunt Fixture (`hunt`), for the browser tests. To add a map, give it a picture and a line in `MAPS` in `map-menu.tsx`.
 
 ## Changing a room's name
 

@@ -107,8 +107,8 @@ export type PlayerState = Readonly<{
   id: string;
   name: string;
   slot: number;
-  // The tracksuit they wear: an index into SUITS (players.ts).
-  suit: number;
+  // How they look, packed: read it with unpackLook (looks.ts). Set by the server on joining, and never changed after.
+  look: string;
   position: Vec3;
   yaw: number;
   // How far down the player looks, and how far their view is turned from `yaw`, in radians.

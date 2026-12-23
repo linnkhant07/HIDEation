@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { at, ball, loft, onLoft, sheet, surfaceOf, tube } from './body-shapes';
 import type { Ring } from './body-shapes';
+import { openMouth } from './heads';
 import { piece } from './pieces';
-import type { Head, Paint } from './pieces';
+import type { Head, Mood, Paint } from './pieces';
 
 // Characters modelled on real people. Only the head differs from the default character.
 // Both heads are made the same way from different measurements. His right is +x, his left -x.
@@ -26,7 +27,6 @@ type Design = {
   // The hairline's height at each angle from the forehead, past the ear, to the nape.
   hairline: readonly Point[];
   locks: (lock: Lock) => void;
-  glasses?: Head['glasses'];
 };
 
 function makeHead(design: Design): Head {
@@ -39,11 +39,15 @@ function makeHead(design: Design): Head {
     }
   });
 
-  const face = () => piece(put => {
+  const face = (mood: Mood) => piece(put => {
+    const shocked = mood === 'shocked';
     const { front } = surfaceOf(loft(skull, 28, 3));
     const on = (x: number, y: number, lift: number) => at(x, y, front(x, y) - lift);
     const { eye, brow, nose, mole } = design;
-    const [rx, ry, rz] = eye.size;
+    const [rx, ry, rz] = [eye.size[0], eye.size[1] * (shocked ? 1.3 : 1), eye.size[2]];
+    const open = shocked ? 0.86 : eye.open;
+    const iris = eye.iris.map(size => size * (shocked ? 0.76 : 1)) as [number, number];
+    const pupil = shocked ? 0.76 : 1;
     for (const s of [-1, 1]) {
       // An almond eye: an eyeball between a heavy upper lid and a soft lower one, the outer corner a little higher. It is
       // made round its own middle, then turned and set into the head. `u` runs across it from -1 to 1.
@@ -51,32 +55,35 @@ function makeHead(design: Design): Head {
       const over = (u: number, y: number, size: number) =>
         at(u * rx * size, y * size, -rz * size * Math.sqrt(Math.max(0, 1 - u * u - (y / ry) ** 2)));
       const edge = (u: number) => ry * Math.sqrt(Math.max(0, 1 - u * u)) * 0.995;
-      const upper = (u: number) => ry * (eye.open * (1 - u * u) - 0.02);
-      const lower = (u: number) => -ry * 0.62 * (1 - u * u);
+      const upper = (u: number) => ry * (open * (1 - u * u) - 0.02);
+      const lower = (u: number) => -ry * (shocked ? 0.84 : 0.62) * (1 - u * u);
       const across = (a: number) => (a * 2 - 1) * 0.985;
       const lashes = [0.0026, 0.0046, 0.0044, 0.004, 0.0032, 0.0018];
       const parts: [Paint, THREE.BufferGeometry][] = [
         ['eye', ball(0, 0, 0, rx, ry, rz, 20, 12)],
-        ['iris', ball(0, -0.001, -0.0105, ...eye.iris, 0.0135, 24, 14)],
-        ['pupil', ball(0, -0.001, -0.0172, 0.0145, 0.0165, 0.009, 20, 12)],
+        ['iris', ball(0, -0.001, -0.0105, ...iris, 0.0135, 24, 14)],
+        ['pupil', ball(0, -0.001, -0.0172, 0.0145 * pupil, 0.0165 * pupil, 0.009, 20, 12)],
         ['glint', ball(-0.0075, 0.006, -0.0254, 0.0048, 0.0052, 0.0025, 10, 6)],
         ['lid', sheet((a, b) => over(across(a), lerp(upper(across(a)), edge(across(a)), b), 1.27), 16, 5, true)],
         ['lid', sheet((a, b) => over(across(a), lerp(-edge(across(a)), lower(across(a)), b), 1.2), 16, 5, true)],
-        ['lash', tube([-0.97, -0.6, -0.2, 0.2, 0.6, 0.97].map(u => over(u, upper(u), 1.29)), s > 0 ? [...lashes].reverse() : lashes, { steps: 14 })],
+        ['lash', tube((shocked ? [-0.8, -0.5, -0.17, 0.17, 0.5, 0.8] : [-0.97, -0.6, -0.2, 0.2, 0.6, 0.97]).map(u => over(u, upper(u), 1.29)), s > 0 ? [...lashes].reverse() : lashes, { steps: 14 })],
       ];
       for (const [paint, geometry] of parts) put(paint, geometry.applyMatrix4(set));
-      put('brow', tube(brow.points.map(([x, y]) => on(s * x, y, 0.003)), brow.radii, { around: 8, steps: 12, flat: 0.75 }));
+      put('brow', tube(brow.points.map(([x, y]) => on(s * x, y + (shocked ? 0.021 : 0), 0.003)), brow.radii, { around: 8, steps: 12, flat: 0.75 }));
     }
     const bridge = front(0, -0.055);
     put('nose', ball(0, -0.056, bridge - nose.lift, ...nose.tip), ball(0, -0.028, bridge + 0.0045, 0.0135, 0.036, 0.0125));
     const [wingX, wingY, wingWidth, wingDepth] = nose.wing;
     for (const s of [-1, 1]) put('nose', ball(s * wingX, wingY, bridge + 0.001, wingWidth, 0.0125, wingDepth));
-    // Full lips with a small, calm smile, dipping in the middle of the upper one.
-    const lips = (above: number, width: number, lift: number) => [-1, -0.6, -0.22, 0, 0.22, 0.6, 1].map(t =>
-      on(t * width, -0.119 + t * t * 0.009 + above * (1 - t * t) - (t === 0 && above > 0 ? 0.0018 : 0), lift));
-    put('upperLip', tube(lips(0.0046, 0.044, 0.0005), [0.002, 0.0046, 0.0058, 0.0055, 0.0058, 0.0046, 0.002], { around: 8, steps: 16, flat: 0.95 }));
-    put('lowerLip', tube(lips(-0.0064, 0.04, 0.001), [0.002, 0.0058, 0.0072, 0.0075, 0.0072, 0.0058, 0.002], { around: 8, steps: 16, flat: 0.95 }));
-    put('mouth', tube(lips(-0.0008, 0.049, 0.005), [0.0014, 0.0022, 0.0024, 0.0024, 0.0024, 0.0022, 0.0014], { steps: 16 }));
+    if (shocked) openMouth(put, on, 'lowerLip');
+    else {
+      // Full lips with a small, calm smile, dipping in the middle of the upper one.
+      const lips = (above: number, width: number, lift: number) => [-1, -0.6, -0.22, 0, 0.22, 0.6, 1].map(t =>
+        on(t * width, -0.119 + t * t * 0.009 + above * (1 - t * t) - (t === 0 && above > 0 ? 0.0018 : 0), lift));
+      put('upperLip', tube(lips(0.0046, 0.044, 0.0005), [0.002, 0.0046, 0.0058, 0.0055, 0.0058, 0.0046, 0.002], { around: 8, steps: 16, flat: 0.95 }));
+      put('lowerLip', tube(lips(-0.0064, 0.04, 0.001), [0.002, 0.0058, 0.0072, 0.0075, 0.0072, 0.0058, 0.002], { around: 8, steps: 16, flat: 0.95 }));
+      put('mouth', tube(lips(-0.0008, 0.049, 0.005), [0.0014, 0.0022, 0.0024, 0.0024, 0.0024, 0.0022, 0.0014], { steps: 16 }));
+    }
     put('mole', ball(mole.x, mole.y, front(mole.x, mole.y), mole.size, mole.size, mole.size * 0.75, 8, 6));
   });
 
@@ -108,7 +115,7 @@ function makeHead(design: Design): Head {
     made.geometry.scale(1, 0.25 / made.geometry.boundingBox!.max.y, 1);
     return made;
   };
-  return { colors: design.colors, head, face, hair, glasses: design.glasses };
+  return { colors: design.colors, head, face, hair };
 }
 
 // ---------- LKTY ----------
@@ -162,57 +169,6 @@ export const LKTY = makeHead({
 
 // ---------- AKMK ----------
 
-// Where the glasses' front is at a height and distance from the middle: curved back a little round the face.
-const lensAt = (x: number, y: number) => at(x, y, -0.194 + x * x * 1.6 - y * 0.12);
-const bend = (geometry: THREE.BufferGeometry, forward = 0) => {
-  const place = geometry.attributes.position;
-  for (let i = 0; i < place.count; i++) place.setZ(i, place.getZ(i) + lensAt(place.getX(i), place.getY(i)).z - forward);
-  geometry.deleteAttribute('uv');
-  return geometry;
-};
-// The edge of his left lens and its bridge, as drawn: 479 units are half the glasses' width, and y runs down.
-const UNIT = 0.131 / 479;
-const RIM_WIDTH = 23 * UNIT;
-const drawn = (points: readonly Point[], s = 1) => points.map(([x, y]) => new THREE.Vector2(s * x * UNIT, (232 - y) * UNIT));
-const LENS = [
-  [72, 134], [92, 114], [135, 110], [240, 109], [350, 112], [405, 117], [420, 134], [418, 190], [408, 260],
-  [388, 325], [358, 364], [310, 379], [240, 382], [170, 375], [130, 348], [104, 296], [84, 226], [71, 166],
-];
-const BRIDGE = [[-60, 144], [-30, 139], [0, 137], [30, 139], [60, 144], [60, 167], [30, 162], [0, 160], [-30, 162], [-60, 167]];
-const lensEdge = (s: number, points: number) => new THREE.CatmullRomCurve3(drawn(LENS, s).map(({ x, y }) => at(x, y, 0)), true, 'centripetal')
-  .getPoints(points).slice(0, -1).map(({ x, y }) => new THREE.Vector2(x, y));
-
-// Thick black square glasses with two silver dots at each outer edge.
-const glasses = () => ({
-  frame: piece(put => {
-    // Extruded shapes have no index, so nothing merged with them may have one.
-    const loose = (geometry: THREE.BufferGeometry) => geometry.toNonIndexed();
-    const solid = (shape: THREE.Shape) => put('frame', bend(new THREE.ExtrudeGeometry(shape, {
-      depth: 0.0045, bevelEnabled: true, bevelThickness: 0.0013, bevelSize: 0.0011, bevelOffset: -0.0011, bevelSegments: 3,
-    }), 0.003));
-    for (const s of [-1, 1]) {
-      // The rim is equally thick all round: its outside is the lens's edge moved straight out by one distance.
-      const inside = lensEdge(s, 120);
-      const turn = Math.sign(THREE.ShapeUtils.area(inside));
-      const rim = new THREE.Shape(inside.map((point, i) => {
-        const way = inside[(i + 1) % inside.length].clone().sub(inside.at(i - 1)!).normalize();
-        return new THREE.Vector2(point.x + way.y * turn * RIM_WIDTH, point.y - way.x * turn * RIM_WIDTH);
-      }));
-      rim.holes.push(new THREE.Path(inside));
-      solid(rim);
-      // The arms, back over the ears.
-      const arm = [[0.1205, 0.0245, -0.1685], [0.1295, 0.0245, -0.164], [0.139, 0.024, -0.136], [0.157, 0.022, -0.079], [0.169, 0.019, -0.024], [0.172, 0.008, 0.01]];
-      put('frame', loose(tube(arm.map(([x, y, z]) => at(s * x, y, z)), [0.0062, 0.0066, 0.0064, 0.0058, 0.0052, 0.004],
-        { around: 10, steps: 20, flat: 0.45, up: at(s, 0, 0) })));
-      for (const { x, y } of drawn([[431, 140], [431, 158]], s)) put('metal', loose(ball(x, y, lensAt(x, y).z - 0.0043, 0.0012, 0.0012, 0.0006, 10, 6)));
-    }
-    solid(new THREE.Shape(drawn(BRIDGE)));
-  }),
-  lenses: piece(put => {
-    for (const s of [-1, 1]) put('lens', bend(new THREE.ShapeGeometry(new THREE.Shape(lensEdge(s, 60)))));
-  }),
-});
-
 export const AKMK = makeHead({
   colors: {
     skin: '#f0c6ab', hair: '#101116', iris: '#3a2418',
@@ -237,7 +193,6 @@ export const AKMK = makeHead({
     [0, 0.14], [0.45, 0.134], [0.75, 0.108], [0.98, 0.06], [1.14, 0.01], [1.26, -0.035], [1.38, -0.035],
     [1.47, 0.024], [1.84, 0.024], [2.0, -0.035], [2.25, -0.105], [2.65, -0.13], [3.2, -0.135],
   ],
-  glasses,
   locks: lock => {
     // Parted on his left (-x). The top lifts off the part and sweeps over to his right in separate strands.
     const big = [0.016, 0.034, 0.037, 0.028, 0.003], fine = [0.008, 0.019, 0.022, 0.016, 0.0015];

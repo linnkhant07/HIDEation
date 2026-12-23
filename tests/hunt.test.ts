@@ -58,7 +58,7 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
     await server.listen(0, '127.0.0.1');
     const { port } = transport.server!.address() as AddressInfo;
     const endpoint = `http://127.0.0.1:${port}`;
-    const options = { huntProtocol: HUNT_PROTOCOL };
+    const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
     const first = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
     connections.push(first);
     await expect(new Client(endpoint).joinById(first.roomId)).rejects.toThrow();

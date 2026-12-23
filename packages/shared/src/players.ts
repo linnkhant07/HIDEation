@@ -1,4 +1,4 @@
-// Who a player is to everyone else: the name they typed and the tracksuit they wear. The server owns both.
+// Who a player is to everyone else: the name they typed and the tracksuit colours there are. How they look is in looks.ts.
 
 // Names are drawn on the back of the character, so they are short and use only what its lettering has.
 export const MAX_NAME = 12;
@@ -9,7 +9,7 @@ export const nameSoFar = (typed: string) => typed.replace(/[^A-Za-z0-9 ._'-]/g, 
 // The name a player gets from what a client sent, or '' when nothing usable is left.
 export const cleanName = (sent: unknown) => (typeof sent === 'string' ? nameSoFar(sent).trim() : '');
 
-// `suit` in PlayerState is an index into this list. There are more than MAX_PLAYERS, so everyone in a room differs.
+// Colours for the jacket and the trousers. There are more than MAX_PLAYERS, so everyone who has not chosen a look differs.
 export const SUITS = [
   { name: 'Green', color: '#1f9a48' },
   { name: 'Red', color: '#d3222c' },
@@ -20,7 +20,8 @@ export const SUITS = [
   { name: 'Black', color: '#24262b' },
 ] as const;
 
-// A suit nobody in the room wears yet. `random` is from 0 up to 1.
+// The index of a suit nobody in the room wears yet, for a player who has not chosen. Players who choose may wear the same.
+// `random` is from 0 up to 1.
 export function pickSuit(worn: Iterable<number>, random = Math.random()): number {
   const taken = new Set(worn);
   const free = SUITS.map((_, index) => index).filter(index => !taken.has(index));

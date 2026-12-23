@@ -50,11 +50,11 @@ const bag = (room: Seat) => Object.fromEntries(room.state.bags.get(room.sessionI
 
 it('shares locker doors and contents between players, gives each item to one player once, and checks reach', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
   rooms.push(host);
   const guests = [];
   for (let i = 0; i < 5; i++) {
-    const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+    const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
     rooms.push(guest);
     guests.push(guest);
   }
@@ -105,7 +105,7 @@ it('lets both match teams search lockers and starts every round with fresh locke
   const endpoint = await start({
     huntMap: HUNT_MAP, huntRules: { headStartSeconds: 0, huntSeconds: 60 }, huntRandomIndex: () => 0,
   });
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
   const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   rooms.push(host, other);

@@ -2,12 +2,11 @@ import { beforeAll, expect, it } from 'vitest';
 import {
   CAPTURE_RANGE, CHAIR_REACH, INTERACT_DISTANCE, OFFICE_MAP, deskBody, deskCavity, distance, deskExitSpots, deskHidingSpot, deskLook, deskReach, DESK_LOOK, facesTarget,
 } from '@hop/shared';
-import type { Box, DeskSpec, Vec3 } from '@hop/shared';
+import type { Box, DeskSpec, PlayerLook, Vec3 } from '@hop/shared';
 import { LobbyPhysics, initializePhysics } from '@hop/shared/physics';
 import { createAimWorld } from '../packages/client/src/aim.js';
 import { NECK_LIMIT, avatarPoints, bodyInView, createAvatar, eyesOf, facingOf, setTuck } from '../packages/client/src/avatar.js';
-import { CHARACTERS } from '../packages/client/src/character.js';
-import type { CharacterName } from '../packages/client/src/character.js';
+import { EVERY_HEAD } from './heads.js';
 import { deskPose } from '../packages/client/src/camera.js';
 import { yawToward } from './facing.js';
 
@@ -26,8 +25,8 @@ beforeAll(async () => {
 });
 
 // The hider lying under `desk`, looking straight out of it or where `look` says.
-function posed(desk: DeskSpec, look = { yaw: deskHidingSpot(desk).lookYaw, pitch: 0 }, character?: CharacterName) {
-  const avatar = createAvatar('#ffffff', character);
+function posed(desk: DeskSpec, look = { yaw: deskHidingSpot(desk).lookYaw, pitch: 0 }, wearer?: PlayerLook) {
+  const avatar = createAvatar(wearer);
   const { feet, bodyYaw } = deskHidingSpot(desk);
   avatar.root.position.set(feet.x, feet.y, feet.z);
   avatar.root.rotation.y = bodyYaw;
@@ -36,8 +35,8 @@ function posed(desk: DeskSpec, look = { yaw: deskHidingSpot(desk).lookYaw, pitch
   return avatar;
 }
 // Every vertex of that body, in the world.
-const posedBody = (desk: DeskSpec, look?: { yaw: number; pitch: number }, character?: CharacterName): Vec3[] =>
-  avatarPoints(posed(desk, look, character));
+const posedBody = (desk: DeskSpec, look?: { yaw: number; pitch: number }, wearer?: PlayerLook): Vec3[] =>
+  avatarPoints(posed(desk, look, wearer));
 
 it('gives every desk on every floor a chair, with 12 workstations in each third-floor room', () => {
   expect(DESKS).toHaveLength(68);
@@ -144,21 +143,21 @@ it('turns the hider to face out of the desk, with the head following where they 
   }
 });
 
-it('fits every character under the tightest desks, wherever they turn their head', () => {
+it('fits every character, hairstyle, face and pair of glasses under the tightest desks, wherever they turn their head', () => {
   const room = (desk: DeskSpec, axis: 'x' | 'y' | 'z') => deskCavity(desk).size[axis];
   const tightest = (['x', 'y', 'z'] as const).map(axis => DESKS.reduce((a, b) => (room(a, axis) <= room(b, axis) ? a : b)));
-  for (const name of Object.keys(CHARACTERS) as CharacterName[]) for (const desk of new Set(tightest)) {
+  for (const [name, wearer] of EVERY_HEAD) for (const desk of new Set(tightest)) {
     const { center, size } = deskCavity(desk);
     for (const turn of [-1, 0, 1]) for (const tilt of [-1, 0, 1]) {
       const look = { yaw: deskHidingSpot(desk).lookYaw + turn * DESK_LOOK.yaw, pitch: tilt * DESK_LOOK.pitch };
-      const body = posedBody(desk, look, name);
+      const body = posedBody(desk, look, wearer);
       for (const axis of ['x', 'y', 'z'] as const) {
         const furthest = body.reduce((most, point) => Math.max(most, Math.abs(point[axis] - center[axis])), 0);
         expect(furthest, `${name} ${desk.id} ${turn} ${tilt} ${axis}`).toBeLessThan(size[axis] / 2);
       }
     }
   }
-});
+}, 60_000);
 
 it('stops a hider looking further round than a neck turns, measured from the open side of their own desk', () => {
   for (const desk of [DESKS.find(entry => entry.facing === 1)!, DESKS.find(entry => entry.facing === -1)!]) {
