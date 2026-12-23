@@ -46,7 +46,7 @@ export const FLOOR_3_CAMERAS: readonly CameraAnchor[] = [
 ];
 
 export function furnishFloor3(out: Parts) {
-  const f = furnish(3, out);
+  const f = furnish(3, out, { detail: true });
   const { desk, locker, smallLockers } = f;
   const [WOOD, DARK] = ['#6b4a32', '#4a3628'];
 
@@ -55,14 +55,18 @@ export function furnishFloor3(out: Parts) {
   f.rug(6, 3.4, 4, 2.6, '#6b2e2e');
   f.sofa(11.5, 0.6, 2.4, 'n', '#5a3c2a');
   f.table(11.5, 1.9, 1.2, 0.6, DARK, 0.42);
-  f.solid('armchair', 9.6, 2, 0.8, 0.8, 0.45, '#7a5a4a');
+  f.armchair(9.6, 2, 'w', '#7a5a4a');
+  f.border(6, 3.4, 4, 2.6);
   f.meeting(7.6, 7.4, 2, 1, 2, WOOD);
-  f.shelves(13.6, 2.2, 2.4, 'z', 2.1, WOOD);
-  f.cabinet(13.6, 8, 0.5, 1.6, 1, DARK);
+  f.shelves(13.6, 2.2, 2.4, 'z', 2.1, WOOD, { room: NAMES.director, front: 'w' });
+  f.sideboard(13.6, 8, 0.5, 1.6, 1, DARK, { room: NAMES.director, front: 'w', drinks: true });
   locker(1, 9.85, -1);
   f.plant(12.9, 9.4);
   f.plant(0.6, 0.6);
   f.drawn('globe', 9.6, 7.9, 0.36, 0.36, 0.45, 0.85, '#3d6f8a');
+  for (const [y, w] of [[0.5, 0.37], [0.64, 0.376]] as const) f.drawn('globe-land', 9.6 + (y - 0.55) * 0.3, 7.9, w - 0.1, 0.372, y, y + 0.11, '#4f864b');
+  f.drawn('globe-ring', 9.6, 7.9, 0.46, 0.46, 0.63, 0.655, '#b9a06a');
+  f.drawn('globe-pin', 9.6, 7.9, 0.04, 0.04, 0.85, 0.91, '#b9a06a');
   f.solid('globe-stand', 9.6, 7.9, 0.3, 0.3, 0.45, DARK);
 
   // Assistant office: three desks outside the director's door.
@@ -70,11 +74,11 @@ export function furnishFloor3(out: Parts) {
   desk(NAMES.assistant, 18.4, 2.2, 1, { screens: 2 });
   desk(NAMES.assistant, 16, 7.6, -1);
   locker(14.6, 9.85, -1);
-  f.cabinet(19.6, 8, 0.5, 1.2, 1.1);
+  f.cabinet(19.6, 8, 0.5, 1.2, 1.1, undefined, { room: NAMES.assistant, front: 'w' });
   f.plant(19.5, 0.5);
 
   // Law library: tall bookcases in rows, and two reading desks.
-  for (const x of [21.5, 23.3, 25.1]) f.shelves(x, 2.3, 3.4, 'z', 2.3, WOOD);
+  for (const x of [21.5, 23.3, 25.1]) f.shelves(x, 2.3, 3.4, 'z', 2.3, WOOD, { room: NAMES.lawLibrary, front: 'w', back: true });
   desk(NAMES.lawLibrary, 22.1, 7.4, -1, { color: DARK });
   desk(NAMES.lawLibrary, 25, 7.4, -1, { color: DARK });
   locker(26.4, 0.15, 1);
@@ -84,7 +88,7 @@ export function furnishFloor3(out: Parts) {
   for (const x of [1.4, 3.4, 5.4]) f.shelves(x, 14.5, 4, 'z');
   locker(0.6, 10.15, 1);
   locker(6.8, 17.85, -1);
-  f.cabinet(7.6, 11.4, 0.5, 1.4);
+  f.cabinet(7.6, 11.4, 0.5, 1.4, 1.3, undefined, { room: NAMES.documents, front: 'w' });
   f.crate(7.4, 12.95, 0.6, 0.7);
   f.crate(0.6, 17.4, 0.7, 0.9);
 
@@ -93,15 +97,15 @@ export function furnishFloor3(out: Parts) {
   f.sofa(12.5, 12.4, 2.4, 'n', '#5a3c2a');
   f.sofa(12.5, 15.6, 2.4, 's', '#5a3c2a');
   f.table(12.5, 14, 1.2, 0.6, DARK, 0.42);
-  f.cabinet(16.6, 11.4, 0.5, 1.6, 1, DARK);
-  f.drawn('decanter', 16.6, 11, 0.12, 0.12, 1, 1.26, '#c79a2b');
+  f.sideboard(16.6, 11.4, 0.5, 1.6, 1, DARK, { room: NAMES.execLounge, front: 'w', drinks: true });
+  f.border(12.5, 14, 3.6, 3.8);
   locker(9, 17.85, -1);
   f.plant(16.4, 17.4);
   f.plant(8.6, 10.6);
 
   // Conference suite: one long table under the windows' light.
   f.meeting(51.5, 3.4, 6, 1.4, 5, DARK);
-  f.cabinet(45, 6.6, 1.6, 0.5, 0.8, WOOD);
+  f.sideboard(45, 6.6, 1.6, 0.5, 0.8, WOOD, { room: NAMES.conferenceSuite, front: 'n' });
   f.plant(43.6, 0.6);
   f.plant(59.4, 6.4);
   f.plant(59.4, 0.6);
@@ -110,17 +114,18 @@ export function furnishFloor3(out: Parts) {
   desk(NAMES.partner1, 47, 10.4, -1, { width: 2, color: DARK, screens: 2 });
   desk(NAMES.partner1, 45, 13.4, 1, { color: WOOD });
   locker(50.4, 14.85, -1);
-  f.shelves(50.6, 8.6, 1.6, 'z', 2.1, WOOD);
+  f.shelves(50.6, 8.6, 1.6, 'z', 2.1, WOOD, { room: NAMES.partner1, front: 'w' });
   f.plant(43.6, 7.6);
   desk(NAMES.partner2, 56.5, 10.6, -1, { width: 2, color: DARK, screens: 2 });
   desk(NAMES.partner2, 58.2, 14, 1, { color: WOOD });
   locker(59.4, 7.15, 1);
   f.rug(56.5, 11.4, 3.4, 2.4, '#5b6f86');
+  f.border(56.5, 11.4, 3.4, 2.4);
   f.sofa(53, 8.6, 1.8, 'n', '#7a5a4a');
 
   // Meeting rooms 3A and 3B, behind glass.
   f.meeting(22.4, 17.5, 1.1, 2.4, 2, WOOD);
-  f.cabinet(20.45, 17.5, 0.5, 1.4, 0.8, WOOD);
+  f.sideboard(20.45, 17.5, 0.5, 1.4, 0.8, WOOD, { room: NAMES.meeting3A, front: 'e', doors: 3 });
   f.plant(27.4, 15.6);
   f.meeting(36.5, 19, 3.2, 1.2, 3, WOOD);
   locker(33, 15.15, 1);
@@ -129,7 +134,17 @@ export function furnishFloor3(out: Parts) {
   // The glass boardroom: one long table for fourteen.
   f.meeting(29.5, 27.5, 9, 1.8, 7, DARK);
   f.rug(29.5, 27.5, 10.6, 3.6, '#3e4a5a');
-  f.cabinet(30, 31.6, 2, 0.5, 0.8, WOOD);
+  f.border(29.5, 27.5, 10.6, 3.6);
+  f.sideboard(30, 31.6, 2, 0.5, 0.8, WOOD, { room: NAMES.boardroom, front: 'n' });
+  // A name card and a microphone at every seat, a leather runner down the middle and a conference phone.
+  for (let i = 0; i < 7; i++) for (const s of [-1, 1]) {
+    const x = 29.5 + ((i + 0.5) / 7 - 0.5) * 9 - 0.26;
+    f.drawn('name-card', x, 27.5 + s * 0.52, 0.2, 0.05, 0.75, 0.83, '#f7f6f0');
+    f.drawn('microphone-foot', x, 27.5 + s * 0.38, 0.09, 0.09, 0.75, 0.77, '#22262a');
+    f.drawn('microphone', x, 27.5 + s * 0.38, 0.02, 0.02, 0.77, 0.97, '#22262a');
+  }
+  f.drawn('runner', 29.5, 27.5, 8.4, 0.34, 0.75, 0.756, '#6b2e2e');
+  for (const x of [27.6, 31.4]) { f.drawn('table-phone', x, 27.5, 0.3, 0.22, 0.756, 0.8, '#22262a'); f.drawn('table-phone-light', x, 27.5, 0.05, 0.05, 0.8, 0.806, '#5fd38a', 'glow'); }
   f.board(37, 23.15, 'n', 1.4, '#8fb9c9', 'glow');
   for (const [x, z] of [[21.6, 23.6], [37.4, 31.4], [21.6, 31.4], [37.4, 25.4]]) f.plant(x, z);
 
@@ -143,13 +158,14 @@ export function furnishFloor3(out: Parts) {
   desk(NAMES.financeDirector, 5, 25, 1, { width: 2, color: DARK, screens: 2 });
   desk(NAMES.financeDirector, 2.2, 29, -1, { color: WOOD });
   locker(9.4, 23.15, 1);
-  f.cabinet(3, 23.45, 1.6, 0.5, 1, DARK);
+  f.sideboard(3, 23.45, 1.6, 0.5, 1, DARK, { room: NAMES.financeDirector, front: 's' });
   f.rug(5, 26, 3.4, 2.2, '#6b2e2e');
+  f.border(5, 26, 3.4, 2.2);
   f.plant(9.5, 30.4);
   desk(NAMES.opsDirector, 5, 37.4, -1, { width: 2, color: DARK, screens: 2 });
   desk(NAMES.opsDirector, 2.2, 33.6, 1, { color: WOOD });
   locker(9.4, 39.85, -1);
-  f.cabinet(0.4, 36.4, 0.5, 1.6, 1, DARK);
+  f.sideboard(0.4, 36.4, 0.5, 1.6, 1, DARK, { room: NAMES.opsDirector, front: 'e' });
   f.plant(0.6, 31.6);
 
   // Washrooms, with marble walls.
@@ -162,8 +178,9 @@ export function furnishFloor3(out: Parts) {
 
   // Waiting lounge, open to the gallery and to office support.
   f.sofa(17.5, 39.4, 3, 's', '#4f6d7a');
-  f.solid('armchair', 15, 37.6, 0.8, 0.8, 0.45, '#7a5a4a');
-  f.solid('armchair', 20, 37.6, 0.8, 0.8, 0.45, '#7a5a4a');
+  f.armchair(15, 37.6, 'w', '#7a5a4a');
+  f.armchair(20, 37.6, 'e', '#7a5a4a');
+  f.border(17.5, 38.2, 4.4, 2.6);
   f.table(17.5, 37.8, 1.4, 0.6, WOOD, 0.42);
   f.drawn('magazines', 17.2, 37.8, 0.3, 0.22, 0.42, 0.46, '#b5483c');
   f.rug(17.5, 38.2, 4.4, 2.6, '#7d4b44');
@@ -177,13 +194,17 @@ export function furnishFloor3(out: Parts) {
   f.plant(29.5, 35.5);
 
   // Pantry.
-  f.solid('counter', 34, 39.5, 4, 0.7, 0.9, '#b7a68d');
+  f.kitchen(34, 39.5, 4, 0.7, 0.9, '#b7a68d', { room: NAMES.pantry, front: 'n' });
+  f.drawn('tap', 35, 39.74, 0.05, 0.05, 0.94, 1.2, '#7d868b');
+  f.drawn('coffee-spout', 32.6, 39.27, 0.14, 0.06, 1.14, 1.2, '#8f9ba0');
+  f.drawn('coffee-light', 32.6, 39.294, 0.2, 0.012, 1.26, 1.31, '#7fb4c9', 'glow');
+  f.drawn('coffee-cup', 32.6, 39.24, 0.08, 0.08, 0.94, 1.03, '#f2efe6');
   f.drawn('counter-top', 34, 39.49, 4.04, 0.74, 0.9, 0.94, '#4f5358');
   f.drawn('coffee', 32.6, 39.5, 0.34, 0.4, 0.94, 1.36, '#2c3237');
   f.drawn('kettle', 33.4, 39.5, 0.22, 0.22, 0.94, 1.2, '#c79a2b');
   f.drawn('sink', 35, 39.5, 0.55, 0.42, 0.935, 0.95, '#8f9ba0');
   for (let i = 0; i < 4; i++) f.drawn('cup', 35.35 + i * 0.16, 39.5, 0.08, 0.08, 0.94, 1.04, ['#f2efe6', '#3d8a57', '#f2efe6', '#2f6f9f'][i]);
-  f.solid('fridge', 36.6, 39.42, 0.75, 0.75, 1.9, '#dfe3e4');
+  f.fridge(36.6, 39.42, 0.75, 0.75, 1.9, { room: NAMES.pantry, front: 'n' });
   f.meeting(34, 35.6, 1.6, 0.9, 2, WOOD);
   locker(34, 32.15, 1);
   f.cooler(31.2, 39.4);
@@ -201,7 +222,8 @@ export function furnishFloor3(out: Parts) {
   f.rug(56.5, 23, 3.6, 2.4, '#5b6f86');
   desk(NAMES.guest, 57.8, 29.4, -1, { color: WOOD });
   locker(59.4, 25.8, -1);
-  f.cabinet(51.4, 22.5, 0.5, 1.6, 1, DARK);
+  f.sideboard(51.4, 22.5, 0.5, 1.6, 1, DARK, { room: NAMES.guest, front: 'e', drinks: true });
+  f.border(56.5, 23, 3.6, 2.4);
   f.plant(59.5, 21.6);
   f.plant(51.6, 30.4);
 
@@ -214,11 +236,20 @@ export function furnishFloor3(out: Parts) {
 
   // The gallery: a long runner, sculptures on plinths and benches, well clear of every door.
   f.rug(30, 12.5, 22, 1.6, '#6b2e2e');
+  f.border(30, 12.5, 22, 1.6);
   for (const x of [21.5, 29.5, 39.5]) {
     f.solid('plinth', x, 12.5, 0.6, 0.6, 1, '#e9e4da');
-    f.drawn('sculpture', x, 12.5, 0.3, 0.3, 1, 1.6, x === 29.5 ? '#8a6a3a' : '#5d666e');
+    f.drawn('plinth-foot', x, 12.5, 0.68, 0.68, 0, 0.1, '#cfc8ba');
+    f.drawn('plinth-cap', x, 12.5, 0.66, 0.66, 0.95, 1.005, '#cfc8ba');
+    f.drawn('plaque', x, 12.206, 0.22, 0.02, 0.7, 0.82, '#b9a06a');
+    // Three different sculptures: stacked bronze blocks, a bust, and a column of steel plates.
+    const bits: readonly (readonly [number, number, number, number, number, number])[] = x === 29.5
+      ? [[0, 0, 0.3, 0.2, 0, 0.18], [0, 0, 0.12, 0.12, 0.18, 0.28], [0, 0, 0.22, 0.24, 0.28, 0.58], [0, -0.13, 0.05, 0.05, 0.38, 0.45], [0, 0.02, 0.25, 0.26, 0.5, 0.63]]
+      : x === 21.5 ? [[0, 0, 0.34, 0.34, 0, 0.14], [0.04, 0.03, 0.26, 0.26, 0.14, 0.32], [-0.04, 0, 0.3, 0.18, 0.32, 0.44], [0.03, -0.02, 0.14, 0.2, 0.44, 0.68]]
+      : [[0, 0, 0.08, 0.08, 0, 0.7], [0, 0, 0.36, 0.12, 0.1, 0.16], [0, 0, 0.12, 0.36, 0.26, 0.32], [0, 0, 0.32, 0.1, 0.42, 0.48], [0, 0, 0.1, 0.28, 0.58, 0.64]];
+    for (const [dx, dz, w, d, from, to] of bits) f.drawn('sculpture', x + dx, 12.5 + dz, w, d, 1.005 + from, 1.005 + to, x === 29.5 ? '#8a6a3a' : x === 21.5 ? '#a2673f' : '#5d666e');
   }
-  for (const x of [25.5, 33.5]) f.solid('bench', x, 14.6, 1.8, 0.45, 0.45, DARK);
+  for (const x of [25.5, 33.5]) { f.solid('bench', x, 14.6, 1.8, 0.45, 0.45, DARK); f.drawn('bench-pad', x, 14.6, 1.7, 0.4, 0.45, 0.5, '#8a3f3a'); }
   f.plant(17.6, 10.6);
   f.plant(42.5, 0.5);
   f.plant(31.4, 9.4);

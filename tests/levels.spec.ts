@@ -11,6 +11,7 @@ import { joinRoom, makeRoom, practiceCode } from './menu.js';
 // up there is covered by the elevator test. `piece` is something only that level has, `desk` a desk with a drawer.
 const LEVELS = [
   { level: 2, piece: 'Filing Room Filing Cabinet', desk: 'Cubicle Hall Desk' },
+  { level: 3, piece: 'Law Library Bookcase', desk: 'Law Library Desk' },
 ];
 
 const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;

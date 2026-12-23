@@ -1,6 +1,6 @@
 # Drawers and cabinets
 
-Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope) **and floor 2** (plan for floors 2 to 5 and the rooftop approved by Ark on 2026-12-23). A floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
+Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope) **and floors 2 and 3** (plan for floors 2 to 5 and the rooftop approved by Ark on 2026-12-23). A floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
 
 Drawers and cabinet doors on Office Building furniture can be opened and closed with E or left click, the same way as doors and lockers. Some of them hold an item, which can be picked up the same way as from a locker. Every player in the room sees the same drawers open and the same items. Hiding under desks and in lockers with H works exactly as it does now.
 
@@ -131,6 +131,10 @@ Two pieces moved so their drawers and doors open clear: the Archive filing cabin
 ## Floor 2
 
 194 things open on floor 2: a drawer under each of the 66 desks, 86 filing-cabinet drawers, the Break Kitchen's and the Breakout Lounge snack bar's counters (13 doors and 13 drawers), two fridge doors, 8 cupboard doors (a wall cupboard over each counter, and the washroom's), and doors in the Meeting Room 2A and 2B sideboards and the Manager Office bookcase. New detail: papers pinned to the cubicle screens, labels on the bins, and poufs. Nothing moved.
+
+## Floor 3
+
+88 things open on floor 3: a drawer under each of the 22 desks, 21 bookcase doors (Director Suite, Partner Office 1 and the three Law Library rows), 18 sideboard doors (the Executive Lounge's drinks cabinet, the meeting rooms and the directors' offices), 11 filing-cabinet drawers, the Pantry counter (7 doors and 7 drawers), and its two fridge doors. New detail: books on both sides of the Law Library rows, armchairs, rug borders, a globe, three different sculptures in the Gallery, bench pads, name cards and microphones in the Boardroom, and a coffee machine. Nothing moved. The Director Suite bookcase is divided into four columns, not five, and the Meeting Room 3A sideboard into three doors, so that every door opens clear of the seats beside it.
 
 ## Details
 

@@ -76,6 +76,7 @@ describe('drawer and cabinet rules', () => {
 const LEVELS: { level: number; name: string; pieces: Record<string, number> }[] = [
   { level: 1, name: 'floor 1', pieces: { desk: 34, filing: 78, sideboard: 8, kitchen: 16, fridge: 2, cupboard: 6, bookcase: 2 } },
   { level: 2, name: 'floor 2', pieces: { desk: 66, filing: 86, sideboard: 4, kitchen: 26, fridge: 2, cupboard: 8, bookcase: 2 } },
+  { level: 3, name: 'floor 3', pieces: { desk: 22, filing: 11, sideboard: 18, kitchen: 14, fridge: 2, bookcase: 21 } },
 ];
 const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;
 const near = (level: number) => (box: Pick<Box, 'center' | 'size'>) => box.center.y + box.size.y / 2 > floorY(level) - 0.5 && box.center.y - box.size.y / 2 < floorY(level) + 3.6;
