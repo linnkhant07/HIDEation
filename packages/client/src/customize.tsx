@@ -210,11 +210,16 @@ type Extra = keyof typeof EXTRAS;
 const TALL: readonly string[] = ['Top hat', 'Party hat'];
 const DEFAULTS = ['MALE', 'FEMALE'] as const;
 const isDefault = (name: PlayerLook['character']): name is (typeof DEFAULTS)[number] => (DEFAULTS as readonly string[]).includes(name);
-// Picking a character replaces the whole head and nothing else. Their own glasses go on when none are worn.
-const wearing = (look: PlayerLook, name: PlayerLook['character']): PlayerLook => {
-  const usual = look.glasses === 'None' && USUAL_GLASSES[name];
-  return { ...look, ...DEFAULT_HEADS[isDefault(name) ? name : 'MALE'], character: name, ...(usual && { glasses: usual, frameColor: DEFAULT_LOOK.frameColor }) };
-};
+const { hat, mask, neckwear, gloves, wrist, hatColor, maskColor, neckwearColor, glovesColor, wristColor, frameColor } = DEFAULT_LOOK;
+const NO_ACCESSORIES = { hat, mask, neckwear, gloves, wrist, hatColor, maskColor, neckwearColor, glovesColor, wristColor, frameColor };
+// Picking a character replaces the head and takes off every accessory but the glasses they are known by. Clothes and shoes stay.
+const readyMade = (look: PlayerLook, name: PlayerLook['character']): PlayerLook =>
+  ({ ...look, ...NO_ACCESSORIES, ...DEFAULT_HEADS[isDefault(name) ? name : 'MALE'], character: name, glasses: USUAL_GLASSES[name] ?? 'None' });
+// An own head starts as a default one and keeps what is worn, except glasses that belong to the character it replaces.
+const startOwn = (look: PlayerLook): PlayerLook => ({
+  ...look, ...DEFAULT_HEADS[look.character === 'FEMALE' ? 'FEMALE' : 'MALE'], character: 'OWN',
+  ...(look.glasses === USUAL_GLASSES[look.character] && { glasses: 'None', frameColor: DEFAULT_LOOK.frameColor }),
+});
 
 // Metal suits the thin glasses and black the rest, until the player chooses a frame color.
 const usualFrame = (glasses: PlayerLook['glasses']) => (glasses === 'Aviator' ? '#b9bcc2' : DEFAULT_LOOK.frameColor);
@@ -347,7 +352,7 @@ export function Customize({ name, onName, stage, look, onChange, onSave, onBack,
     return <>{choices('Style', field, field)}{usual && colors('Color', `${field}Color`, usual)}</>;
   };
   const character = (name: 'MALE' | 'FEMALE' | 'LKTY' | 'AKMK') => (
-    <Choice key={name} stage={stage} label={name} look={wearing(look, name)} shot="card" on={look.character === name} onPick={() => { if (look.character !== name) set(wearing(look, name)); }} />
+    <Choice key={name} stage={stage} label={name} look={readyMade(look, name)} shot="card" on={look.character === name} onPick={() => { if (look.character !== name) set(readyMade(look, name)); }} />
   );
 
   return (
@@ -374,7 +379,7 @@ export function Customize({ name, onName, stage, look, onChange, onSave, onBack,
         </div>
         {tab === 'Head' && <div className="look-tabs">
           <button type="button" aria-pressed={!ownHead} onClick={() => go(() => setOwnHead(false))}>{ICONS.Characters}Characters</button>
-          <button type="button" aria-pressed={ownHead} onClick={() => { setOwnHead(true); set(look.character === 'OWN' ? {} : { ...DEFAULT_HEADS[look.character === 'FEMALE' ? 'FEMALE' : 'MALE'], character: 'OWN' }); }}>{ICONS.Customize}Customize</button>
+          <button type="button" aria-pressed={ownHead} onClick={() => { setOwnHead(true); set(look.character === 'OWN' ? {} : startOwn(look)); }}>{ICONS.Customize}Customize</button>
         </div>}
         {tab === 'Head' && ownHead && <div className="look-parts">
           {PARTS.map(name => <button key={name} type="button" aria-pressed={part === name} onClick={() => go(() => setPart(name))}>{name}</button>)}

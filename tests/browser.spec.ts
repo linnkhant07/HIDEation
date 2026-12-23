@@ -112,6 +112,43 @@ test('customizes the character, keeps it for next time, and shows it to the othe
   }
 });
 
+test('switching characters resets the head and accessories and keeps the clothes', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const pick = (name: string) => page.locator('.look-options').getByRole('button', { name, exact: true }).click();
+  const saved = async () => {
+    await press('Save');
+    return page.evaluate(() => JSON.parse(localStorage.getItem('hop.look')!) as Record<string, string>);
+  };
+  await press('Customize Character');
+  await press('Tops');
+  await press('Outer Layer');
+  await pick('Hoodie');
+  await press('Bottoms');
+  await pick('Jeans');
+  await press('Feet');
+  await press('Shoes');
+  await pick('Boots');
+  const clothes = { outer: 'Hoodie', outerColor: '#939fba', bottoms: 'Jeans', bottomsColor: '#34557f', footwear: 'Boots', shoes: '#8a5a33' };
+  for (const next of ['LKTY', 'MALE', 'FEMALE']) {
+    await press('Accessories');
+    await press('Hats');
+    await pick('Crown');
+    await press('Head');
+    await pick('AKMK');
+    expect(await saved()).toMatchObject({ ...clothes, character: 'AKMK', glasses: 'Square', hat: 'None' });
+    await press('Customize Character');
+    await pick(next);
+    expect(await saved()).toMatchObject({ ...clothes, character: next, glasses: 'None', hat: 'None' });
+    await press('Customize Character');
+  }
+  // His glasses do not stay on an own head either.
+  await pick('AKMK');
+  await press('Customize');
+  expect(await saved()).toMatchObject({ ...clothes, character: 'OWN', glasses: 'None' });
+});
+
 test('renders the map fixture without opening a multiplayer connection', async ({ page }, info) => {
   const sockets: string[] = [];
   page.on('websocket', socket => sockets.push(socket.url()));
