@@ -2,7 +2,7 @@
 
 Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope). Floors 2 to 5 get it one at a time: a floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
 
-Drawers and cabinet doors on Office Tower furniture can be opened and closed with E or left click, the same way as doors and lockers. Some of them hold an item, which can be picked up the same way as from a locker. Every player in the room sees the same drawers open and the same items. Hiding under desks and in lockers with H works exactly as it does now.
+Drawers and cabinet doors on Office Building furniture can be opened and closed with E or left click, the same way as doors and lockers. Some of them hold an item, which can be picked up the same way as from a locker. Every player in the room sees the same drawers open and the same items. Hiding under desks and in lockers with H works exactly as it does now.
 
 ## How it plays
 
@@ -105,7 +105,7 @@ Same shape as `LockerSystem`, without hiding:
 - Room: `storage-room.test.ts`: open and close; refused while moving, out of reach, behind a wall, or while under a desk; two players pressing at once end in one state everyone sees; pickup once, second pickup refused; round start shuts and refills; late join sees the current state; reconnect keeps the bag.
 - Hiding: hide under a desk and leave with H with its drawer shut and with it open; locker hiding tests unchanged and passing.
 - Map: every drawer and door, shut and open, touches its furniture, stays out of walls, doors and door swings, windows and the glass entrance (`tower-windows.test.ts`), desk cavities, locker fronts and exit spots; every item rolled fits.
-- Browser: the Office Tower test opens a drawer. Two-player check: both see the same drawer open and the same item, and the item is gone for both after one picks it up.
+- Browser: the Office Building test opens a drawer. Two-player check: both see the same drawer open and the same item, and the item is gone for both after one picks it up.
 
 ## Floor 1
 

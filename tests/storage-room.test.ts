@@ -10,6 +10,7 @@ import {
 import type { Box, DeskRequest, DeskSpec, MapDefinition, StoragePickup, StorageRequest, StorageSpec, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, faceAway } from './facing.js';
 
@@ -42,7 +43,7 @@ afterEach(async () => {
 
 async function start(options: Parameters<typeof createServer>[0] = {}) {
   // Everything that can hold an item holds one, and the first fitting item type is rolled.
-  const instance = await createServer({ handleSignals: false, lockerItemChance: 0, storageItemChance: 1, lockerRandom: () => 0, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, lockerItemChance: 0, storageItemChance: 1, lockerRandom: () => 0, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -208,7 +209,7 @@ it('shuts every drawer and rolls new contents when a match round starts', async 
   await delay(STORAGE_ANIMATION_MS);
   pickup(host, spec);
   await poll(() => drawer().item).toBe('');
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, guest);
   await poll(() => host.state.round.phase).not.toBe('waiting');
   await poll(() => drawer().open).toBe(false);
   expect(drawer().by).toBe('');

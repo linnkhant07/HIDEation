@@ -26,7 +26,7 @@ Players choose how they look on the main menu. Ark owns the design. The two defa
 2. The server passes it through `cleanLook`. A missing or unknown value becomes MALE's; it is never an error. The colors in `MIXED_COLORS` may be any `#rrggbb` color, in lower case.
 3. `look` in `PlayerState` is that look packed into one short text (`packLook`). Read it with `unpackLook`. It is set on joining and never changes after that. It replaced `suit`.
 
-`HUNT_PROTOCOL` went from 3 to 4 with this, and to 5 with the five characters added on 2026-12-23, so match rooms turn older clients away with the usual "update" message. Adding a field or a choice changes the packed text: raise it again.
+`HUNT_PROTOCOL` went from 3 to 4 with this, and to 5 with the five characters added on 2026-12-23, so match rooms turn older clients away with the usual "update" message. (It is 6 since the [lobby](LOBBY.md) was added and the name-tag and water capture modes removed the same day.) Adding a field or a choice changes the packed text: raise it again.
 
 ## Fairness
 

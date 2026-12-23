@@ -1,6 +1,6 @@
 # Desks and hiding under them
 
-Every desk in Office Tower is a workstation with a chair, and any player can hide under one. That covers 68 desks: 12 in each of the four Floor 3 rooms (301–304), 4 in the Floor 1 open area, 8 in the Floor 2 open area, and one in each office (101–104 and 201–204). The jail's CCTV monitor desk is not one of them. Ark owns the desk layout, the pose and the client. Linn reviews the server rules and synchronized state.
+Every desk in Office Building is a workstation with a chair, and any player can hide under one. That covers 68 desks: 12 in each of the four Floor 3 rooms (301–304), 4 in the Floor 1 open area, 8 in the Floor 2 open area, and one in each office (101–104 and 201–204). The jail's CCTV monitor desk is not one of them. Ark owns the desk layout, the pose and the client. Linn reviews the server rules and synchronized state.
 
 ## How it plays
 
@@ -66,7 +66,3 @@ In a map file, call `workstation({ id, label, x, floor, z, width, depth, facing 
   - a round start frees the desk;
   - a seeker can hide too.
 - `pnpm test:e2e` walks to a Floor 1 desk, hides with H, checks the player can't walk, pushes the view past every limit, with and without Left Alt, and has a second player look from in front and from behind. It then leaves with H and takes screenshots of each step.
-
-## Known gaps
-
-- **The splash prompt ignores obstacles.** In water blaster mode, the screen offers to splash any hider in range and straight ahead, even behind a wall or a desk panel, and the server then refuses. That can give a hider away. Tags need the center dot on the hider, so they do not have this problem.

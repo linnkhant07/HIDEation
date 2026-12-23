@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { MapPlan, PlanMark } from '@hop/shared';
+import type { MapPlan, PlanDrawing, PlanMark } from '@hop/shared';
 import { drawnTexture } from './images';
 
 // ---------- Floor plans on the walls ----------
@@ -24,7 +24,9 @@ const HEADER = '#1f2a36';
 const MARK = { locker: '#3d6fb6', camera: '#2b2f36', exit: '#2f8a4c', here: '#d9412f' } as const;
 const KEY: readonly [PlanMark['kind'], string][] = [['locker', 'Big locker'], ['camera', 'Camera'], ['exit', 'Exit'], ['here', 'You are here']];
 
-function drawPlan(plan: MapPlan, pen: CanvasRenderingContext2D, width: number, height: number) {
+export const PLAN_PIXELS = { width: PIXELS, height: 1085 };
+// Also draws the menu's floor plans (map-menu.tsx).
+export function drawPlan(plan: PlanDrawing, pen: CanvasRenderingContext2D, width: number, height: number) {
   const pad = 34;
   const header = 92;
   const scale = Math.min((width - 2 * pad) / plan.size.x, (height - header - pad - 14) / plan.size.z);
@@ -78,7 +80,7 @@ function drawPlan(plan: MapPlan, pen: CanvasRenderingContext2D, width: number, h
   }
   pen.strokeStyle = WALLS;
   pen.lineWidth = 3;
-  for (const { rect: [x0, z0, x1, z1] } of plan.rooms) pen.strokeRect(px(x0), pz(z0), (x1 - x0) * scale, (z1 - z0) * scale);
+  for (const { open, rect: [x0, z0, x1, z1] } of plan.rooms) if (!open) pen.strokeRect(px(x0), pz(z0), (x1 - x0) * scale, (z1 - z0) * scale);
   pen.lineWidth = 6;
   pen.strokeRect(px(0), pz(0), plan.size.x * scale, plan.size.z * scale);
 

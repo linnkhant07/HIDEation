@@ -35,7 +35,7 @@ export const HUNT_FIXTURE: HuntMap = {
   },
   // The cell's open front: jailed players stay inside.
   barriers: [solid('cell-front', 5, 1, 2.2, 2.4, 2, 0.1)],
-  seekerSpawns: [-3, -4, -5, -6].map(x => at(x, 0.05, 4)),
+  seekerSpawns: [-3, -4, -5, -6, -2].map(x => at(x, 0.05, 4)),
   jailSpawn: at(5, 0.05, 3),
   rescue: at(5, 1, 1.8),
   release: at(5, 0.05, 0),

@@ -7,6 +7,7 @@ import { DOOR_OPEN_ANGLE, HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAY
 import type { Box, DoorRequest, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, faceAway, nextSeq } from './facing.js';
 
@@ -40,7 +41,7 @@ afterEach(async () => {
 });
 
 async function start(options: Parameters<typeof createServer>[0]) {
-  const instance = await createServer({ handleSignals: false, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -142,7 +143,7 @@ it('lets both teams use doors when free to act, and closes every door for a new 
   toggle(host, HUNT_DOOR.id);
   await poll(() => door(other, HUNT_DOOR.id)?.open).toBe(true);
 
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other);
   await poll(() => host.state.round.phase).toBe('head-start');
   await poll(() => door(host, HUNT_DOOR.id)).toMatchObject({ open: false, angle: 0 });
   const seeker = [host, other].find(room => room.state.round.participants.get(room.sessionId)?.team === 'seeker')!;

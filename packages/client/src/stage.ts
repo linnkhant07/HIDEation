@@ -14,6 +14,8 @@ export type StageView = 'caught' | 'studio';
 // What a little picture shows: the height it is centred on, how much height fits in it, how far the character is turned
 // from facing the viewer, how far above that height it is seen from, and how far to the wearer's right its middle is.
 const SHOTS = {
+  // Head and shoulders, for the round pictures in the lobby.
+  lobby: { y: 1.44, height: 0.72, turn: 0.12, above: 0.2 },
   card: { y: 1.45, height: 0.486, turn: 0.12 },
   hair: { y: 1.47, height: 0.46, turn: 0.35 },
   mohawk: { y: 1.505, height: 0.56, turn: 0.6 },
@@ -224,13 +226,18 @@ export function createStage(host: HTMLElement) {
   function draw() {
     frame = 0;
     const { clientWidth: width, clientHeight: height } = host;
-    if (!wanted || !width || !height) return;
+    if (!width || !height) return;
     // As many pictures as fit in a frame, and the rest in the next ones.
     const start = performance.now();
     for (const [canvas, { look, shot }] of pictures) {
       pictures.delete(canvas);
       drawPicture(canvas, look, shot);
       if (performance.now() - start > 10) break;
+    }
+    // The lobby shows only pictures.
+    if (!wanted) {
+      if (pictures.size) redraw();
+      return;
     }
     dress();
     const { scene, camera: view, fov, narrowest } = sets[wanted.view]!;

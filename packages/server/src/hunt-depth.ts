@@ -1,6 +1,5 @@
-import { randomInt } from 'node:crypto';
-import { CAPTURE_RANGE, INTERACT_DISTANCE, POWER_NAMES, SIM_HZ, TEAM_POWERS, distance, facesTarget, waterAim } from '@hop/shared';
-import type { CaptureMode, DepthNotice, DepthProfile, HuntMap, Power, Station, Vec3 } from '@hop/shared';
+import { INTERACT_DISTANCE, POWER_NAMES, SIM_HZ, TAG_RANGE, TEAM_POWERS, distance, facesTarget } from '@hop/shared';
+import type { DepthNotice, DepthProfile, HuntMap, Power, Station, Vec3 } from '@hop/shared';
 import type { HuntRoundState, HuntState } from '@hop/shared/hunt-state';
 
 type Profile = { tools: Map<Power, number>; usedStations: Set<string>; near: boolean; last: string; listening: boolean };
@@ -8,15 +7,10 @@ type Send = (id: string, type: 'depth' | 'notice', value: DepthProfile | DepthNo
 
 const ACTIVE_COOLDOWN = 3 * SIM_HZ;
 const MAX_TOOL_STACK = 2;
-const CAPTURE_COOLDOWNS: Readonly<Record<CaptureMode, number>> = {
-  tag: 0, 'name-tag': SIM_HZ, water: Math.ceil(SIM_HZ * 0.65),
-};
 
 export class HuntDepth {
   private profiles = new Map<string, Profile>();
-  private captureReady = new Map<string, number>();
   private nextCaptureNotice = new Map<string, number>();
-  private codes = new Map<string, string>();
   private nextTool = new Map<string, number>();
 
   constructor(private state: HuntState, private map: HuntMap, private send: Send,
@@ -37,28 +31,19 @@ export class HuntDepth {
 
   leave(id: string) {
     this.profiles.delete(id);
-    this.captureReady.delete(id);
     this.nextCaptureNotice.delete(id);
     this.nextTool.delete(id);
-    this.codes.delete(id);
     this.publishAll();
   }
 
   reset() {
-    this.captureReady.clear();
     this.nextCaptureNotice.clear();
     this.nextTool.clear();
-    this.codes.clear();
-    let code = randomInt(1_000, 10_000);
     for (const [id, profile] of this.profiles) {
       profile.tools.clear();
       profile.usedStations.clear();
       profile.near = false;
       this.cancelPuzzle(id);
-      if (this.round.participants.get(id)?.team === 'hider') {
-        this.codes.set(id, String(code));
-        code = code === 9999 ? 1000 : code + 1;
-      }
     }
     this.publishAll();
   }
@@ -94,7 +79,7 @@ export class HuntDepth {
     this.publishAll();
   }
 
-  captureAllowed(id: string, target: string, mode: CaptureMode, code: unknown): boolean {
+  captureAllowed(id: string, target: string): boolean {
     const from = this.state.players.get(id);
     const to = this.state.players.get(target);
     const seeker = this.round.participants.get(id);
@@ -102,27 +87,20 @@ export class HuntDepth {
     if (!from || !to || this.round.phase !== 'hunting' || seeker?.team !== 'seeker' || seeker.status !== 'active' ||
         seeker.stunnedUntilTick > this.round.tick || hider?.team !== 'hider' || hider.status !== 'active') return false;
 
-    const range = CAPTURE_RANGE[mode];
-    if ((this.captureReady.get(id) ?? 0) > this.round.tick) return this.captureMiss(id, 'Capture is cooling down.');
     const body = this.body(target, to);
     const chest = this.body(id, from)[0];
-    if (!body.some(point => distance(chest, point) <= range)) return this.captureMiss(id, 'Move closer to capture.');
-    const exposed = body.filter(point => this.canReach(id, point, range));
+    if (!body.some(point => distance(chest, point) <= TAG_RANGE)) return this.captureMiss(id, 'Move closer to capture.');
+    const exposed = body.filter(point => this.canReach(id, point, TAG_RANGE));
     if (this.concealed(id) || this.concealed(target) || !exposed.length) {
       return this.captureMiss(id, 'Capture blocked. Clear the line of sight.');
     }
     if (hider.protectedUntilTick > this.round.tick) return this.captureMiss(id, 'That hider is briefly protected.');
 
-    this.captureReady.set(id, this.round.tick + CAPTURE_COOLDOWNS[mode]);
-    if (mode === 'name-tag' && (typeof code !== 'string' || code !== this.codes.get(target))) {
-      return this.captureMiss(id, 'The name-tag code did not match.');
-    }
     // The seeker's own game requires the center dot on the hider. The server cannot see the dot, so it checks that the
     // seeker at least faces them.
-    if (mode === 'tag' && !exposed.some(point => facesTarget(chest, from.yaw, point))) {
+    if (!exposed.some(point => facesTarget(chest, from.yaw, point))) {
       return this.captureMiss(id, 'Face the hider to tag.');
     }
-    if (mode === 'water' && !exposed.some(point => waterAim(from.yaw, from, point))) return this.captureMiss(id, 'Water shot missed.');
     return true;
   }
 
@@ -231,13 +209,6 @@ export class HuntDepth {
         .filter(([otherId, other]) => otherId !== id && other.team === 'hider' &&
           other.status !== 'escaped' && this.count(otherId, 'radio') > 0)
         .map(([otherId, other]) => ({ id: otherId, jailed: other.status === 'jailed' })) : [],
-      codes: this.round.phase === 'hunting' && this.round.captureMode === 'name-tag' &&
-        player?.team === 'seeker' && player.status === 'active' && player.stunnedUntilTick <= this.round.tick
-        ? Array.from(this.codes).filter(([otherId]) => {
-          const other = this.round.participants.get(otherId);
-          const to = this.state.players.get(otherId);
-          return other?.status === 'active' && to && this.body(otherId, to).some(point => this.canReach(id, point, CAPTURE_RANGE['name-tag']));
-        }).map(([otherId, code]) => ({ id: otherId, code })) : [],
     };
     const serialized = JSON.stringify(snapshot);
     if (profile.last === serialized) return;

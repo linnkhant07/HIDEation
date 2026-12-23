@@ -1,6 +1,6 @@
 # Sprint 3A voice and private playtesting
 
-Choose **Join voice** in an Office Tower or fixture room and grant microphone access. The microphone starts only after this action. **Mute mic** stops sending audio and **Leave voice** closes the audio connections.
+Choose **Join voice** in an Office Building or fixture room and grant microphone access. The microphone starts only after this action. **Mute mic** stops sending audio and **Leave voice** closes the audio connections.
 
 - Proximity voice fades up to 9 m and cuts across a height difference of 1.75 m. Free players and prisoners have separate proximity groups.
 - During a hunt, hiders can earn a radio through a puzzle. Choose **Use radio** to transmit to equipped hiders only, including between jail and the rest of the map. Equipped hiders can receive radio calls while using proximity voice. Seekers have no radio access. Escaped players and seekers during the head start are outside the hunt's voice routes.

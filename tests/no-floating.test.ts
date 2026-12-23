@@ -9,7 +9,7 @@ const holds = ({ center, size }: Box, p: Vec3) => (['x', 'y', 'z'] as const).eve
 // Each map's building: walls, floors, ceilings, stairs and shafts. Everything else has to touch them, or touch something
 // that does.
 const MAPS: [string, MapDefinition, RegExp][] = [
-  ['Office Tower', TOWER_MAP, /^(f\d-(wall|over)-|ground|slab|roof|outer|stairs|elevator)/],
+  ['Office Building', TOWER_MAP, /^(f\d-(wall|over)-|ground|slab|roof|outer|stairs|elevator)/],
   ['Test Map', OFFICE_MAP, /^(floor-1|f\d-slab|roof|outer|wall|.*-wall|.*shaft|stair-)/i],
 ];
 

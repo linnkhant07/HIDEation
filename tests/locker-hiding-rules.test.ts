@@ -42,7 +42,7 @@ function rig(chance = 0) {
 }
 
 describe('which lockers can be hidden in', () => {
-  it('marks only large standing lockers as hideable, all 8 in the Office Tower, and none of the locker wall', () => {
+  it('marks only large standing lockers as hideable, all 8 in the Office Building, and none of the locker wall', () => {
     expect(LARGE.hideable).toBe(true);
     expect(SMALL.hideable).toBeFalsy();
     const hideable = LOCKERS.filter(locker => locker.hideable);

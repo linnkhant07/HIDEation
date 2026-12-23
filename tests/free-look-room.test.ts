@@ -18,7 +18,7 @@ afterEach(async () => {
 const poll = <T>(read: () => T) => expect.poll(read, { interval: 20, timeout: 4000 });
 
 it('shows everyone where each player looks, within limits, while they walk the way their body faces', async () => {
-  const instance = await createServer({ handleSignals: false, lockerItemChance: 0 });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, lockerItemChance: 0 });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;

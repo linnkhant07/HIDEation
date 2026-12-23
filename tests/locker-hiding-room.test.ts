@@ -10,6 +10,7 @@ import {
 import type { LockerRequest, LockerSpec, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, nextSeq } from './facing.js';
 
@@ -46,7 +47,7 @@ afterEach(async () => {
 });
 
 async function start(options: Parameters<typeof createServer>[0]) {
-  const instance = await createServer({ handleSignals: false, lockerItemChance: 0, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, lockerItemChance: 0, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -216,7 +217,7 @@ it('hides seekers too, protects a hider behind a closed door, and lets a seeker 
   await poll(() => slot(other, HUNT_LOCKER.locker).occupant).toBe(host.sessionId);
 
   // Starting the round moves everyone to their spawns and frees the locker.
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other);
   await poll(() => host.state.round.phase).toBe('head-start');
   await poll(() => slot(other, HUNT_LOCKER.locker).occupant).toBe('');
   const seeker = [host, other].find(room => room.state.round.participants.get(room.sessionId)?.team === 'seeker')!;

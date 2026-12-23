@@ -6,12 +6,14 @@ const host = process.env.HOST ?? '0.0.0.0';
 const seekerSetting = process.env.HOP_SEEKERS;
 const lockerSetting = process.env.HOP_LOCKER_ITEM_CHANCE;
 const storageSetting = process.env.HOP_STORAGE_ITEM_CHANCE;
+const seatSetting = process.env.HOP_PRACTICE_SEATS;
 const { server } = await createServer({
   serveClient: process.env.HOP_SERVE_CLIENT === '1',
   playtestKey: process.env.HOP_PLAYTEST_KEY,
   huntRules: seekerSetting === undefined ? undefined : { seekers: Number(seekerSetting) },
   lockerItemChance: lockerSetting === undefined ? undefined : Number(lockerSetting),
   storageItemChance: storageSetting === undefined ? undefined : Number(storageSetting),
+  practiceSeats: seatSetting === undefined ? undefined : Number(seatSetting),
 });
 await server.listen(port, host);
 console.log(`HOP listening on http://${host}:${port}`);

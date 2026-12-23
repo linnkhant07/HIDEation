@@ -1,5 +1,5 @@
 import type { HuntMap } from './hunt.js';
-import type { Box, MapDefinition, Vec3 } from './contracts.js';
+import type { Box, MapDefinition, PlanDrawing, PlanMark, Vec3 } from './contracts.js';
 import { LOCKER_COLORS, lockerCabinet, lockerGrid } from './lockers.js';
 import type { LockerSpec } from './lockers.js';
 import { DOOR_HEIGHT, doorway, doorwayBarrier } from './doors.js';
@@ -437,7 +437,7 @@ export const OFFICE_MAP: MapDefinition = {
 
 export const OFFICE_HUNT_MAP: HuntMap = {
   ...OFFICE_MAP,
-  seekerSpawns: [-14, -11, -9, -6].map(x => position(x, 0.06, 9)),
+  seekerSpawns: [-14, -11, -9, -6, -12.5].map(x => position(x, 0.06, 9)),
   jailSpawn: position(-8, 0.06, 0.5),
   // Beside the jail's south door, clear of its swing: the door opens outward when pushed from inside the jail.
   rescue: position(-9.3, 1, 5.7),
@@ -457,3 +457,46 @@ export const OFFICE_HUNT_MAP: HuntMap = {
     { id: 'south', position: position(0, 1, 13.1) },
   ],
 };
+
+// ---------- Floor plans, for the menu's map screen ----------
+//
+// Made from the rooms, doors, stairs, lockers, cameras and exits above, in plan metres from the north-west corner.
+
+const PLAN_SIZE = { x: 40, z: 30 };
+const planRect = (x0: number, z0: number, x1: number, z1: number): [number, number, number, number] =>
+  [x0 + PLAN_SIZE.x / 2, z0 + PLAN_SIZE.z / 2, x1 + PLAN_SIZE.x / 2, z1 + PLAN_SIZE.z / 2];
+const SHELL_LOOK: Record<string, { name: string; kind: string }> = { jail: { name: 'Jail', kind: 'jail' }, 'locker-room': { name: 'Locker Room', kind: 'locker' } };
+// The stairs on each floor, from `near` to `far` out from the middle: up from floor 1, both flights on floor 2, down from 3.
+const PLAN_STAIRS = [[15.9, 18.9], [12.9, 18.9], [12.9, 15.9]];
+// Desks out in the open.
+const PLAN_DESKS = [planRect(4.8, -2.3, 10.7, 2.9), planRect(-7.2, -2.3, 7.2, 3.4)];
+
+export const OFFICE_FLOOR_PLANS: readonly PlanDrawing[] = PLAN_STAIRS.map(([near, far], index) => {
+  const y0 = FLOOR_Y[index + 1];
+  const here = ({ y }: Vec3) => y > y0 - 0.5 && y < y0 + STOREY - 0.5;
+  const mark = (kind: PlanMark['kind'], { x, z }: Vec3): PlanMark => ({ kind, x: x + PLAN_SIZE.x / 2, z: z + PLAN_SIZE.z / 2 });
+  return {
+    level: String(index + 1),
+    title: `Floor ${index + 1}`,
+    size: PLAN_SIZE,
+    rooms: [
+      ...PLAN_DESKS.slice(index, index + 1).map(rect => ({ name: 'Open Desks', kind: 'open', rect, open: true })),
+      ...ROOM_SHELLS.filter(({ floor }) => floor === y0).map(({ id, cx, cz, w, d }) => ({
+        ...(SHELL_LOOK[id] ?? { name: `Room ${id.slice(1)}`, kind: 'office' }), rect: planRect(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2),
+      })),
+      { name: 'West Stairs', kind: 'stairs', rect: planRect(-far, -2.4, -near, 9.6) },
+      { name: 'East Stairs', kind: 'stairs', rect: planRect(near, -2.4, far, 9.6) },
+      { name: 'Elevators', kind: 'lift', rect: planRect(SHAFT_HOLE.x0, SHAFT_HOLE.z0, SHAFT_HOLE.x1, SHAFT_HOLE.z1) },
+    ],
+    // A room's north and south doors are in walls along x, its east and west ones in walls along z (see `room`).
+    ways: DOORS.filter(({ center }) => here(center)).map(({ id, center, width }) => {
+      const { x, z } = mark('here', center);
+      return /-[ns]-door$/.test(id) ? { axis: 'x', line: z, center: x, width, door: true } : { axis: 'z', line: x, center: z, width, door: true };
+    }),
+    marks: [
+      ...LOCKERS.filter(({ hideable, front }) => hideable && here(front)).map(({ front }) => mark('locker', front)),
+      ...CAMERAS.filter(({ position: at }) => here(at)).map(({ position: at }) => mark('camera', at)),
+      ...OFFICE_HUNT_MAP.exits.filter(({ position: at }) => here(at)).map(({ position: at }) => mark('exit', at)),
+    ],
+  };
+});

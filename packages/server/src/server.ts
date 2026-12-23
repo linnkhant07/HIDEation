@@ -4,7 +4,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import {
-  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, STORAGE_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_HUNT_SEEKERS, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM, validateMap,
+  DEFAULT_HUNT_RULES, DEFAULT_MAP, HUNT_FIXTURE, LOCKER_ITEM_CHANCE, STORAGE_ITEM_CHANCE, HUNT_ROOM, MAX_PLAYERS, MAX_TEAM, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM, validateMap,
 } from '@hop/shared';
 import type { HuntMap, HuntRules, MapDefinition } from '@hop/shared';
 import { initializePhysics } from '@hop/shared/physics';
@@ -23,6 +23,7 @@ export async function createServer({
   storageItemChance,
   lockerRandom,
   reconnectSeconds = 25,
+  practiceSeats = 1,
   playtestKey,
 }: {
   serveClient?: boolean;
@@ -37,10 +38,12 @@ export async function createServer({
   storageItemChance?: number;
   lockerRandom?: () => number;
   reconnectSeconds?: number;
+  // Practice is for one player. Tests open more places in it (HOP_PRACTICE_SEATS).
+  practiceSeats?: number;
   playtestKey?: string;
 } = {}) {
   const rules: HuntRules = { ...DEFAULT_HUNT_RULES, ...huntRules };
-  // Office Tower is five floors, so it starts with a longer head start and round. Timers given to the server still win,
+  // Office Building is five floors, so it starts with a longer head start and round. Timers given to the server still win,
   // and the host can change both in the lobby.
   const towerRules: HuntRules = { ...rules, ...TOWER_HUNT_TIMES, ...pickTimers(huntRules) };
   const errors = [
@@ -55,6 +58,7 @@ export async function createServer({
   if (playtestKey !== undefined && !/^[A-Za-z0-9_-]{24,128}$/.test(playtestKey)) {
     errors.push('HOP_PLAYTEST_KEY must contain 24 to 128 URL-safe characters.');
   }
+  if (!Number.isInteger(practiceSeats) || practiceSeats < 1 || practiceSeats > MAX_PLAYERS) errors.push(`Practice needs 1 to ${MAX_PLAYERS} places.`);
   if (errors.length) throw new Error(errors.join('\n'));
   const chance = lockerItemChance ?? LOCKER_ITEM_CHANCE;
   const storageChance = storageItemChance ?? STORAGE_ITEM_CHANCE;
@@ -73,6 +77,7 @@ export async function createServer({
   });
   for (const [name, layout] of [[ROOM_TYPE, map], [TOWER_ROOM, TOWER_MAP]] as const) {
     server.define(name, class extends PracticeRoom {
+      override maxClients = practiceSeats;
       protected override map = layout;
       protected override puzzleRandom = puzzleRandomIndex;
       protected override lockerChance = chance;
@@ -98,7 +103,7 @@ export async function createServer({
   return { server, transport };
 }
 
-// Office Tower's own head start and round: 45 seconds and 15 minutes.
+// Office Building's own head start and round: 45 seconds and 15 minutes.
 const TOWER_HUNT_TIMES = { headStartSeconds: 45, huntSeconds: 15 * 60 } as const;
 const pickTimers = (rules: Partial<HuntRules> = {}): Partial<HuntRules> => Object.fromEntries(
   (['headStartSeconds', 'huntSeconds'] as const).filter(key => rules[key] !== undefined).map(key => [key, rules[key]]));
@@ -108,14 +113,14 @@ function validateHunt(map: HuntMap, rules: HuntRules): string[] {
   const errors = validateMap({ ...map, spawns: starts });
   if (map.spawns.length < MAX_PLAYERS) errors.push(`Hunt needs ${MAX_PLAYERS} lobby spawns.`);
   const validCount = (value: number, max: number) => Number.isInteger(value) && value > 0 && value <= max;
-  if (map.seekerSpawns.length < MAX_HUNT_SEEKERS || (rules.seekers !== 0 && !validCount(rules.seekers, MAX_HUNT_SEEKERS))) {
-    errors.push('Hunt needs two seeker spawns and an automatic or supported seeker count.');
+  if (map.seekerSpawns.length < MAX_TEAM || (rules.seekers !== 0 && !validCount(rules.seekers, MAX_TEAM))) {
+    errors.push(`Hunt needs ${MAX_TEAM} seeker spawns and an automatic or supported seeker count.`);
   }
   if (!validCount(rules.itemsPerRound, map.itemSpawns.length) ||
       !validCount(rules.openExits, map.exits.length) || map.exits.length < 2) {
     errors.push('Hunt needs enough item and exit anchors to fill its configured round.');
   }
-  const durations = [rules.headStartSeconds, rules.huntSeconds, rules.protectionSeconds];
+  const durations = [rules.headStartSeconds, rules.huntSeconds, rules.protectionSeconds, rules.loadSeconds, rules.resultSeconds];
   if (durations.some(value => !Number.isFinite(value) || value < 0 || value > 3600) || rules.huntSeconds <= 0) {
     errors.push('Hunt timers must be finite and between 0 and 3600 seconds. The hunt timer must be positive.');
   }

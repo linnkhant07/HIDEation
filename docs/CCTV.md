@@ -1,6 +1,6 @@
 # CCTV
 
-Office Tower has four security cameras and one CCTV monitor. The monitor stands against the west wall of the first-floor jail. CCTV is only reachable by walking up to the monitor and pressing E or left click: there is no menu button, keyboard shortcut or remote access. Ark owns the camera and monitor placement and the jail layout. Linn reviews the server rules, physics and synchronized state.
+Office Building has four security cameras and one CCTV monitor. The monitor stands against the west wall of the first-floor jail. CCTV is only reachable by walking up to the monitor and pressing E or left click: there is no menu button, keyboard shortcut or remote access. Ark owns the camera and monitor placement and the jail layout. Linn reviews the server rules, physics and synchronized state.
 
 ## Using it
 

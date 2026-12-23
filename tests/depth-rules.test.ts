@@ -99,8 +99,8 @@ it('validates team and range, grants once per station, keeps tools private and e
   expect(messages.get('seeker')?.some(message => /second life/.test(message.text))).toBe(false);
 });
 
-it('keeps scan coordinates and radio peers private and gates capture attempts', () => {
-  const { state, depth, profiles, messages, wall } = rig();
+it('keeps scan coordinates and radio peers private', () => {
+  const { state, depth, profiles, messages } = rig();
   depth.grant('seeker', 'scan', 'snapshot');
   depth.use('seeker', 'snapshot', 'hider');
   expect(messages.get('seeker')?.at(-1)?.pin?.position).toEqual({ x: 0, y: 0, z: 0 });
@@ -120,30 +120,12 @@ it('keeps scan coordinates and radio peers private and gates capture attempts', 
 
   // CCTV is no longer a remote tool: it is only reachable at a monitor (tests/cctv.test.ts).
   expect(profiles.get('seeker')).not.toHaveProperty('cameras');
-  state.round.captureMode = 'name-tag';
-  depth.publishAll();
-  const code = profiles.get('seeker')?.codes.find(value => value.id === 'hider')?.code;
-  expect(code).toMatch(/^\d{4}$/);
-  expect(profiles.get('hider')?.codes).toEqual([]);
-  expect(depth.captureAllowed('seeker', 'hider', 'name-tag', 'wrong')).toBe(false);
-  expect(depth.captureAllowed('seeker', 'hider', 'name-tag', code)).toBe(false);
-  state.round.tick += SIM_HZ;
-  expect(depth.captureAllowed('seeker', 'hider', 'name-tag', code)).toBe(true);
-  state.round.tick += SIM_HZ;
-  state.players.get('seeker')!.yaw = Math.PI;
-  expect(depth.captureAllowed('seeker', 'hider', 'water', undefined)).toBe(false);
-  state.round.tick += SIM_HZ;
-  state.players.get('seeker')!.yaw = 0;
-  expect(depth.captureAllowed('seeker', 'hider', 'water', undefined)).toBe(true);
-  state.round.tick += SIM_HZ;
-  wall();
-  expect(depth.captureAllowed('seeker', 'hider', 'water', undefined)).toBe(false);
 });
 
 it('tags only a hider the seeker faces, up close', () => {
   const { state, depth, messages } = rig();
   const seeker = state.players.get('seeker')!;
-  const tag = () => depth.captureAllowed('seeker', 'hider', 'tag', undefined);
+  const tag = () => depth.captureAllowed('seeker', 'hider');
   // The hider is 1 m away toward -z, which is yaw 0.
   for (const yaw of [Math.PI, Math.PI / 2, -Math.PI / 2]) {
     seeker.yaw = yaw;
@@ -157,10 +139,10 @@ it('tags only a hider the seeker faces, up close', () => {
   expect(tag()).toBe(false);
 });
 
-it('privately distinguishes range, a blocked capture, and a capture cooldown', () => {
+it('privately distinguishes range, a blocked capture, and brief protection', () => {
   const { state, depth, messages, wall } = rig();
   const seeker = state.players.get('seeker')!;
-  const attempt = () => depth.captureAllowed('seeker', 'hider', 'water', undefined);
+  const attempt = () => depth.captureAllowed('seeker', 'hider');
   const feedback = () => messages.get('seeker')!.at(-1)?.text;
   seeker.z = 9;
   expect(attempt()).toBe(false);
@@ -168,8 +150,9 @@ it('privately distinguishes range, a blocked capture, and a capture cooldown', (
   seeker.z = 1;
   state.round.tick += SIM_HZ;
   expect(attempt()).toBe(true);
+  state.round.participants.get('hider')!.protectedUntilTick = state.round.tick + 1;
   expect(attempt()).toBe(false);
-  expect(feedback()).toBe('Capture is cooling down.');
+  expect(feedback()).toBe('That hider is briefly protected.');
   state.round.tick += SIM_HZ;
   wall();
   expect(attempt()).toBe(false);

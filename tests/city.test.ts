@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLAN_D, PLAN_W, TOWER_PLANS, TOWER_ROOF_Y, floorY, towerOuterWindows } from '@hop/shared';
 import { RING, beforeTheBuildings, cityParts, surroundings, towerFacade, unplanted } from '../packages/client/src/outdoors';
 
-// The Office Tower's plan, which its rooftop's city is built round.
+// The Office Building's plan, which its rooftop's city is built round.
 const [WIDTH, DEPTH] = [60, 40];
 const NEAR = 150;
 
@@ -20,7 +20,7 @@ function upward(position: number[], normal: number[]) {
   return faces;
 }
 
-describe('the city round the Office Tower', () => {
+describe('the city round the Office Building', () => {
   const { plain, facades, tanks, antennas, trees, benches, cars, footprints } = cityParts(WIDTH, DEPTH);
 
   it('never lays two roofs, slabs or streets at one height over each other, where they would flicker', () => {

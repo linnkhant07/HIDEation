@@ -1,6 +1,6 @@
 import { beforeAll, expect, it } from 'vitest';
 import {
-  CAPTURE_RANGE, CHAIR_REACH, INTERACT_DISTANCE, OFFICE_MAP, deskBody, deskCavity, distance, deskExitSpots, deskHidingSpot, deskLook, deskReach, DESK_LOOK, facesTarget,
+  CHAIR_REACH, INTERACT_DISTANCE, TAG_RANGE, OFFICE_MAP, deskBody, deskCavity, distance, deskExitSpots, deskHidingSpot, deskLook, deskReach, DESK_LOOK, facesTarget,
 } from '@hop/shared';
 import type { Box, DeskSpec, PlayerLook, Vec3 } from '@hop/shared';
 import { LobbyPhysics, initializePhysics } from '@hop/shared/physics';
@@ -244,7 +244,7 @@ it('lets a seeker tag a hider from beside the chair but not through the back or 
     }
     const tags = (dx: number, dz: number) => {
       const chest = { x: desk.center.x + dx, y: desk.center.y + 1, z: desk.center.z + desk.facing * dz };
-      return points.some(point => distance(chest, point) <= CAPTURE_RANGE.tag && physics.hasLineOfSight(chest, point));
+      return points.some(point => distance(chest, point) <= TAG_RANGE && physics.hasLineOfSight(chest, point));
     };
     expect(tags(-0.6, 1) && tags(0.6, 1), `${desk.id} beside the chair`).toBe(true);
     for (const dx of [-0.6, 0, 0.6]) expect(tags(dx, -0.9), `${desk.id} from behind`).toBe(false);

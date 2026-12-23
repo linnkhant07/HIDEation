@@ -161,7 +161,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   const localHunt = () => round?.participants.get(room.sessionId);
   const speeds = () => {
     const team = localHunt()?.team;
-    if (!round || !team || round.phase === 'waiting' || round.phase === 'finished') return;
+    if (!round || !team || round.phase === 'waiting' || round.phase === 'loading' || round.phase === 'finished') return;
     return huntMovementSpeeds(team, team === 'seeker' ? round.seekerSpeed : round.hiderSpeed);
   };
 

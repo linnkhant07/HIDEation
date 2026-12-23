@@ -1,4 +1,4 @@
-// Every room's name in Office Tower, with every word capitalised but 'and'. Change a name here and it changes on its door
+// Every room's name in Office Building, with every word capitalised but 'and'. Change a name here and it changes on its door
 // signs, on the floor plan by the elevators and in every prompt.
 // The short ID on the left is how the rest of the code finds the room, so leave that as it is.
 export const ROOM_NAMES = {

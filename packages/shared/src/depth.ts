@@ -3,9 +3,8 @@ import type { MatchAnchor, Team } from './hunt.js';
 import type { CctvMonitor } from './cctv.js';
 
 export type PuzzleKind = 'word' | 'mines';
-export type CaptureMode = 'tag' | 'name-tag' | 'water';
-export const CAPTURE_MODES: readonly CaptureMode[] = ['tag', 'name-tag', 'water'];
-export const CAPTURE_RANGE: Readonly<Record<CaptureMode, number>> = { tag: 1.65, 'name-tag': 2.6, water: 8 };
+// How close a seeker's chest must be to a hider's body to tag them, in metres.
+export const TAG_RANGE = 1.65;
 
 export const POWER_NAMES = {
   'second-life': 'Second life',
@@ -57,12 +56,11 @@ export type PuzzleView = {
 export type DepthProfile = {
   tools: { power: Power; remaining: number; readyTick: number }[];
   radioPeers: { id: string; jailed: boolean }[];
-  codes: { id: string; code: string }[];
 };
 
 export type DepthRequest =
   | { kind: 'use'; power: Power; targetId?: string }
-  | { kind: 'capture'; targetId: string; code?: string }
+  | { kind: 'capture'; targetId: string }
   | { kind: 'blackout' | 'sync' };
 
 export type DepthNotice = {
@@ -71,14 +69,7 @@ export type DepthNotice = {
   tone?: 'alert' | 'reward';
   pin?: { id: string; position: Vec3 };
 };
-export type CaptureEvent = { mode: CaptureMode; seekerId: string; hiderId: string; tick: number };
-
-export function waterAim(yaw: number, from: Vec3, to: Vec3): boolean {
-  const dx = to.x - from.x;
-  const dz = to.z - from.z;
-  const length = Math.hypot(dx, dz);
-  return length < 0.1 || (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) / length >= 0.98;
-}
+export type CaptureEvent = { seekerId: string; hiderId: string; tick: number };
 
 // The rod and plate that hold a camera up to the ceiling at height `ceiling`, only drawn. The rod meets the camera's arm,
 // as drawn by packages/client/src/cctv-models.ts, 0.36 behind the lens and 0.07 above it, so it is never in the camera's

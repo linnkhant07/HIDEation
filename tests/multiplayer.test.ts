@@ -14,7 +14,7 @@ let endpoint: string;
 const sessions: Connection[] = [];
 
 beforeAll(async () => {
-  running = await createServer({ handleSignals: false, map: TEST_MAP });
+  running = await createServer({ handleSignals: false, practiceSeats: 6, map: TEST_MAP });
   await running.server.listen(0, '127.0.0.1');
   const address = running.transport.server?.address() as AddressInfo;
   endpoint = `http://127.0.0.1:${address.port}`;

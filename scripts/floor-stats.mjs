@@ -1,5 +1,5 @@
-// Measures one Office Tower floor: `pnpm floor-stats [floor] [out-dir]`.
-// 1. The real game, through the server: time from "Start Practice" until the loading screen clears, then Client
+// Measures one Office Building floor: `pnpm floor-stats [floor] [out-dir]`.
+// 1. The real game, through the server: time from pressing "Practice" on the map screen until the loading screen clears, then Client
 //    FPS from Diagnostics and draw calls and triangles per frame at the spawn (the jail, floor 1).
 // 2. Fixed views of the floor's rooms (packages/client/floor-stats.html): draw calls and triangles per frame and a picture
 //    of each, with everything shut, then with every drawer and cabinet door open.
@@ -59,7 +59,7 @@ try {
   await game.getByLabel('Player Name').fill('Stats');
   await game.getByRole('button', { name: 'Practice' }).click();
   const clicked = Date.now();
-  await game.getByRole('button', { name: 'Start Practice' }).click();
+  await game.getByRole('button', { name: 'Practice' }).click();
   await game.locator('.loading-screen.done').waitFor({ state: 'attached', timeout: 120_000 });
   result.loadSeconds = (Date.now() - clicked) / 1000;
   await game.getByRole('button', { name: 'Diagnostics' }).click();

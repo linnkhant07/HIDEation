@@ -39,7 +39,7 @@ function sharedFaces(pieces: readonly Piece[], around: readonly Piece[]) {
   return found;
 }
 
-describe('furniture detail in the Office Tower', () => {
+describe('furniture detail in the Office Building', () => {
   it('has no two faces of one piece of furniture in the same plane, shut drawers and doors included', () => {
     const groups = new Map<string, Piece[]>();
     for (const box of [...TOWER_MAP.solids, ...TOWER_MAP.decor ?? []]) {

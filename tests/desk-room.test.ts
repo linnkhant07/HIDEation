@@ -10,6 +10,7 @@ import {
 import type { Box, DeskRequest, DeskSpec, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, faceAway, nextSeq } from './facing.js';
 
@@ -45,7 +46,7 @@ afterEach(async () => {
 });
 
 async function start(options: Parameters<typeof createServer>[0]) {
-  const instance = await createServer({ handleSignals: false, lockerItemChance: 0, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, lockerItemChance: 0, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -202,7 +203,7 @@ it('lets a seeker tag a hider under a desk, jailing them and freeing the desk, a
   // In the lobby, anyone may hide. Starting the round moves everyone to their spawns and frees the desk.
   await hide(host, HUNT_DESK.desk);
   await poll(() => occupant(other, HUNT_DESK.desk)).toBe(host.sessionId);
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other);
   await poll(() => host.state.round.phase).toBe('head-start');
   await poll(() => occupant(other, HUNT_DESK.desk)).toBe('');
   const seeker = [host, other].find(room => room.state.round.participants.get(room.sessionId)?.team === 'seeker')!;

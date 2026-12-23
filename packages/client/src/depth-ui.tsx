@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import {
-  CAPTURE_MODES, CAPTURE_RANGE, HEAD_START_CHOICES, HUNT_SPEED_MAX, HUNT_SPEED_MIN, INTERACT_DISTANCE, MAX_HUNT_SEEKERS, ROUND_MINUTE_CHOICES,
-  MIN_HUNT_PLAYERS, POWER_NAMES, TEAM_POWERS, deskBody, distance, huntTeamSplit, validHuntSeekerCount, waterAim,
-} from '@hop/shared';
+import { INTERACT_DISTANCE, POWER_NAMES, TAG_RANGE, TEAM_POWERS, deskBody, distance } from '@hop/shared';
 import type {
   CaptureEvent, DepthNotice, DepthProfile, DepthRequest, HuntAction, HuntMap, MapDefinition,
   Power, PuzzleRequest, PuzzleView, Station, Vec3,
@@ -22,23 +19,17 @@ export type SceneOverlay = {
   capture?: (aimed: readonly string[]) => void;
 };
 
-const EMPTY_PROFILE: DepthProfile = { tools: [], codes: [], radioPeers: [] };
+const EMPTY_PROFILE: DepthProfile = { tools: [], radioPeers: [] };
 // Aim boxes matching the marker shapes drawn for posts (stations, rescue, recovery, exits) and passes, with a few
 // centimetres to spare so the edges are easy to hit. A post stands on the floor, 1 m below its use point, up to 0.31 m
 // above it: any part of it can be aimed at.
 const post = (at: Vec3) => ({ center: { ...at, y: at.y + 0.31 - 1.31 / 2 }, size: { x: 0.48, y: 1.35, z: 0.38 } });
 const PIN = { size: { x: 0.4, y: 0.4, z: 0.4 } };
-const CAPTURE_NAMES = { tag: 'Tag', 'name-tag': 'Name-tag code', water: 'Water blaster' };
 // Minutes and seconds, such as 14:05, or seconds alone under a minute.
 export const clock = (ms: number) => {
   const total = Math.ceil(ms / 1000);
   return total < 60 ? `${total}s` : `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
-// The lobby's choices, with the room's own value added when the server was started with another one.
-const withCurrent = (choices: readonly number[], current: number) => choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
-const SPEED_CHOICES = Array.from({ length: (HUNT_SPEED_MAX - HUNT_SPEED_MIN) / 5 + 1 }, (_, index) => HUNT_SPEED_MIN + index * 5);
-const SEEKER_CHOICES = Array.from({ length: MAX_HUNT_SEEKERS }, (_, index) => index + 1);
-
 function PuzzlePanel({ puzzle, send, close }: { puzzle: PuzzleView; send: (request: PuzzleRequest) => void; close: () => void }) {
   const [guess, setGuess] = useState('');
   const [flag, setFlag] = useState(false);
@@ -111,30 +102,23 @@ export function DepthUi({ room, map, readout, overlay }: {
   const [power, setPower] = useState<Power>();
   const [notice, setNotice] = useState<DepthNotice>();
   const [pin, setPin] = useState<DepthNotice['pin']>();
-  const [code, setCode] = useState('');
   const [target, setTarget] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [shot, setShot] = useState(0);
   const audio = useRef<AudioContext | undefined>(undefined);
   const dismissedPuzzle = useRef('');
   const notices = useRef({ notice: 0, pin: 0 });
   const hunt = isHunt(room.name) ? map as HuntMap : undefined;
   const round = readout?.round;
-  const playerCount = readout?.roster.length ?? 0;
-  const seekerOptions = SEEKER_CHOICES.filter(count => validHuntSeekerCount(playerCount, count));
-  const chosenSplit = round && seekerOptions.includes(round.seekerCount) ? round.seekerCount : 0;
-  const split = huntTeamSplit(playerCount, chosenSplit);
   const player = round?.participants.get(room.sessionId);
   const feet = readout?.self?.position;
   const active = round?.phase === 'hunting' && player?.status === 'active';
   const blackout = round?.phase === 'hunting' && round.blackoutUntilTick > round.tick;
-  const practice = !hunt || round?.phase === 'waiting';
+  const practice = !hunt;
   const sight = player?.team === 'seeker' && active;
   const stunned = !!player && !!round && player.stunnedUntilTick > round.tick;
   const nearby = (position: Vec3, range = INTERACT_DISTANCE) =>
     !!feet && distance({ ...feet, y: feet.y + 1 }, position) <= range;
   const canPlayStations = (practice || active) && !stunned;
-  const roundMode = round?.captureMode ?? 'tag';
   const opponents = readout?.roster.filter(entry => {
     const other = round?.participants.get(entry.id);
     return other?.status === 'active' && other.team !== player?.team;
@@ -149,14 +133,11 @@ export function DepthUi({ room, map, readout, overlay }: {
   };
   const armed = sight && !stunned && !puzzle && !shut(room.sessionId);
   const captureCandidates = armed ? opponents.filter(entry => !shut(entry.id) &&
-    body(entry.id, entry.position).some(point => nearby(point, CAPTURE_RANGE[roundMode])) &&
-    (roundMode !== 'name-tag' || profile.codes.some(record => record.id === entry.id))) : [];
-  const aimed = captureCandidates.find(entry => feet &&
-    body(entry.id, entry.position).some(point => waterAim(readout?.self?.yaw ?? 0, feet, point)));
+    body(entry.id, entry.position).some(point => nearby(point, TAG_RANGE))) : [];
   // A tag needs the center dot on the hider.
   const tagTarget = (ids: readonly string[] = []) =>
     ids.map(id => captureCandidates.find(entry => entry.id === id)).find(entry => !!entry);
-  const captureTarget = roundMode === 'tag' ? tagTarget(readout?.aimed) : roundMode === 'water' ? aimed : captureCandidates.find(entry => entry.id === target) ?? captureCandidates[0];
+  const captureTarget = tagTarget(readout?.aimed);
   const openExits = hunt?.exits.filter(exit => round?.openExits.includes(exit.id)) ?? [];
   const passes = hunt?.itemSpawns.filter(item => round?.items.get(item.id)?.status === 'available') ?? [];
   const confiscated = Array.from(round?.items ?? []).filter(([, item]) => item.status === 'confiscated');
@@ -253,16 +234,14 @@ export function DepthUi({ room, map, readout, overlay }: {
   }
 
   function fire(ids: readonly string[] | undefined) {
-    if (!armed || roundMode === 'name-tag') return;
+    if (!armed) return;
     // The dot as it is at this moment, not as of the last screen update.
-    const captured = roundMode === 'tag' ? tagTarget(ids) : captureTarget;
+    const captured = tagTarget(ids);
     if (!captured) {
       // The same words whether or not a hider is close, so a miss gives nobody away.
-      const text = roundMode === 'tag' ? 'Put the center dot on a hider up close to tag.' : captureCandidates.length ? 'Aim the water blaster at a hider.' : 'No capture target in reach.';
-      showNotice({ text, durationMs: 1800 });
+      showNotice({ text: 'Put the center dot on a hider up close to tag.', durationMs: 1800 });
       return;
     }
-    if (roundMode === 'water') { setShot(value => value + 1); tone(370, 0.12); }
     send({ kind: 'capture', targetId: captured.id });
   }
 
@@ -311,63 +290,15 @@ export function DepthUi({ room, map, readout, overlay }: {
 
   return <>
     {blackout && <div className="blackout-vignette" aria-hidden="true" />}
-    {shot > 0 && <div key={shot} className="shot-flash" aria-hidden="true" />}
-    {armed && roundMode === 'water' && <div className="aim-mark" aria-hidden="true">+</div>}
     {notice && <p className={`depth-notice ${notice.tone ?? ''}`} role="status">{notice.text}</p>}
     {round && <section className="round-hud" aria-label="Match status">
-      <strong>{round.phase === 'waiting' ? (playerCount < MIN_HUNT_PLAYERS ? 'Waiting for players' : 'Ready to start') : round.phase === 'finished' ? `${round.winner === 'hider' ? 'Hiders' : 'Seekers'} win` :
-        round.phase === 'head-start' ? 'Head start' : 'Hunt'}</strong>
-      {round.phase !== 'waiting' && <span>{clock(round.remainingMs)} · {round.hiderScore}–{round.seekerScore}</span>}
+      <strong>{round.phase === 'finished' ? `${round.winner === 'hider' ? 'Hiders' : 'Seekers'} win` :
+        round.phase === 'hunting' ? 'Hunt' : 'Head start'}</strong>
+      <span>{clock(round.remainingMs)} · {round.hiderScore}–{round.seekerScore}</span>
       {player && <span>{player.team} · {stunned ? 'stunned' : player.status} · {player.inventory.length} pass(es)</span>}
       {player && <span>{confiscated.length} confiscated</span>}
       {blackout && <strong>Blackout</strong>}
-      {round.hostId === room.sessionId && (round.phase === 'waiting' || round.phase === 'finished') && <>
-        {split ? <span>{split.hiders} {split.hiders === 1 ? 'hider' : 'hiders'} · {split.seekers} {split.seekers === 1 ? 'seeker' : 'seekers'}</span> : <span>Invite one player to start.</span>}
-        <label htmlFor="team-split">Team split</label>
-        <select id="team-split" value={chosenSplit} disabled={!split}
-          onChange={event => huntAction({ kind: 'settings', seekerCount: Number(event.target.value) })}>
-          <option value={0}>Automatic</option>
-          {seekerOptions.map(count => <option key={count} value={count}>{playerCount - count}v{count}</option>)}
-        </select>
-        <div className="speed-options">
-          <label>Hider speed
-            <select value={round.hiderSpeed}
-              onChange={event => huntAction({ kind: 'settings', hiderSpeed: Number(event.target.value) })}>
-              {SPEED_CHOICES.map(speed => <option key={speed} value={speed}>{speed}%</option>)}
-            </select>
-          </label>
-          <label>Seeker speed
-            <select value={round.seekerSpeed}
-              onChange={event => huntAction({ kind: 'settings', seekerSpeed: Number(event.target.value) })}>
-              {SPEED_CHOICES.map(speed => <option key={speed} value={speed}>{speed}%</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="speed-options">
-          <label>Head start
-            <select value={round.headStartSeconds}
-              onChange={event => huntAction({ kind: 'settings', headStartSeconds: Number(event.target.value) })}>
-              {withCurrent(HEAD_START_CHOICES, round.headStartSeconds).map(seconds => <option key={seconds} value={seconds}>{seconds} s</option>)}
-            </select>
-          </label>
-          <label>Round time
-            <select value={round.huntSeconds}
-              onChange={event => huntAction({ kind: 'settings', huntSeconds: Number(event.target.value) })}>
-              {withCurrent(ROUND_MINUTE_CHOICES.map(minutes => minutes * 60), round.huntSeconds).map(seconds =>
-                <option key={seconds} value={seconds}>{Number.isInteger(seconds / 60) ? `${seconds / 60} min` : `${seconds} s`}</option>)}
-            </select>
-          </label>
-        </div>
-        <label htmlFor="capture-mode">Capture mode</label>
-        <select id="capture-mode" value={roundMode}
-          onChange={event => huntAction({ kind: 'mode', mode: event.target.value as typeof roundMode })}>
-          {CAPTURE_MODES.map(mode => <option key={mode} value={mode}>{CAPTURE_NAMES[mode]}</option>)}
-        </select>
-        <button type="button" disabled={playerCount < MIN_HUNT_PLAYERS}
-          onClick={() => huntAction({ kind: round.phase === 'waiting' ? 'start' : 'rematch' })}>
-          {round.phase === 'waiting' ? 'Start match' : 'Rematch'}
-        </button>
-      </>}
+      {round.phase === 'finished' && <span>Returning to the lobby…</span>}
     </section>}
     {hunt && <aside className="depth-tools" aria-label="Game tools">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Match tools</button>
@@ -394,16 +325,7 @@ export function DepthUi({ room, map, readout, overlay }: {
       </>}
     </aside>}
     {!puzzle && !station && <div className="depth-nearby">
-      {captureTarget && roundMode === 'name-tag' ? <form className="depth-row" onSubmit={event => {
-        event.preventDefault();
-        send({ kind: 'capture', targetId: captureTarget.id, code });
-        setCode('');
-      }}>
-        <label htmlFor="name-tag-code">{captureTarget.name} · tag {profile.codes.find(info => info.id === captureTarget.id)?.code}</label>
-        <input id="name-tag-code" inputMode="numeric" value={code} maxLength={4}
-          onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
-        <button type="submit" disabled={code.length !== 4}>Capture</button>
-      </form> : captureTarget && <button type="button" onClick={() => fire(readout?.aimed)}><kbd>F</kbd> {roundMode === 'water' ? 'Splash' : 'Tag'} {captureTarget.name}</button>}
+      {captureTarget && <button type="button" onClick={() => fire(readout?.aimed)}><kbd>F</kbd> Tag {captureTarget.name}</button>}
     </div>}
     {station && <section className="depth-modal" role="dialog" aria-modal="true" aria-label="Choose a minigame reward">
       <div className="modal-top"><h2>{station.game === 'word' ? 'Codeword' : 'Minesweeper'}</h2>

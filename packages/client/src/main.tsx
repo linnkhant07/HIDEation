@@ -7,13 +7,14 @@ import { MapMenu } from './map-menu';
 import type { Play } from './map-menu';
 import { Customize, CustomizeButton, MenuStage, saveLook, savedLook } from './customize';
 import type { Stage } from './stage';
-import { enterRoom, resumeRoom, roomMap } from './network';
+import { enterRoom, isHunt, resumeRoom, roomMap } from './network';
 import { VoiceUi } from './voice-ui';
 import type { GameMode, PracticeConnection } from './network';
 import { startPlay } from './play';
 import type { Readout } from './play';
 import { positionText } from './yard';
 import { DepthUi } from './depth-ui';
+import { Lobby, useWhere } from './lobby';
 import { LockerHud } from './inventory-ui';
 import { CctvUi } from './cctv-ui';
 import type { CctvOverlay } from './cctv-ui';
@@ -44,8 +45,11 @@ function App() {
   const [showInventory, setShowInventory] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
-  // The room whose 3D view has drawn its first frame. Until it has, the loading screen covers the room.
-  const [shown, setShown] = useState<PracticeConnection | null>(null);
+  // A match waits in its lobby, a menu, until the host starts it. Practice goes straight to the map.
+  const where = useWhere(room);
+  const inGame = where === 'game';
+  // Whether the 3D view has drawn its first frame. Until it has, the loading screen covers the room.
+  const [shown, setShown] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const overlay = useRef<SceneOverlay>({});
   const cctv = useRef<CctvOverlay>({});
@@ -74,7 +78,7 @@ function App() {
     // drawn first: its bar moves on the compositor, which carries on through the build. Once the map's first frame is
     // drawn, the screen fades out.
     if (isFixture) return start();
-    if (!room) return;
+    if (!room || !inGame) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
     const pending = new Set<() => void>();
@@ -93,14 +97,23 @@ function App() {
     };
     afterFrame(() => {
       stop = start();
-      afterFrame(() => setShown(room));
+      afterFrame(() => setShown(true));
     });
     return () => {
       cancelled = true;
       for (const clear of pending) clear();
       stop?.();
+      setShown(false);
+      setReadout(undefined);
+      setRenderError('');
     };
-  }, [room]);
+  }, [room, inGame]);
+
+  // The round begins once every player has the map on screen.
+  const phase = readout?.round?.phase;
+  useEffect(() => {
+    if (room && shown && phase === 'loading' && !reconnecting) room.send('hunt', { kind: 'loaded' });
+  }, [room, shown, phase, reconnecting]);
 
   useEffect(() => {
     if (isFixture) return;
@@ -212,8 +225,10 @@ function App() {
     setCustomized(true);
   };
   const count = readout?.roster.length ?? 0;
+  const match = !!room && isHunt(room.name);
+  const ready = shown && phase !== 'loading';
   return (
-    <main className={room ? 'play-screen' : 'menu-screen'}>
+    <main className={inGame ? 'play-screen' : 'menu-screen'}>
       <div ref={host} className="yard" />
       {!room && !choosing && <MenuStage view={trying ? 'studio' : 'caught'} look={trying ?? look ?? DEFAULT_LOOK} name={cleanName(guest)} onStage={setStage} />}
       {!room && trying ? (
@@ -247,35 +262,30 @@ function App() {
           {error && <p className="error" role="alert">{error}</p>}
         </section>
         <CustomizeButton focused={customized} onClick={() => setTrying(look ?? DEFAULT_LOOK)} />
-      </> : (
+      </> : !inGame ? (where === 'lobby' && (
+        <Lobby room={room} busy={busy} copied={copyStatus} onCopy={() => void copyCode()} onLeave={() => void leave().catch(() => setError('The room connection closed.'))} />
+      )) : (
         <>
           <header className="room-bar">
             <div className="room-info">
               <h1>{map.name}</h1>
-              <div className="room-code"><span>Room code</span> <code data-testid="room-code">{room.roomId}</code>
-                <button type="button" onClick={() => void copyCode()}>{copyStatus === 'Copied' ? 'Copied' : 'Copy'}</button>
-              </div>
-              {copyStatus && copyStatus !== 'Copied' && <small role="status">{copyStatus}</small>}
             </div>
             <div className="room-actions">
-              <button type="button" aria-expanded={showRoster} onClick={() => setShowRoster(!showRoster)}
-                aria-label={`Players ${count} of ${MAX_PLAYERS}`}>{count}/{MAX_PLAYERS} players</button>
+              {(match || count > 1) && <button type="button" aria-expanded={showRoster} onClick={() => setShowRoster(!showRoster)}
+                aria-label={`Players ${count} of ${MAX_PLAYERS}`}>{count}/{MAX_PLAYERS} players</button>}
               <button type="button" onClick={() => void leave().catch(() => setError('The room connection closed.'))}
                 disabled={busy}>Leave room</button>
             </div>
           </header>
-          {reconnecting && <div className="network-status" role="status">Reconnecting to room…</div>}
-          <div className={shown === room ? 'loading-screen done' : 'loading-screen'} role="status" aria-live="polite"
-            aria-hidden={shown === room}>
+          <div className={ready ? 'loading-screen done' : 'loading-screen'} role="status" aria-live="polite"
+            aria-hidden={ready}>
             <div className="loading-card">
               <div className="studio">LINNKAR STUDIOS</div>
               <p className="loading-map">{map.name}</p>
               <div className="loading-bar" aria-hidden="true"><span /></div>
-              <p className="loading-note">{shown === room ? 'Ready' : 'Building the map…'}</p>
-              <p className="loading-code">Room code <code>{room.roomId}</code></p>
+              <p className="loading-note">{ready ? 'Ready' : shown ? 'Waiting for the other players…' : 'Building the map…'}</p>
             </div>
           </div>
-          <VoiceUi room={room} />
           <DepthUi key={room.roomId} room={room} map={map} readout={readout} overlay={overlay} />
           <CctvUi key={`cctv-${room.roomId}`} room={room} map={map} readout={readout} overlay={cctv} />
           <LockerHud key={`lockers-${room.roomId}`} room={room} readout={readout}
@@ -314,6 +324,9 @@ function App() {
           </aside>}
         </>
       )}
+      {/* One voice connection from the lobby through the game and back. Practice is played alone. */}
+      {room && where && (match || count > 1) && <VoiceUi room={room} />}
+      {room && reconnecting && <div className="network-status" role="status">Reconnecting to room…</div>}
       {renderError && <div className="render-error" role="alert">{renderError}</div>}
     </main>
   );

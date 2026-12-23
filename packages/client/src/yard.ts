@@ -132,6 +132,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   const scene = new THREE.Scene();
   const indoorBackground = new THREE.Color(0x8f9a82);
   const indoorFog = new THREE.FogExp2(0x8f9a82, 0.021);
+  // A map with no outdoors of its own, seen from outside: clear air under a pale sky.
+  const clearSky = new THREE.Color(0xc3d6df);
+  const clearFog = new THREE.Fog(clearSky, 82, 98);
   scene.background = indoorBackground;
   scene.fog = indoorFog;
   const camera = new THREE.PerspectiveCamera(PLAYER_FOV, 1, 0.05, 100);
@@ -557,8 +560,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
     // Up on the roof: sky, skyline and haze instead of the indoor fog, and a stronger sun.
     const open = !!sky && camera.position.y > sky.from + 0.3;
     outdoors?.update(open, camera.position);
-    scene.fog = open ? OUTDOOR_FOG : indoorFog;
-    scene.background = open ? null : indoorBackground;
+    scene.fog = open ? OUTDOOR_FOG : everything ? clearFog : indoorFog;
+    scene.background = open ? null : everything ? clearSky : indoorBackground;
     const far = open ? OUTDOOR_FAR : 100;
     if (camera.far !== far) {
       camera.far = far;

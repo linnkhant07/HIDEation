@@ -9,6 +9,7 @@ import {
 import type { DepthNotice, HuntAction, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { yawToward } from './facing.js';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 
 type Connection = Room<unknown, HuntState>;
@@ -46,11 +47,11 @@ async function walkTo(pilot: Pilot, goal: Vec3) {
   throw new Error(`Player did not reach fixture target (${goal.x}, ${goal.z})`);
 }
 
-it('plays a six-client round through capture, confiscation, recovery, rescue, escape, scoring and rematch', async () => {
+it('plays a six-client round through capture, confiscation, recovery, rescue, escape, scoring and a second round', async () => {
   let randomDraws = 0;
   const { server, transport } = await createServer({
     handleSignals: false,
-    huntRules: { headStartSeconds: 1.25, huntSeconds: 23, protectionSeconds: 2 },
+    huntRules: { headStartSeconds: 1.25, huntSeconds: 23, protectionSeconds: 2, resultSeconds: 1.5 },
     huntRandomIndex: max => randomDraws++ < 8 ? max - 1 : 0,
   });
   const connections: Connection[] = [];
@@ -76,8 +77,8 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
     await delay(120);
     expect(round().phase).toBe('waiting');
 
-    host.action({ kind: 'start' });
-    await poll(() => round().phase).toBe('head-start');
+    await startMatch(first, ...connections.slice(1));
+    expect(round().phase).toBe('head-start');
     await poll(() => seeker.room.state.round.phase).toBe('head-start');
     expect(Array.from(round().participants.values()).filter(entry => entry.team === 'seeker')).toHaveLength(2);
     expect(Array.from(round().participants.values()).filter(entry => entry.team === 'hider')).toHaveLength(4);
@@ -221,8 +222,13 @@ it('plays a six-client round through capture, confiscation, recovery, rescue, es
       expect(room.state.round.remainingMs).toBe(0);
     }
 
-    host.action({ kind: 'rematch' });
-    await poll(() => round().number).toBe(2);
+    // The result stays up for a moment. Then everyone is back in the lobby, and gets ready again for the next round.
+    expect(round().phase).toBe('finished');
+    await poll(() => round().phase).toBe('waiting');
+    expect(Array.from(round().seats.values()).some(seat => seat.ready)).toBe(false);
+    expect(round().participants.size + round().items.size + round().openExits.length).toBe(0);
+    await startMatch(first, ...connections.slice(1));
+    expect(round().number).toBe(2);
     expect(round().phase).toBe('head-start');
     expect(round().captures + round().rescues + round().escapes).toBe(0);
     expect(round().hiderScore).toBe(1);

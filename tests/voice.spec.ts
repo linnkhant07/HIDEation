@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { joinRoom, makeRoom } from './menu.js';
+import { joinRoom, makeRoom, practiceCode } from './menu.js';
 import type { Page } from '@playwright/test';
 
 async function observeAudio(page: Page) {
@@ -49,12 +49,9 @@ test('exchanges microphone audio, drops distant peers, and resumes the same room
     await Promise.all([observeAudio(page), observeAudio(guest)]);
     await page.goto('/');
     await makeRoom(page);
-    const room = page.getByTestId('room-code');
-    await expect(room).toHaveText(/^[A-F0-9]{10}$/);
-    const code = (await room.textContent())!;
+    const code = await practiceCode(page);
     await guest.goto('/');
     await joinRoom(guest, code);
-    await expect(guest.getByTestId('room-code')).toHaveText(code);
 
     for (const client of [page, guest]) {
       await client.bringToFront();
@@ -81,7 +78,7 @@ test('exchanges microphone audio, drops distant peers, and resumes the same room
     await expect.poll(() => receivedAudio(page)).toBe(false);
     const before = await x();
     await guest.reload();
-    await expect(guest.getByTestId('room-code')).toHaveText(code, { timeout: 10_000 });
+    expect(await practiceCode(guest)).toBe(code);
     await guest.getByRole('button', { name: 'Diagnostics' }).click();
     await expect.poll(x).toBeGreaterThan(before - 0.5);
     await expect(page.getByRole('button', { name: 'Players 2 of 6' })).toBeVisible();

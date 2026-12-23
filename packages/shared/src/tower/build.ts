@@ -5,7 +5,7 @@ import type { DeskSpec } from '../desks.js';
 import type { LockerSpec } from '../lockers.js';
 import type { StorageSpec } from '../storage.js';
 
-// ---------- Office Tower: sizes, and walls built from a floor plan ----------
+// ---------- Office Building: sizes, and walls built from a floor plan ----------
 //
 // Floor plans use plan coordinates in metres: x runs 0 to 60 from west to east, z runs 0 to 40 from north to south.
 // The building's middle is the world's origin. A plan lists rooms as rectangles on a 0.5 m grid. Whatever no room

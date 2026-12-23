@@ -1,6 +1,6 @@
 # Lockers, items and inventory
 
-Every locker in Office Tower can be opened, searched and closed. The 90 lockers on the Floor 2 locker room wall and one tall locker in each office (101–104 and 201–204) take part. Locker state is shared: every player in the room sees the same doors and contents. Ark owns the locker layout. Linn reviews the server rules and synchronized state.
+Every locker in Office Building can be opened, searched and closed. The 90 lockers on the Floor 2 locker room wall and one tall locker in each office (101–104 and 201–204) take part. Locker state is shared: every player in the room sees the same doors and contents. Ark owns the locker layout. Linn reviews the server rules and synchronized state.
 
 ## How it plays
 

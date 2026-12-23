@@ -72,7 +72,7 @@ describe('drawer and cabinet rules', () => {
   });
 });
 
-describe('drawers and cabinets on floor 1 of the Office Tower', () => {
+describe('drawers and cabinets on floor 1 of the Office Building', () => {
   const storage = TOWER_MAP.storage ?? [];
   const floor1 = TOWER_PLANS[0];
   const desks = (TOWER_MAP.desks ?? []).filter(desk => desk.id.startsWith('f1-'));

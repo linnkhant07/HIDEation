@@ -7,6 +7,7 @@ import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, ROOM_TYPE, monitorDesk, t
 import type { CameraAnchor, CctvMonitor, CctvRequest, CctvStatus, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, faceAway, nextSeq } from './facing.js';
 
@@ -33,7 +34,7 @@ afterEach(async () => {
 });
 
 async function start(options: Parameters<typeof createServer>[0]) {
-  const instance = await createServer({ handleSignals: false, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -125,7 +126,7 @@ it('gives jailed hiders and seekers CCTV in a match, ends it on capture, and cut
   const bystander = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   rooms.push(host, other, bystander);
   await poll(() => host.state.players.size).toBe(3);
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other, bystander);
   await poll(() => host.state.round.phase).toBe('hunting');
   const team = (room: Seat) => (room as unknown as Room<unknown, HuntState>).state.round.participants.get(room.sessionId);
   const seeker = [host, other, bystander].find(room => team(room)?.team === 'seeker')!;

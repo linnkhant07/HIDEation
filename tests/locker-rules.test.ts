@@ -132,7 +132,7 @@ describe('locker rules', () => {
   });
 });
 
-describe('Office Tower lockers', () => {
+describe('Office Building lockers', () => {
   const inside = (point: Vec3, solid: { center: Vec3; size: Vec3 }, shrink = 0.002) =>
     (['x', 'y', 'z'] as const).every(axis => Math.abs(point[axis] - solid.center[axis]) < solid.size[axis] / 2 - shrink);
 

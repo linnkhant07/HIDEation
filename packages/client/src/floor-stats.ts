@@ -1,4 +1,4 @@
-// Draws Office Tower rooms from fixed views, for `pnpm floor-stats`, which counts draw calls and triangles in each view
+// Draws Office Building rooms from fixed views, for `pnpm floor-stats`, which counts draw calls and triangles in each view
 // and saves a picture of it. `?floor=N` picks the floor; `?open=1` opens every other drawer and cabinet door, with an
 // envelope or box in some, as players would leave them.
 import { TOWER_MAP, floorY } from '@hop/shared';

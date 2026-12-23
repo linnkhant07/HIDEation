@@ -33,11 +33,14 @@ export type MapPicture = Readonly<{
 // `size`. `ways` are the gaps in the walls (`line` is the wall's z for an `x` wall, its x for a `z` wall, and `center`
 // the gap's middle along it), with `door` set where a door hangs. `marks` are what to find on the floor.
 export type PlanMark = Readonly<{ kind: 'locker' | 'camera' | 'exit' | 'here'; x: number; z: number }>;
-export type MapPlan = Readonly<{
-  id: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number;
+export type MapPlan = PlanDrawing & Readonly<{ id: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number }>;
+// What a plan shows, wherever it is drawn: on a board, or on the menu's map screen. `level` is the floor's short name, as
+// on the elevator buttons. An `open` room is an area with no walls of its own.
+export type PlanDrawing = Readonly<{
+  level: string;
   title: string;
   size: Readonly<{ x: number; z: number }>;
-  rooms: readonly Readonly<{ name: string; kind: string; rect: readonly [number, number, number, number] }>[];
+  rooms: readonly Readonly<{ name: string; kind: string; rect: readonly [number, number, number, number]; open?: boolean }>[];
   ways: readonly Readonly<{ axis: 'x' | 'z'; line: number; center: number; width: number; door: boolean }>[];
   marks: readonly PlanMark[];
 }>;

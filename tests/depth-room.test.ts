@@ -6,8 +6,9 @@ import { expect, it } from 'vitest';
 import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE } from '@hop/shared';
 import type { CaptureEvent, DepthNotice, DepthProfile, PuzzleView } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
-import { face } from './facing.js';
+import { face, nextSeq, yawToward } from './facing.js';
 
 it('validates a five-player match, privately awards a puzzle once, and triggers a blackout', async () => {
   const { server, transport } = await createServer({
@@ -41,9 +42,7 @@ it('validates a five-player match, privately awards a puzzle once, and triggers 
     seeker.send('depth', { kind: 'sync' });
 
     await expect.poll(() => host.state.players.size).toBe(5);
-    host.send('hunt', { kind: 'mode', mode: 'water' });
-    await expect.poll(() => host.state.round.captureMode).toBe('water');
-    host.send('hunt', { kind: 'start' });
+    await startMatch(host, ...clients.slice(1));
     await expect.poll(() => host.state.round.phase).toBe('hunting');
     expect(Array.from(host.state.round.participants.values()).filter(value => value.team === 'hider')).toHaveLength(3);
     // The old remote CCTV request is ignored: CCTV only opens at a monitor.
@@ -76,14 +75,21 @@ it('validates a five-player match, privately awards a puzzle once, and triggers 
     expect(rivalPuzzles).toEqual([]);
     expect(seekerView?.tools).toEqual([]);
 
-    seeker.send('hunt', { kind: 'tag', targetId: host.sessionId });
-    for (let seq = 1; seq <= 12; seq++) {
-      seeker.send('input', { ...IDLE, z: -1, sprint: true, seq });
+    // Too far away to tag. Then the seeker runs up to the host and tags them.
+    seeker.send('depth', { kind: 'capture', targetId: host.sessionId });
+    await delay(100);
+    expect(captures).toEqual([]);
+    const at = (id: string) => host.state.players.get(id)!;
+    const gap = () => Math.hypot(at(host.sessionId).x - at(seeker.sessionId).x, at(host.sessionId).z - at(seeker.sessionId).z);
+    for (let step = 0; step < 90 && gap() > 1.3; step++) {
+      const yaw = yawToward(at(seeker.sessionId), at(host.sessionId));
+      seeker.send('input', { ...IDLE, z: -1, yaw, sprint: true, seq: nextSeq(seeker) });
       await delay(34);
     }
+    await face(seeker, at(host.sessionId));
     seeker.send('depth', { kind: 'capture', targetId: host.sessionId });
     await expect.poll(() => host.state.round.participants.get(host.sessionId)?.status).toBe('jailed');
-    expect(captures).toEqual([expect.objectContaining({ mode: 'water', hiderId: host.sessionId })]);
+    expect(captures).toEqual([expect.objectContaining({ seekerId: seeker.sessionId, hiderId: host.sessionId })]);
     await expect.poll(() => host.state.round.winner, { timeout: 10_000 }).toBe('seeker');
   } finally {
     await Promise.allSettled(clients.filter(room => room.connection.isOpen).map(room => room.leave()));
