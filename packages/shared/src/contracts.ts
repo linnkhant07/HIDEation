@@ -14,8 +14,9 @@ export const INTERACT_DISTANCE = 2.4;
 
 export type Vec3 = Readonly<{ x: number; y: number; z: number }>;
 // `look` changes only how a box is drawn: glass can be seen through (but still blocks walking, tagging and using things),
-// and glow is drawn at full brightness, for lamps and windows.
-export type Box = Readonly<{ id: string; center: Vec3; size: Vec3; color: string; look?: 'glass' | 'glow' }>;
+// and glow is drawn at full brightness, for lamps and windows. `shade: false` keeps a box on a sunlit roof from casting a
+// shadow, for small details.
+export type Box = Readonly<{ id: string; center: Vec3; size: Vec3; color: string; look?: 'glass' | 'glow'; shade?: false }>;
 // A sign on a wall. `position` is its middle and `facing` the direction it is read from.
 // `ink` is the colour of its words and `font` their font family, white and system-ui when left out. A `plain` sign is
 // only its words, painted straight on the wall: no background, border or board, and they fill its height.

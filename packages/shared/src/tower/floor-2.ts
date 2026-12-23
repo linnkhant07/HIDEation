@@ -45,7 +45,7 @@ export const FLOOR_2_CAMERAS: readonly CameraAnchor[] = [
 ];
 
 export function furnishFloor2(out: Parts) {
-  const f = furnish(2, out);
+  const f = furnish(2, out, { detail: true });
   const { desk, locker, smallLockers } = f;
 
   // Open plan north: two islands of six desks, with a planter wall between them and a soft corner by the corridor.
@@ -53,7 +53,7 @@ export function furnishFloor2(out: Parts) {
   f.planter(9.4, 2.75, 2.4, 'z');
   f.planter(4.6, 6.7, 2.4, 'x');
   f.meeting(8.8, 6.6, 1.6, 0.9, 2, '#c2a06c');
-  f.cabinet(0.3, 6.6, 0.5, 1.8);
+  f.cabinet(0.3, 6.6, 0.5, 1.8, 1.3, undefined, { room: NAMES.openNorth, front: 'e' });
   f.copier(17, 8.45);
   f.cooler(10.8, 8.6);
   f.plant(19.4, 0.6);
@@ -65,8 +65,8 @@ export function furnishFloor2(out: Parts) {
   for (const x of [1.6, 3.5]) f.shelves(x, 14.2, 4, 'z');
   locker(0.8, 9.15, 1);
   locker(2.4, 9.15, 1);
-  f.cabinet(6.6, 12.4, 0.5, 1.2);
-  f.cabinet(3, 17.6, 2.4, 0.5);
+  f.cabinet(6.6, 12.4, 0.5, 1.2, 1.3, undefined, { room: NAMES.filing, front: 'w' });
+  f.cabinet(3, 17.6, 2.4, 0.5, 1.3, undefined, { room: NAMES.filing, front: 'n' });
   f.crate(6.3, 17.3, 0.8, 0.9);
 
   // Print and copy hub.
@@ -93,19 +93,20 @@ export function furnishFloor2(out: Parts) {
   // The island of meeting rooms.
   f.meeting(30.5, 18.5, 3, 1.1, 3);
   f.board(32.6, 20.85, 's', 1.6, '#8fb9c9', 'glow');
-  f.cabinet(33, 16.45, 1.4, 0.45, 0.8, '#8a6a48');
+  f.sideboard(33, 16.45, 1.4, 0.45, 0.8, '#8a6a48', { room: NAMES.meeting2A, front: 's' });
   f.plant(27.5, 20.5);
   f.meeting(30.5, 23.5, 2.4, 1.1, 2, '#6b4a32');
   f.board(28.5, 21.15, 'n', 1.8);
   locker(33.4, 21.15, 1);
-  f.cabinet(28.6, 25.55, 1.6, 0.45, 0.8, '#8a6a48');
+  f.sideboard(28.6, 25.55, 1.6, 0.45, 0.8, '#8a6a48', { room: NAMES.meeting2B, front: 'n' });
 
   // Breakout lounge: sofas round a rug, a snack bar and a high table.
   f.sofa(46.4, 3, 2.4, 'n', '#7a5a8a');
   f.sofa(46.4, 6, 2.4, 's', '#4f7a6a');
   f.table(46.4, 4.5, 1.1, 0.6, '#8a6a48', 0.42);
   f.rug(46.4, 4.5, 3.4, 3.6, '#b98a4f');
-  f.solid('counter', 49.4, 0.35, 2.8, 0.7, 0.9, '#b7a68d');
+  f.kitchen(49.4, 0.35, 2.8, 0.7, 0.9, '#b7a68d', { room: NAMES.breakout, front: 's' });
+  f.cupboard(49, 0.18, 0.8, 0.36, 0.65, '#cdbb9c', { room: NAMES.breakout, front: 's', bottom: 1.55, rows: 1 });
   f.drawn('counter-top', 49.4, 0.36, 2.84, 0.74, 0.9, 0.94, '#4f5358');
   f.drawn('kettle', 48.4, 0.35, 0.22, 0.22, 0.94, 1.2, '#b5483c');
   for (let i = 0; i < 4; i++) f.drawn('jar', 49.9 + i * 0.2, 0.25, 0.13, 0.13, 0.94, 1.16, ['#c79a2b', '#b5653f', '#3d8a57', '#e1dccd'][i]);
@@ -114,6 +115,7 @@ export function furnishFloor2(out: Parts) {
   f.planter(43.5, 8.2, 1.8, 'z');
   f.solid('pouf', 45, 8.6, 0.7, 0.7, 0.42, '#c79a2b');
   f.solid('pouf', 46, 9, 0.7, 0.7, 0.42, '#b5483c');
+  for (const [x, z, c] of [[45, 8.6, '#e0b85a'], [46, 9, '#cc6a5c']] as const) { f.drawn('pouf-top', x, z, 0.6, 0.6, 0.42, 0.46, c); f.drawn('pouf-button', x, z, 0.07, 0.07, 0.46, 0.475, '#6b4a32'); f.drawn('pouf-band', x, z, 0.712, 0.712, 0.08, 0.11, '#6b4a32'); }
   f.plant(51.4, 9.4);
 
   // Manager office.
@@ -122,7 +124,7 @@ export function furnishFloor2(out: Parts) {
   locker(59.4, 7.85, -1);
   f.sofa(53.6, 7.4, 1.8, 's');
   f.rug(57.2, 4.7, 3.2, 2, '#5b6f86');
-  f.shelves(59.7, 4.8, 1.5, 'z', 2.1, '#6b4a32');
+  f.shelves(59.7, 4.8, 1.5, 'z', 2.1, '#6b4a32', { room: NAMES.manager, front: 'w' });
   f.plant(59.5, 0.5);
 
   // Locker room 2B: 120 small lockers along the north and south walls and on a short island, with a bench. No tall lockers.
@@ -134,7 +136,7 @@ export function furnishFloor2(out: Parts) {
   // Team room and project room.
   for (const x of [39.4, 43.8]) { desk(NAMES.team, x, 15.4, -1); desk(NAMES.team, x, 16.5, 1); }
   locker(37.8, 18.85, -1);
-  f.cabinet(44.4, 13.45, 1.6, 0.5, 1);
+  f.cabinet(44.4, 13.45, 1.6, 0.5, 1, undefined, { room: NAMES.team, front: 's' });
   f.board(44, 18.85, 's', 2.2);
   f.plant(45.5, 18.5);
   f.notes(44, 18.85, 's');
@@ -149,7 +151,7 @@ export function furnishFloor2(out: Parts) {
   desk(NAMES.privateOffice, 2.8, 25, 1, { width: 2, color: '#6b4a32', screens: 2 });
   desk(NAMES.privateOffice, 1.6, 28.8, -1);
   locker(7.2, 23.15, 1);
-  f.cabinet(6.2, 30.6, 1.4, 0.5);
+  f.cabinet(6.2, 30.6, 1.4, 0.5, 1.3, undefined, { room: NAMES.privateOffice, front: 'n' });
   f.rug(3.2, 26.9, 3, 1.4, '#7d4b44');
   f.plant(0.5, 23.6);
 
@@ -157,9 +159,10 @@ export function furnishFloor2(out: Parts) {
   for (const [x0, tint] of [[10.2, '#7590a0'], [19.7, '#8aa07a']] as const) for (const z of [23.9, 29]) {
     for (const x of [x0, x0 + 2.1]) { desk(NAMES.cubicleHall, x, z, -1); desk(NAMES.cubicleHall, x, z + 1.1, 1); }
     f.screen(x0 + 1.05, z + 0.55, 2.2, 'z', 1.5, tint);
+    f.pinned(x0 + 1.05, z + 0.55);
   }
   f.planter(16, 27, 2.2, 'x');
-  f.cabinet(13.75, 31.6, 1, 0.5);
+  f.cabinet(13.75, 31.6, 1, 0.5, 1.3, undefined, { room: NAMES.cubicleHall, front: 'n' });
   f.copier(23.4, 22.6);
   f.hanging(11.2, 24.45, 'A', 'x', 0.5);
   f.hanging(20.7, 24.45, 'B', 'x', 0.5);
@@ -167,14 +170,15 @@ export function furnishFloor2(out: Parts) {
   f.hanging(20.7, 29.55, 'D', 'x', 0.5);
 
   // Break kitchen.
-  f.solid('counter', 0.35, 35, 0.7, 4.6, 0.9, '#b7a68d');
+  f.kitchen(0.35, 35, 0.7, 4.6, 0.9, '#b7a68d', { room: NAMES.breakKitchen, front: 'e' });
+  f.cupboard(0.18, 34, 0.36, 0.8, 0.65, '#cdbb9c', { room: NAMES.breakKitchen, front: 'e', bottom: 1.55, rows: 1 });
   f.drawn('counter-top', 0.36, 35, 0.74, 4.64, 0.9, 0.94, '#4f5358');
   f.drawn('kettle', 0.35, 33.4, 0.22, 0.22, 0.94, 1.2, '#2f6f9f');
   f.drawn('microwave', 0.35, 34.2, 0.4, 0.55, 0.94, 1.26, '#2c3237');
   f.drawn('sink', 0.36, 35.6, 0.42, 0.55, 0.935, 0.95, '#8f9ba0');
   f.drawn('tap', 0.14, 35.6, 0.05, 0.05, 0.94, 1.2, '#7d868b');
   for (let i = 0; i < 4; i++) f.drawn('mug', 0.3, 36.3 + i * 0.16, 0.08, 0.08, 0.94, 1.04, ['#c79a2b', '#f2efe6', '#b5483c', '#3d8a57'][i]);
-  f.solid('fridge', 0.4, 38, 0.75, 0.75, 1.9, '#dfe3e4');
+  f.fridge(0.4, 38, 0.75, 0.75, 1.9, { room: NAMES.breakKitchen, front: 'e' });
   f.meeting(3.9, 35.4, 1.7, 0.9, 2, '#c2a06c');
   locker(7.2, 31.15, 1);
   f.sofa(4.6, 39.5, 2.4, 's', '#7a5a4a');
@@ -187,9 +191,11 @@ export function furnishFloor2(out: Parts) {
   for (const x of [14.9, 17.1]) desk(NAMES.sales, x, 38.8, -1);
   f.screen(12.05, 35.15, 2.2, 'z', 1.5, '#b5805a');
   f.screen(19.95, 35.15, 2.2, 'z', 1.5, '#b5805a');
+  f.pinned(12.05, 35.15);
+  f.pinned(19.95, 35.15);
   locker(9, 32.15, 1);
-  f.cabinet(10.2, 39.6, 1.6, 0.5);
-  f.cabinet(22.4, 39.6, 1.6, 0.5);
+  f.cabinet(10.2, 39.6, 1.6, 0.5, 1.3, undefined, { room: NAMES.sales, front: 'n' });
+  f.cabinet(22.4, 39.6, 1.6, 0.5, 1.3, undefined, { room: NAMES.sales, front: 'n' });
   f.board(20.6, 32.15, 'n', 2.6, '#8fb9c9', 'glow');
   f.plant(23.4, 32.6);
   f.hanging(12.05, 35.15, 'SALES WEST', 'x');
@@ -203,13 +209,13 @@ export function furnishFloor2(out: Parts) {
   f.sinks(30.9, 40, -1, 2);
   f.urinals(33.6, 40, -1, 3);
   f.dryer(35.4, 40, 's');
-  f.solid('cupboard', 35.3, 35.5, 0.9, 0.6, 1.9, '#c3cecd');
+  f.cupboard(35.3, 35.5, 0.9, 0.6, 1.9, '#c3cecd', { room: NAMES.male2, front: 's' });
 
   // Open plan south: desks either side of the way in, and a bigger block at the far end.
   for (const x of [41.4, 47.6]) { desk(NAMES.openSouth, x, 30, -1); desk(NAMES.openSouth, x, 31.1, 1); }
   for (const x of [42, 44.1, 46.2]) { desk(NAMES.openSouth, x, 36.9, -1); desk(NAMES.openSouth, x, 38, 1); }
   f.planter(44.5, 32, 1.8, 'x');
-  f.cabinet(48.6, 37.6, 0.5, 1.8);
+  f.cabinet(48.6, 37.6, 0.5, 1.8, 1.3, undefined, { room: NAMES.openSouth, front: 'w' });
   f.copier(40.6, 39.5);
   f.hanging(44.1, 37.45, 'SUPPORT', 'x');
 
@@ -218,14 +224,14 @@ export function furnishFloor2(out: Parts) {
   locker(52, 28.15, 1);
   locker(53.2, 28.15, 1);
   locker(58.6, 28.15, 1);
-  f.cabinet(59.7, 34, 0.5, 2.4);
+  f.cabinet(59.7, 34, 0.5, 2.4, 1.3, undefined, { room: NAMES.records, front: 'w' });
   f.crate(59.3, 39.3, 0.9, 1);
   f.crate(49.8, 39.4, 0.7, 0.8);
 
   // HR and payroll.
   for (const x of [54.8, 57.5]) { desk(NAMES.payroll, x, 23.9, -1); desk(NAMES.payroll, x, 25, 1); }
   locker(59.4, 21.15, 1);
-  f.cabinet(53.2, 21.45, 1.6, 0.5);
+  f.cabinet(53.2, 21.45, 1.6, 0.5, 1.3, undefined, { room: NAMES.payroll, front: 's' });
   f.plant(59.5, 27.4);
 
   // The streets between the halls: low greenery and seats, well clear of every door.

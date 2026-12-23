@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DOOR_OPEN_ANGLE, ITEM_TYPES, PANEL_THICKNESS, STORAGE_OPEN_ANGLE, TOWER_MAP, TOWER_PLANS, deskCavity, deskHidingSpot, itemType, leafPose,
+  DOOR_OPEN_ANGLE, ITEM_TYPES, PANEL_THICKNESS, STORAGE_OPEN_ANGLE, TOWER_MAP, TOWER_PLANS, deskCavity, deskHidingSpot, floorY, itemType, leafPose,
   readStorageRequest, rollStorageItem, storageAction, storageFits, storageItemCenter, storagePose, storagePrompt, storageReach,
   storageSweep, storageUnit, underDrawer,
 } from '@hop/shared';
@@ -72,11 +72,25 @@ describe('drawer and cabinet rules', () => {
   });
 });
 
-describe('drawers and cabinets on floor 1 of the Office Building', () => {
+// Every level that has drawers and doors, and the fewest of each kind of piece it must have. 6 is the rooftop.
+const LEVELS: { level: number; name: string; pieces: Record<string, number> }[] = [
+  { level: 1, name: 'floor 1', pieces: { desk: 34, filing: 78, sideboard: 8, kitchen: 16, fridge: 2, cupboard: 6, bookcase: 2 } },
+  { level: 2, name: 'floor 2', pieces: { desk: 66, filing: 86, sideboard: 4, kitchen: 26, fridge: 2, cupboard: 8, bookcase: 2 } },
+];
+const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;
+const near = (level: number) => (box: Pick<Box, 'center' | 'size'>) => box.center.y + box.size.y / 2 > floorY(level) - 0.5 && box.center.y - box.size.y / 2 < floorY(level) + 3.6;
+
+it('puts drawers only on the levels listed here, with unique IDs', () => {
   const storage = TOWER_MAP.storage ?? [];
-  const floor1 = TOWER_PLANS[0];
-  const desks = (TOWER_MAP.desks ?? []).filter(desk => desk.id.startsWith('f1-'));
-  const everything = [...TOWER_MAP.solids, ...TOWER_MAP.decor ?? []];
+  expect(new Set(storage.map(spec => spec.id)).size).toBe(storage.length);
+  expect(storage.every(spec => spec.id.length <= 64)).toBe(true);
+  expect([...new Set(storage.map(spec => levelOf(spec.front.y)))].sort()).toEqual(LEVELS.map(({ level }) => level));
+});
+
+describe.each(LEVELS)('drawers and cabinets on $name of the Office Building', ({ level, pieces }) => {
+  const storage = (TOWER_MAP.storage ?? []).filter(spec => levelOf(spec.front.y) === level);
+  const desks = (TOWER_MAP.desks ?? []).filter(desk => levelOf(desk.center.y) === level);
+  const everything = [...TOWER_MAP.solids, ...TOWER_MAP.decor ?? []].filter(near(level));
   // The piece a drawer or door belongs to: its desk, or the unit its ID is numbered under.
   const pieceOf = (spec: StorageSpec) => spec.desk ?? spec.id.replace(/-\d+$/, '');
   const panel = (spec: StorageSpec, t: number): Box => {
@@ -85,12 +99,11 @@ describe('drawers and cabinets on floor 1 of the Office Building', () => {
     return { id: spec.id, color: '', center, size: across ? size : { x: size.z, y: size.y, z: size.x } };
   };
 
-  it('puts drawers only on floor 1 so far, one under every floor 1 desk, with unique IDs', () => {
-    expect(storage.length).toBeGreaterThan(100);
-    expect(storage.every(spec => spec.id.startsWith('f1-'))).toBe(true);
-    expect(new Set(storage.map(spec => spec.id)).size).toBe(storage.length);
+  it('has a drawer under every desk, and every kind of furniture that opens', () => {
     for (const desk of desks) expect(storage.filter(spec => spec.desk === desk.id), desk.id).toHaveLength(1);
-    expect(storage.every(spec => spec.id.length <= 64)).toBe(true);
+    const count: Record<string, number> = {};
+    for (const spec of storage) { const kind = spec.desk ? 'desk' : spec.id.split('-')[1]; count[kind] = (count[kind] ?? 0) + 1; }
+    expect(count).toEqual(pieces);
   });
 
   it('closes every drawer and door flush against its own furniture, and gives each room for an item', () => {
@@ -105,13 +118,14 @@ describe('drawers and cabinets on floor 1 of the Office Building', () => {
 
   it('opens every drawer and door clear of walls, other furniture, doors and their swings, and the windows and glass entrance', () => {
     const bad: string[] = [];
-    const doors = (TOWER_MAP.doors ?? []).filter(door => door.center.y < 3);
-    const openings = outerWindows(floor1).map(window => ({ id: window.id, box: windowOpening(1, window) }));
-    const others = TOWER_MAP.solids.filter(box => box.center.y < 3.5 && box.center.y > -0.5);
+    const doors = (TOWER_MAP.doors ?? []).filter(door => levelOf(door.center.y - 1) === level);
+    const openings = level > TOWER_PLANS.length ? [] : outerWindows(TOWER_PLANS[level - 1]).map(window => ({ id: window.id, box: windowOpening(level, window) }));
+    const others = TOWER_MAP.solids.filter(near(level));
     for (const spec of storage) {
       const sweep = storageSweep(spec);
       const piece = pieceOf(spec);
       for (const box of others) if (!box.id.startsWith(`${piece}-`) && overlap(sweep, box, 0.003)) bad.push(`${spec.id} hits ${box.id}`);
+      for (const other of storage) if (other.id > spec.id && pieceOf(other) !== piece && overlap(sweep, storageSweep(other), 0.003)) bad.push(`${spec.id} meets ${other.id}`);
       for (const { id, box } of openings) if (overlap(sweep, { ...box, size: { x: box.size.x + 0.08, y: box.size.y, z: box.size.z + 0.08 } })) bad.push(`${spec.id} in window ${id}`);
       for (const door of doors) {
         // The doorway itself, a step either side of the wall.
@@ -132,7 +146,7 @@ describe('drawers and cabinets on floor 1 of the Office Building', () => {
 
   it('keeps every drawer and door out of the hiding places: other desks, and the space in front of a tall locker', () => {
     const bad: string[] = [];
-    const lockers = (TOWER_MAP.lockers ?? []).filter(locker => locker.hideable && locker.front.y < 3);
+    const lockers = (TOWER_MAP.lockers ?? []).filter(locker => locker.hideable && levelOf(locker.front.y - 1) === level);
     for (const spec of storage) {
       const sweep = storageSweep(spec);
       for (const desk of desks) if (desk.id !== spec.desk && overlap(sweep, { ...deskCavity(desk) })) bad.push(`${spec.id} under ${desk.id}`);

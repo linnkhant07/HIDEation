@@ -1,6 +1,6 @@
 # Drawers and cabinets
 
-Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope). Floors 2 to 5 get it one at a time: a floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
+Status: **built on floor 1** (approved by Ark on 2026-12-22, with a new flat item, the Envelope) **and floor 2** (plan for floors 2 to 5 and the rooftop approved by Ark on 2026-12-23). A floor turns it on with `furnish(n, out, { detail: true })`. Ark owns the furniture, the layout and the client views. Linn has to review the shared-contract changes, which are marked **[contract]** below.
 
 Drawers and cabinet doors on Office Building furniture can be opened and closed with E or left click, the same way as doors and lockers. Some of them hold an item, which can be picked up the same way as from a locker. Every player in the room sees the same drawers open and the same items. Hiding under desks and in lockers with H works exactly as it does now.
 
@@ -37,6 +37,12 @@ All of them come from the shared furniture kit (`packages/shared/src/tower/furni
 | `kitchen` (new, for counters with base units) | base-unit doors and a drawer row | yes |
 | `cupboard` (tall cupboards, wall cupboards, fridges) | one or two hinged doors | yes |
 | `shelves` with a cupboard base (office shelving only) | doors on the bottom 0.8 m | yes |
+| `workbench` | a row of drawers over a row of doors | yes |
+| `toolChest` (Tool Cart, Tool Cabinet) | four drawers | yes |
+| `racks` (server racks) | some racks' dark glass doors, with servers behind | yes |
+| `machine` (vending machine, arcade machines) | a small flap or coin door | yes |
+| `commsCabinet` | four slatted doors | yes |
+| `gardenBox` | two doors | yes |
 
 Store and archive shelving, copiers, coolers, counters and crates get detail only, nothing that opens: they are cover, and opening them would make holes to see through.
 
@@ -74,6 +80,15 @@ Store and archive shelving, copiers, coolers, counters and crates get detail onl
 3. **Synchronized state** (`state.ts`): `PracticeState.storage: MapSchema<StorageSlot>`, with `StorageSlot { open: boolean; item: string; by: string }`, like `LockerSlot` without `occupant`. Bags are shared with lockers.
 4. **Pickup message**: the private `pickup` message becomes `{ itemId, lockerId?, storageId? }`. The inventory only reads `itemId`, so it keeps working.
 5. **`HUNT_PROTOCOL` goes from 2 to 3**, because the state schema changes. An old client is turned away at join with the existing "update" error instead of failing on unknown state.
+
+### Added with floors 2 to 5 and the rooftop (2026-12-23) **[contract]** (Linn to review)
+
+The rules, messages and synchronized state do not change, so `HUNT_PROTOCOL` stays as it is.
+
+6. **`StorageSpec.panel.style?: 'louvres' | 'window'`** (`storage.ts`): only how a door looks, with slats across it or a dark pane set in it. Left out, it is plain as before.
+7. **`Box.shade?: false`** (`contracts.ts`): the box casts no shadow on a sunlit roof. For small details there, so that they add nothing to the shadow map.
+8. **More slots in `PracticeState.storage`**: 146 with floor 1 alone, about 620 with every level. What a player is sent on joining grows from about 57 KB, most of it lockers, to about 74 KB. `Encoder.BUFFER_SIZE` in `packages/server/src/server.ts` is 128 KB for it (the default is 8 KB, which grows by itself but logs a warning, as it already did).
+9. **`createServer({ towerMap })`**: the Office Building practice room with other spawns, for tests and measurements that start on an upper level (`scripts/level-server.mjs`). The game never sets it.
 
 ## Server rules (`packages/server/src/storage.ts`, new `StorageSystem`)
 
@@ -113,11 +128,22 @@ Same shape as `LockerSystem`, without hiding:
 
 Two pieces moved so their drawers and doors open clear: the Archive filing cabinet 1.2 m south along the east wall (its drawers opened in front of the tall locker by the door), and the corridor sideboard 10 cm east (its end door swung into the wall). Room layouts did not change, so the floor plan boards are as before.
 
+## Floor 2
+
+194 things open on floor 2: a drawer under each of the 66 desks, 86 filing-cabinet drawers, the Break Kitchen's and the Breakout Lounge snack bar's counters (13 doors and 13 drawers), two fridge doors, 8 cupboard doors (a wall cupboard over each counter, and the washroom's), and doors in the Meeting Room 2A and 2B sideboards and the Manager Office bookcase. New detail: papers pinned to the cubicle screens, labels on the bins, and poufs. Nothing moved.
+
+## Details
+
 Every detail stands a few millimetres proud of what it touches. Two faces in the same plane, in different colours, flicker as the view moves, so `tests/tower-detail.test.ts` fails if one piece of furniture has any, shut drawers and doors included.
 
-## Measuring a floor
+## Keeping it cheap to draw
 
-`pnpm floor-stats <floor> [out-dir]` builds the game and measures one floor on software rendering: time from "Create private room" until the loading screen clears, Client FPS from Diagnostics, and draw calls and triangles per frame at the spawn and from fixed views of the floor's rooms (`packages/client/src/floor-stats.ts`), shut and with drawers open, with a picture of each view. The numbers are for comparing before and after on the same machine.
+- **Faces nobody can see are not drawn** (`packages/client/src/hidden-faces.ts`): the side of a box that another box covers completely, such as a drawer front's back against its cabinet, is left out when the map's meshes are built. Pictures of the rooms are the same with and without it.
+- **Small details are drawn only on the player's own floor**, like doors and lockers (`smallDetail` in `yard.ts`). Stairs, lift frames, windows, lamps, ceilings and skirting are not counted as small, because they can be seen through a stairwell.
+
+## Measuring a level
+
+`pnpm floor-stats <game|shut|open> <level> [out-dir]` builds the game and measures one level (6 is the rooftop) on software rendering. `game` starts the real game on that level: loading time from "Practice" until the loading screen clears, draw calls and triangles, and frames per second. Diagnostics never shows less than 10 FPS (`play.ts` caps the time of a frame), so frames are also counted in the page, in a small window. `shut` and `open` take a picture of each fixed view in `packages/client/src/floor-stats.ts` and count its draw calls and triangles. The numbers are for comparing before and after on the same machine, with nothing else running.
 
 ## Rules and ownership
 
@@ -129,4 +155,4 @@ Every detail stands a few millimetres proud of what it touches. Two faces in the
 | Server checks: reach, facing, timing, wanted state, one pickup per item, round reset | [server storage.ts](../packages/server/src/storage.ts) |
 | Furniture with drawers and doors, and the small details | [furniture.ts](../packages/shared/src/tower/furniture.ts) |
 | Drawers and doors drawn, animated, highlighted and aimed at | [storage-view.ts](../packages/client/src/storage-view.ts), [aim.ts](../packages/client/src/aim.ts), [play.ts](../packages/client/src/play.ts) |
-| Tests | `tests/storage-room.test.ts`, `tests/storage-map.test.ts`, `tests/tower-detail.test.ts`, the drawer test in `tests/browser.spec.ts` |
+| Tests | `tests/storage-room.test.ts`, `tests/storage-map.test.ts`, `tests/tower-detail.test.ts`, `tests/hidden-faces.test.ts`, `tests/tower-storage-room.test.ts` (each level's own furniture with six players), the drawer test in `tests/browser.spec.ts`, `tests/levels.spec.ts` (each upper level in the browser with two players) |

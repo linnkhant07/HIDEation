@@ -28,6 +28,7 @@ import type { Avatar } from './avatar';
 import { createBodyClearance } from './body-clearance';
 import { writeNameTag } from './name-tag';
 import type { LockerHit, LockerSnapshot } from './locker-view';
+import { BOX_FACES, hiddenFaces } from './hidden-faces';
 
 const NAMEPLATE_HEIGHT = 2.12;
 function nameplate(name: string) {
@@ -128,6 +129,26 @@ const VIEW_EYE = 1.7;
 
 // `everything` draws every storey whatever the camera's height, as the building looks from outside: for the menu's
 // picture of it, taken from high above the roof, where the roof's things would otherwise count as another floor.
+// Fittings and the details on furniture inside one floor of the tower, which cannot be made out from another floor. Not what
+// shows through a stairwell or an outer wall: the stairs, lift frames, windows, lamps, ceilings and the walls' own edges.
+const smallDetail = /^f\d+-(?!stairs|lift|outer|window|lamp|ceiling|skirting)/;
+
+const ALL_FACES = (1 << BOX_FACES) - 1;
+// A box's geometry with only the faces that can be seen: four corners and two triangles each.
+function withoutFaces(box: THREE.BufferGeometry, mask: number) {
+  const faces = Array.from({ length: BOX_FACES }, (_, face) => face).filter(face => !(mask & 1 << face));
+  const kept = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const { array, itemSize } = box.getAttribute(name);
+    const values = new Float32Array(faces.length * 4 * itemSize);
+    faces.forEach((face, i) => values.set(array.slice(face * 4 * itemSize, (face + 1) * 4 * itemSize), i * 4 * itemSize));
+    kept.setAttribute(name, new THREE.BufferAttribute(values, itemSize));
+  }
+  kept.setIndex(faces.flatMap((_, i) => [0, 2, 1, 2, 3, 1].map(corner => i * 4 + corner)));
+  box.dispose();
+  return kept;
+}
+
 export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, { everything = false } = {}) {
   const scene = new THREE.Scene();
   const indoorBackground = new THREE.Color(0x8f9a82);
@@ -181,29 +202,47 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   // Whatever runs through several storeys, such as an outer wall, is kept apart: it shows from every floor.
   const squareOf = ({ id, center, size }: Box) =>
     `${id.startsWith('roof')} ${size.y > 4.5 ? 'tall' : storeyOf(center.y)} ${Math.floor(center.x / 20)} ${Math.floor(center.z / 20)}`;
+  const decor = new Set(map.decor);
+  const isSmall = (box: Box) => decor.has(box) && smallDetail.test(box.id);
   // Outside window panes, where the map has outdoors: they show the views out over the city, by square like the rest.
   const panes = new Map<string, THREE.BufferGeometry[]>();
   // A pane's id is `f<floor>-window-<room>-<side><n>`, as the tower's floors make them.
   const isPane = (box: Box) => box.look === 'glow' && /^f\d+-window-.+-[nsew]\d+$/.test(box.id);
+  // Faces that another box covers completely are left out: furniture is built of touching boxes, so that is many of them.
+  // A box covers another's face only if it is always drawn with it: on the same storey, or through all of them, and not a
+  // small detail over something bigger, which can be drawn without it.
+  const placeOf = new Map([...map.solids, ...map.decor ?? []].map(box => {
+    const [onRoof, storey] = squareOf(box).split(' ');
+    return [box, { onRoof, storey, small: isSmall(box) }] as const;
+  }));
+  const covered = hiddenFaces([...placeOf.keys()], (cover, box) => {
+    const [a, b] = [placeOf.get(cover)!, placeOf.get(box)!];
+    return a.onRoof === b.onRoof && (a.storey === b.storey || a.storey === 'tall') && (!a.small || b.small);
+  });
   const draw = (box: Box, geometry: THREE.BufferGeometry, outlined: boolean) => {
     const { center } = box;
     const roof = box.id.startsWith('roof');
     const square = squareOf(box);
-    const placed = geometry.clone().translate(center.x, center.y, center.z);
+    let placed = geometry.clone().translate(center.x, center.y, center.z);
     const side = outdoors && isPane(box);
     if (side) {
       if (!panes.has(square)) panes.set(square, []);
       panes.get(square)!.push(placed);
       return;
     }
+    if (outlined) {
+      if (!outlines.has(square)) outlines.set(square, { roof, parts: [] });
+      outlines.get(square)!.parts.push(new THREE.EdgesGeometry(placed));
+    }
+    const mask = covered.get(box) ?? 0;
+    if (mask === ALL_FACES) return;
+    if (mask) placed = withoutFaces(placed, mask);
     const { r, g, b } = new THREE.Color(box.color);
     placed.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: placed.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
-    const key = `${square} ${box.look ?? ''}`;
+    // Kept apart on the roof: a box that casts no shadow there.
+    const key = `${square} ${box.look ?? ''} ${isSmall(box) ? 'small' : ''} ${box.shade === false ? 'unshaded' : ''}`;
     if (!merged.has(key)) merged.set(key, { look: box.look, roof, parts: [] });
     merged.get(key)!.parts.push(placed);
-    if (!outlined) return;
-    if (!outlines.has(square)) outlines.set(square, { roof, parts: [] });
-    outlines.get(square)!.parts.push(new THREE.EdgesGeometry(placed));
   };
   const solids = map.solids.map(box => {
     const { id, center, size } = box;
@@ -235,17 +274,19 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   };
   // Walls, slabs and furniture of one storey, hidden from two floors away.
   const blocks: { object: THREE.Object3D; storey: number }[] = [];
+  // Small details, hidden from any other floor, like doors and lockers.
+  const smallParts: { object: THREE.Object3D; storey: number }[] = [];
   const block = (object: THREE.Object3D, key: string, onRoof: boolean) => {
     add(object, onRoof);
     const storey = Number(key.split(' ')[1]);
-    if (!onRoof && Number.isFinite(storey)) blocks.push({ object, storey });
+    if (!onRoof && Number.isFinite(storey)) (key.split(' ')[5] === 'small' ? smallParts : blocks).push({ object, storey });
   };
   for (const [key, { look, roof: onRoof, parts }] of merged) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), materials[look ?? 'plain']);
     block(mesh, key, onRoof);
-    // Out on the roof, everything up there casts a shadow, all but glass and lamps. Only the deck's floor takes them: on
+    // Out on the roof, everything up there casts a shadow, all but glass, lamps and small details. Only the deck's floor takes them: on
     // walls and objects, which would shade themselves, the shadow map leaves stripes that shimmer as the player moves.
-    if (sky && !look && Number(key.split(' ')[1]) >= storeyOf(sky.from)) mesh.castShadow = true;
+    if (sky && !look && !key.endsWith('unshaded') && Number(key.split(' ')[1]) >= storeyOf(sky.from)) mesh.castShadow = true;
     for (const part of parts) part.dispose();
   }
   if (outdoors) {
@@ -408,7 +449,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   // and finishes have `userData.storey` instead: they are drawn at any distance, but not from another floor. From halfway up the stairs both
   // floors count as near.
   const details: { object: THREE.Object3D; at: THREE.Vector3; reach: number; storeys: readonly number[] }[] = [];
-  const storeyParts: { object: THREE.Object3D; storey: number }[] = [];
+  const storeyParts: { object: THREE.Object3D; storey: number }[] = [...smallParts];
   // How far a storey's middle is above the camera. CCTV cameras hang near the ceiling, so for them a little above is already
   // the next floor.
   const above = (storey: number) => storey * 4 + 1 - camera.position.y;

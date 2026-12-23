@@ -1,7 +1,7 @@
 import type { Flat } from '../doors.js';
 import { DESK_HEIGHT, DESK_TOP, workstation } from '../desks.js';
 import { PANEL_THICKNESS, storageUnit, underDrawer } from '../storage.js';
-import type { StorageCell, StorageKind } from '../storage.js';
+import type { PanelStyle, StorageCell, StorageKind } from '../storage.js';
 import { doorway } from '../doors.js';
 import { LOCKER_COLORS, lockerCabinet, lockerGrid } from '../lockers.js';
 import { PLAN_D, PLAN_W, ROOM_H, at, box, floorY, hangSign } from './build.js';
@@ -49,18 +49,31 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
   // z, and `front` the way it faces. Up on a wall (`drawnOnly`), its boards are only drawn.
   const unit = (kind: string, label: string, x: number, z: number, w: number, d: number, height: number, front: Side,
     o: { cols: number; rows: readonly number[]; cell: (col: number, row: number) => StorageCell; hinge?: (col: number, row: number) => 1 | -1;
-      frame: string; handle?: string; plinth?: number; noun?: string; bottom?: number; drawnOnly?: boolean; name?: (n: number, kind: StorageKind) => string }) => {
+      frame: string; handle?: string; plinth?: number; noun?: string; bottom?: number; drawnOnly?: boolean; name?: (n: number, kind: StorageKind) => string; style?: PanelStyle }) => {
     const id = name(kind);
     const across = front === 'n' || front === 's';
     const built = storageUnit({
       id, label, x: x - PLAN_W / 2, bottom: y0 + (o.bottom ?? 0), z: z - PLAN_D / 2, facing: FACING[front],
       length: across ? w : d, depth: across ? d : w, height, cols: o.cols, rows: o.rows, cell: o.cell, hinge: o.hinge,
-      plinth: o.plinth, frame: o.frame, handle: o.handle ?? HANDLE, noun: o.noun, name: o.name,
+      plinth: o.plinth, frame: o.frame, handle: o.handle ?? HANDLE, noun: o.noun, name: o.name, style: o.style,
     });
     (o.drawnOnly ? out.decor : out.solids).push(...built.boxes);
     out.storage.push(...built.storage);
     return { id, ...built };
   };
+
+  // Draws flat pieces on one face of a piece of furniture: `u` along the face (to the right of someone looking at it),
+  // `out` how far the piece stands proud. `depth` is the furniture's size through that face.
+  const onFace = (id: string, x: number, z: number, front: Side, depth: number) =>
+    (key: string, u: number, width: number, bottom: number, top: number, out: number, color: string, look?: 'glass' | 'glow') => {
+      const f = FACING[front];
+      const right = { x: f.z, z: -f.x };
+      const w = depth / 2 + out / 2;
+      drawn(`${id}-${key}`, x + right.x * u + f.x * w, z + right.z * u + f.z * w, right.x ? width : out, right.x ? out : width, bottom, top, color, look);
+    };
+  const OPPOSITE: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
+  const lengthOf = (front: Side, w: number, d: number) => front === 'n' || front === 's' ? w : d;
+  const depthOf = (front: Side, w: number, d: number) => front === 'n' || front === 's' ? d : w;
 
   // A row of binders on top of a cabinet, at one end.
   const binders = (id: string, x: number, z: number, w: number, d: number, height: number) => {
@@ -234,11 +247,11 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
     // Shelves: a tall unit you can't see through, with boxes drawn on both faces.
     // With `office`, it is a bookcase instead: open shelves of books over a cupboard with two doors, against a wall on
     // the side opposite `office.front`.
-    shelves(x: number, z: number, length: number, along: Along, height = 2.1, color = '#7a7f86', office?: { room: string; front: Side }) {
+    shelves(x: number, z: number, length: number, along: Along, height = 2.1, color = '#7a7f86', office?: { room: string; front: Side; back?: boolean }) {
       if (detail && office) {
         const [w, d] = turned(along, length, 0.5);
         const { id, cells } = unit('bookcase', titled(office.room, 'Bookcase'), x, z, w, d, height, office.front, {
-          cols: 2, rows: [0.8, 0.45, 0.45, 0.4], cell: (_, row) => row ? 'open' : 'door', frame: color, plinth: 0.04, noun: 'Cupboard',
+          cols: Math.max(2, Math.round(length / 0.65)), rows: [0.8, 0.45, 0.45, 0.4], cell: (_, row) => row ? 'open' : 'door', frame: color, plinth: 0.04, noun: 'Cupboard',
         });
         const tints = ['#2f6f9f', '#b5483c', '#e1dccd', '#3d8a57', '#c79a2b', HANDLE];
         const right = { x: FACING[office.front].z, z: -FACING[office.front].x };
@@ -254,6 +267,19 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
             const bottom = cell.floor.y - y0;
             drawn(`${id}-book-${cell.row}-${cell.col}-${i}`, cx, cz, right.x ? thick : 0.22, right.x ? 0.22 : thick, bottom, bottom + tall, tints[(i * 3 + cell.row) % tints.length]);
             u += thick + 0.004;
+          }
+        }
+        // Standing free in a room, it shows shelves of books on its back as well.
+        if (office.back) {
+          const back = onFace(id, x, z, OPPOSITE[office.front], 0.5);
+          for (let row = 0; row < 4; row++) {
+            const bottom = 0.06 + row * (height - 0.1) / 4;
+            back(`back-shelf-${row}`, 0, length - 0.02, bottom, bottom + 0.03, 0.035, '#8a6240');
+            for (let i = 0, u = -length / 2 + 0.04; u < length / 2 - 0.12; i++) {
+              const thick = 0.05 + ((i * 7 + row) % 4) * 0.022;
+              if ((i + row * 3) % 9) back(`back-book-${row}-${i}`, u + thick / 2, thick, bottom + 0.03, bottom + 0.27 + ((i * 5 + row) % 4) * 0.03, 0.02 + (i % 3) * 0.004, tints[(i * 5 + row) % tints.length]);
+              u += thick + 0.004;
+            }
           }
         }
         return;
@@ -308,12 +334,24 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
       binders(id, x, z, w, d, height);
     },
     // A low cupboard with doors along a meeting-room wall: a jug and cups on top.
-    sideboard(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side }) {
+    sideboard(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side; drinks?: boolean; doors?: number; hinge?: 1 | -1 }) {
       const length = where.front === 'n' || where.front === 's' ? w : d;
       const { id } = unit('sideboard', titled(where.room, 'Sideboard'), x, z, w, d, height, where.front,
-        { cols: Math.max(2, Math.round(length / 0.65)), rows: [1], cell: () => 'door', frame: color, plinth: 0.06, noun: 'Cupboard' });
+        { cols: where.doors ?? Math.max(2, Math.round(length / 0.65)), rows: [1], cell: () => 'door', frame: color, plinth: 0.06, noun: 'Cupboard',
+          ...(where.hinge ? { hinge: () => where.hinge! } : {}) });
       const along: Along = w >= d ? 'x' : 'z';
       const at = (off: number): [number, number] => along === 'x' ? [x + off, z] : [x, z + off];
+      if (where.drinks) {
+        // A tray of decanters and glasses in place of the water jug.
+        const [tw, td] = turned(along, 0.7, 0.3);
+        drawn(`${id}-tray`, ...at(-length * 0.12), tw, td, height, height + 0.02, '#b9a06a');
+        [['#c79a2b', 0.24, -0.26], ['#7d2f2a', 0.28, -0.12], ['#9ccbdc', 0.2, 0]].forEach(([tint, tall, off], i) => {
+          drawn(`${id}-bottle-${i}`, ...at(-length * 0.12 + (off as number)), 0.09, 0.09, height + 0.02, height + 0.02 + (tall as number), tint as string);
+          drawn(`${id}-stopper-${i}`, ...at(-length * 0.12 + (off as number)), 0.04, 0.04, height + 0.02 + (tall as number), height + 0.07 + (tall as number), '#e7e2d6');
+        });
+        for (const i of [0, 1]) drawn(`${id}-glass-${i}`, ...at(-length * 0.12 + 0.14 + i * 0.11), 0.06, 0.06, height + 0.02, height + 0.11, '#dfeef2');
+        return;
+      }
       drawn(`${id}-jug`, ...at(-length * 0.3), 0.13, 0.13, height, height + 0.23, '#9ccbdc');
       for (const off of [-0.17, -0.07]) drawn(`${id}-cup${off}`, ...at(-length * 0.3 + off + 0.42), 0.07, 0.07, height, height + 0.09, '#eef2f2');
     },
@@ -334,13 +372,151 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
     },
     // A cupboard with a pair of doors, upper and lower unless `rows` says. Up on a wall (`bottom` above the floor) it is
     // only drawn.
-    cupboard(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side; bottom?: number; rows?: number }) {
+    cupboard(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side; bottom?: number; rows?: number; title?: string }) {
       const length = where.front === 'n' || where.front === 's' ? w : d;
       const bottom = where.bottom ?? 0;
-      unit('cupboard', titled(where.room, 'Cupboard'), x, z, w, d, height, where.front, {
+      unit('cupboard', titled(where.room, where.title ?? 'Cupboard'), x, z, w, d, height, where.front, {
         cols: length >= 0.6 ? 2 : 1, rows: Array.from({ length: where.rows ?? 2 }, () => 1), cell: () => 'door', frame: color,
         handle: '#6d7378', noun: 'Cupboard', bottom, drawnOnly: bottom > 0, plinth: bottom > 0 ? 0 : 0.05,
       });
+    },
+    // A workbench with drawers over cupboards on its `front`, and pegs and rails on the side behind.
+    workbench(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side }) {
+      const length = lengthOf(where.front, w, d);
+      const { id } = unit('workbench', titled(where.room, 'Workbench'), x, z, w, d, height, where.front, {
+        cols: Math.max(2, Math.round(length / 0.65)), rows: [0.58, 0.2], cell: (_, row) => row ? 'drawer' : 'door', frame: color, plinth: 0.08,
+        noun: 'Cupboard', name: (n, kind) => kind === 'drawer' ? `Drawer ${n}` : `Cupboard ${n}`,
+      });
+      drawn(`${id}-worktop`, x, z, w + 0.04, d + 0.04, height, height + 0.04, '#a98a5e');
+      const back = onFace(id, x, z, OPPOSITE[where.front], depthOf(where.front, w, d));
+      for (const y of [0.3, 0.62]) back(`rail-${y}`, 0, length - 0.1, y, y + 0.05, 0.02, '#5d4c38');
+      // A vice, a row of screwdrivers in a block, a glue pot and a ruler.
+      const along: Along = w >= d ? 'x' : 'z';
+      const put = (key: string, u: number, v: number, pw: number, pd: number, from: number, to: number, tint: string) => {
+        const [bw, bd] = turned(along, pw, pd);
+        drawn(`${id}-${key}`, along === 'x' ? x + u : x + v, along === 'x' ? z + v : z + u, bw, bd, height + 0.04 + from, height + 0.04 + to, tint);
+      };
+      put('vice', -length * 0.38, 0.25, 0.26, 0.2, 0, 0.12, '#3f6f93');
+      put('vice-jaw', -length * 0.38, 0.38, 0.2, 0.05, 0.03, 0.17, '#5d666e');
+      put('block', length * 0.02, -0.3, 0.3, 0.09, 0, 0.08, '#6b4a32');
+      for (let i = 0; i < 4; i++) put(`driver-${i}`, length * 0.02 - 0.105 + i * 0.07, -0.3, 0.025, 0.025, 0.08, 0.2, ['#b5483c', '#c79a2b', '#2f6f9f', '#3d8a57'][i]);
+      put('ruler', length * 0.1, 0.2, 0.5, 0.04, 0, 0.006, '#e0b52e');
+      put('glue', length * 0.4, -0.25, 0.09, 0.09, 0, 0.14, '#f2efe6');
+      put('glue-cap', length * 0.4, -0.25, 0.04, 0.04, 0.14, 0.19, '#b5483c');
+    },
+    // Outdoor cabinets with louvred doors.
+    commsCabinet(x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side }) {
+      const { id, cells } = unit('comms', `${where.room} Cabinet`, x, z, w, d, height, where.front, {
+        cols: Math.round(lengthOf(where.front, w, d) / 0.75), rows: [1], cell: () => 'door', frame: color, plinth: 0.1, style: 'louvres', noun: 'Cabinet',
+      });
+      // Equipment on rails in the upper part, seen when a door is open.
+      const f = FACING[where.front];
+      for (const cell of cells) for (let k = 0; k < 3; k++) {
+        const [cx, cz] = [cell.floor.x + PLAN_W / 2 - f.x * 0.06, cell.floor.z + PLAN_D / 2 - f.z * 0.06];
+        drawn(`${id}-unit-${cell.col}-${k}`, cx, cz, f.x ? 0.26 : 0.56, f.x ? 0.56 : 0.26, 0.75 + k * 0.38, 0.98 + k * 0.38, '#2c3137');
+        onFace(id, cx, cz, where.front, 0.26)(`light-${cell.col}-${k}`, 0.12, 0.2, 0.84 + k * 0.38, 0.88 + k * 0.38, 0.01, k % 2 ? '#e0a43a' : '#5fd38a', 'glow');
+      }
+    },
+    // A low timber chest with two doors, for garden tools.
+    gardenBox(x: number, z: number, w: number, d: number, height: number, where: { room: string; front: Side }) {
+      const { id } = unit('gardenbox', `${where.room} Storage Box`, x, z, w, d, height, where.front, {
+        cols: 2, rows: [1], cell: () => 'door', frame: '#8b5e34', handle: '#3a3f44', plinth: 0.05, noun: 'Storage Box',
+      });
+      drawn(`${id}-lid`, x, z, w + 0.06, d + 0.06, height, height + 0.05, '#a77b4f');
+      for (const s of [-1, 1]) drawn(`${id}-strap${s}`, x + s * w * 0.3, z, 0.05, d + 0.07, height - 0.02, height + 0.056, '#3a3f44');
+      drawn(`${id}-can`, x + w * 0.12, z, 0.2, 0.16, height + 0.05, height + 0.25, '#3f7a6a');
+      drawn(`${id}-spout`, x + w * 0.12 + 0.16, z, 0.14, 0.04, height + 0.17, height + 0.21, '#3f7a6a');
+      drawn(`${id}-gloves`, x - w * 0.12, z + 0.05, 0.16, 0.2, height + 0.05, height + 0.075, '#c79a2b');
+      drawn(`${id}-trowel`, x - w * 0.12, z - 0.14, 0.26, 0.05, height + 0.05, height + 0.065, '#8f98a1');
+    },
+    // A steel chest of drawers for tools. On `wheels` it is a cart.
+    toolChest(kind: 'Tool Cart' | 'Tool Cabinet', x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side }) {
+      const { id } = unit('toolchest', titled(where.room, kind), x, z, w, d, height, where.front, {
+        cols: 1, rows: [1.5, 1.1, 1, 0.9], cell: () => 'drawer', frame: color, handle: '#d5d8d9', plinth: 0.1,
+      });
+      drawn(`${id}-mat`, x, z, w - 0.06, d - 0.06, height, height + 0.012, '#22262a');
+      const along: Along = w >= d ? 'x' : 'z';
+      const put = (key: string, u: number, v: number, pw: number, pd: number, tall: number, tint: string) => {
+        const [bw, bd] = turned(along, pw, pd);
+        drawn(`${id}-${key}`, along === 'x' ? x + u : x + v, along === 'x' ? z + v : z + u, bw, bd, height + 0.012, height + 0.012 + tall, tint);
+      };
+      put('spanner', -0.16, 0.08, 0.26, 0.035, 0.015, '#c3c9ce');
+      put('spanner-2', -0.16, 0, 0.2, 0.03, 0.015, '#c3c9ce');
+      put('hammer', 0.12, 0.04, 0.03, 0.26, 0.025, '#a9784a');
+      put('hammer-head', 0.12, -0.1, 0.12, 0.04, 0.05, '#5d666e');
+      put('tin', 0.26, 0.1, 0.09, 0.09, 0.1, '#2f6f9f');
+      if (kind === 'Tool Cart') for (const sx of [-1, 1]) for (const sz of [-1, 1]) drawn(`${id}-wheel${sx}${sz}`, x + sx * (w / 2 - 0.08), z + sz * (d / 2 - 0.045), 0.1, 0.1, 0, 0.09, '#14181b');
+    },
+    // A machine with a small door low on its front: a vending machine's flap, or an arcade machine's coin door.
+    machine(kind: string, title: string, x: number, z: number, w: number, d: number, height: number, color: string, where: { room: string; front: Side; low: number; noun: string }) {
+      const { id } = unit(kind, titled(where.room, title), x, z, w, d, where.low, where.front, {
+        cols: 1, rows: [1], cell: () => 'door', frame: color, handle: '#d5d8d9', plinth: 0.08, noun: where.noun, name: () => where.noun,
+      });
+      solid(`${id}-body`, x, z, w, d, where.low, height, color);
+      return { id, face: onFace(id, x, z, where.front, depthOf(where.front, w, d)) };
+    },
+    // Server racks in a row along x, each 0.6 m wide. The ones in `open` (counted from the west) have a door that opens on
+    // the `front` side, with the servers inside.
+    racks(room: string, x: number, z: number, n: number, front: 'n' | 's', open: readonly number[]) {
+      for (let i = 0; i < n; i++) {
+        const rx = x + (i - (n - 1) / 2) * 0.6;
+        const color = i % 2 ? '#23282d' : '#272d33';
+        const opens = open.includes(i);
+        let id: string;
+        if (opens) {
+          id = unit('rack', titled(room, 'Server Rack'), rx, z + (front === 's' ? 0.01 : -0.01), 0.58, 0.92, 2, front, {
+            cols: 1, rows: [1], cell: () => 'door', frame: color, handle: '#8f9ba0', plinth: 0.05, noun: 'Rack', style: 'window',
+          }).id;
+          for (let k = 0; k < 5; k++) {
+            drawn(`${id}-server-${k}`, rx, z + (front === 's' ? -0.12 : 0.12), 0.5, 0.6, 0.62 + k * 0.25, 0.8 + k * 0.25, '#4a5157');
+            onFace(id, rx, z + (front === 's' ? -0.12 : 0.12), front, 0.6)(`server-light-${k}`, 0.1, 0.2, 0.69 + k * 0.25, 0.72 + k * 0.25, 0.01, k % 2 ? '#5aa8e0' : '#5fd38a', 'glow');
+          }
+        } else {
+          id = name('rack');
+          solid(id, rx, z, 0.58, 0.9, 0, 2, color);
+        }
+        for (const side of ['n', 's'] as const) {
+          if (opens && side === front) continue;
+          const put = onFace(id, rx, z, side, 0.9);
+          put(`${side}-door`, 0, 0.5, 0.1, 1.94, 0.012, '#30373e');
+          put(`${side}-lights`, 0, 0.4, 1.62, 1.66, 0.022, '#5fd38a', 'glow');
+          put(`${side}-lights-2`, -0.05, 0.3, 1.02, 1.05, 0.022, '#5aa8e0', 'glow');
+          for (const y of [0.35, 0.7, 1.3]) put(`${side}-slot-${y}`, 0, 0.42, y, y + 0.05, 0.018, '#14181b');
+          put(`${side}-handle`, 0.21, 0.02, 0.9, 1.2, 0.035, '#8f9ba0');
+        }
+        // Cables out of the top.
+        drawn(`${id}-cables`, rx, z, 0.12, 0.5, 2, 2.05, i % 3 ? '#2f6f9f' : '#c79a2b');
+      }
+    },
+    // An armchair: one solid seat, with its back, arms and cushion drawn on it. `back` is the side of its backrest.
+    armchair(x: number, z: number, back: Side, color: string, cushion = '#c9b48a') {
+      const id = name('armchair');
+      solid(id, x, z, 0.8, 0.8, 0, 0.45, color);
+      const b = FACING[back];
+      const along: Along = b.x ? 'z' : 'x';
+      const [bw, bd] = turned(along, 0.8, 0.17);
+      drawn(`${id}-back`, x + b.x * 0.315, z + b.z * 0.315, bw, bd, 0.45, 0.94, color);
+      for (const s of [-1, 1]) {
+        const [aw, ad] = turned(along, 0.13, 0.63);
+        drawn(`${id}-arm${s}`, along === 'x' ? x + s * 0.335 : x - b.x * 0.085, along === 'x' ? z - b.z * 0.085 : z + s * 0.335, aw, ad, 0.45, 0.65, color);
+      }
+      const [cw, cd] = turned(along, 0.5, 0.56);
+      drawn(`${id}-cushion`, x - b.x * 0.09, z - b.z * 0.09, cw, cd, 0.45, 0.51, cushion);
+    },
+    // A border woven round the edge of a rug.
+    border(x: number, z: number, w: number, d: number, color = '#c9a86a') {
+      const id = name('border');
+      for (const s of [-1, 1]) {
+        drawn(`${id}-x${s}`, x, z + s * (d / 2 - 0.16), w - 0.24, 0.08, 0, 0.031, color);
+        drawn(`${id}-z${s}`, x + s * (w / 2 - 0.16), z, 0.08, d - 0.4, 0, 0.031, color);
+      }
+    },
+    // Papers pinned to a cloth screen that runs along z, on both sides.
+    pinned(x: number, z: number, height = 1.5) {
+      const id = name('pinned');
+      for (const s of [-1, 1]) [[-0.7, '#f2efe6', 0.21, 0.29], [-0.35, '#f3d54e', 0.13, 0.13], [0.1, '#a9c8d6', 0.3, 0.21], [0.6, '#f2efe6', 0.21, 0.29], [0.85, '#f08a6b', 0.13, 0.13]].forEach(([u, tint, w, h], i) =>
+        drawn(`${id}-${s}-${i}`, x + s * 0.043, z + s * (u as number), 0.006, w as number, height - 0.12 - (h as number) - (i % 2) * 0.06, height - 0.12 - (i % 2) * 0.06, tint as string));
+      drawn(`${id}-cap`, x, z, 0.1, 2.22, height, height + 0.03, '#5d666e');
     },
     plant(x: number, z: number, height = 1.5) {
       const id = name('plant');
@@ -456,6 +632,10 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
         const [bx, bz] = along === 'x' ? [x + (i - 1) * 0.42, z] : [x, z + (i - 1) * 0.42];
         solid(`${id}-${i}`, bx, bz, 0.38, 0.38, 0, 0.72, color);
         drawn(`${id}-slot${i}`, bx, bz, 0.2, 0.2, 0.72, 0.73, '#1c2126');
+        if (!detail) return;
+        drawn(`${id}-rim${i}`, bx, bz, 0.4, 0.4, 0.66, 0.7, '#2c3237');
+        drawn(`${id}-label${i}`, bx, bz, 0.16, 0.392, 0.38, 0.52, '#f2efe6');
+        drawn(`${id}-label-b${i}`, bx, bz, 0.392, 0.16, 0.38, 0.52, '#f2efe6');
       });
     },
     // A sign hanging from the ceiling on two rods, read from both sides. `along` is the way the board runs.

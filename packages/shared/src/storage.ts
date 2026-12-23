@@ -19,6 +19,7 @@ export const STORAGE_OPEN_ANGLE = (100 * Math.PI) / 180;
 export const PANEL_THICKNESS = 0.02;
 
 export type StorageKind = 'drawer' | 'door';
+export type PanelStyle = 'louvres' | 'window';
 
 export type StorageSpec = Readonly<{
   id: string;
@@ -34,7 +35,8 @@ export type StorageSpec = Readonly<{
   // The empty space inside: width (across the front), height, depth (into the furniture).
   opening: Readonly<{ width: number; height: number; depth: number }>;
   // The drawer front or door, which sits just outside the front face, centred on `front`.
-  panel: Readonly<{ width: number; height: number; color: string }>;
+  // `style` is only how it looks: slats across it, or a dark pane set in it.
+  panel: Readonly<{ width: number; height: number; color: string; style?: PanelStyle }>;
   handle: string;
   // Drawer: how far it slides out. 0 for a door.
   travel: number;
@@ -208,6 +210,7 @@ export type StorageUnitOptions = {
   frame: string;
   panel?: string;
   handle: string;
+  style?: PanelStyle;
   noun?: string;
   // Name of each opening in prompts, after the piece's name. Leave out for "Drawer 1", "Door 2"...
   name?: (n: number, kind: StorageKind) => string;
@@ -273,7 +276,7 @@ export function storageUnit(o: StorageUnitOptions): { storage: StorageSpec[]; bo
       label: `${o.label} · ${o.name ? o.name(n, kind) : `${drawer ? 'Drawer' : 'Door'} ${n}`}`,
       kind, noun: o.noun, front: world(colU(col), rowV[row], frontW), facing: f,
       opening: { width: cw, height: h, depth },
-      panel: { width: cw + BOARD - PANEL_GAP, height: h + BOARD - PANEL_GAP, color: o.panel ?? o.frame },
+      panel: { width: cw + BOARD - PANEL_GAP, height: h + BOARD - PANEL_GAP, color: o.panel ?? o.frame, ...(o.style ? { style: o.style } : {}) },
       handle: o.handle, travel: drawer ? Math.min(0.4, depth * 0.8) : 0, hinge,
       rest: world(colU(col), floor + (drawer ? 0.012 : 0), restW),
     });
