@@ -7,6 +7,7 @@ import { HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, IDLE, MAX_PLAYERS, ROOM_TYPE, l
 import type { LockerPickup, LockerRequest, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 
 // A 3 x 2 bank of small lockers facing the spawn row at z = 6.
@@ -37,7 +38,7 @@ afterEach(async () => {
 
 async function start(options: Parameters<typeof createServer>[0]) {
   let draws = 0;
-  const instance = await createServer({ handleSignals: false, lockerItemChance: 1, lockerRandom: () => (draws++ % 10) / 10, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, lockerItemChance: 1, lockerRandom: () => (draws++ % 10) / 10, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -50,11 +51,11 @@ const bag = (room: Seat) => Object.fromEntries(room.state.bags.get(room.sessionI
 
 it('shares locker doors and contents between players, gives each item to one player once, and checks reach', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
   rooms.push(host);
   const guests = [];
   for (let i = 0; i < 5; i++) {
-    const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+    const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
     rooms.push(guest);
     guests.push(guest);
   }
@@ -105,7 +106,7 @@ it('lets both match teams search lockers and starts every round with fresh locke
   const endpoint = await start({
     huntMap: HUNT_MAP, huntRules: { headStartSeconds: 0, huntSeconds: 60 }, huntRandomIndex: () => 0,
   });
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
   const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   rooms.push(host, other);
@@ -120,7 +121,7 @@ it('lets both match teams search lockers and starts every round with fresh locke
   await poll(() => Object.keys(bag(host)).length).toBe(1);
   expect(slot(host, first)?.item).toBe('');
 
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other);
   await poll(() => host.state.round.phase).toBe('hunting');
   await poll(() => bag(host)).toEqual({});
   expect(slot(host, first)?.open).toBe(false);

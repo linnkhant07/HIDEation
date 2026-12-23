@@ -1,3 +1,4 @@
+import type { PlanDrawing } from '../contracts.js';
 import type { HuntMap } from '../hunt.js';
 import { FLOOR_COUNT, at, buildWalls, floorY, parts } from './build.js';
 import type { RoomPlan } from './build.js';
@@ -9,12 +10,12 @@ import { FLOOR_4_CAMERAS, FLOOR_4_MONITORS, FLOOR_4_ROOMS, furnishFloor4 } from 
 import { FLOOR_5_CAMERAS, FLOOR_5_ROOMS, furnishFloor5 } from './floor-5.js';
 import { coverCeiling, coverOuterWalls, wallFinish } from './finishes.js';
 import { coverFloor } from './floors.js';
-import { floorPlan } from './floor-plan.js';
-import { FLOOR_NAMES } from './names.js';
+import { drawnPlan, floorPlan } from './floor-plan.js';
+import { FLOOR_NAMES, ROOF_NAME } from './names.js';
 import { TOWER_PICTURES } from './pictures.js';
-import { ROOF_CAMERAS, ROOF_PASS_SPOTS, buildRooftop, roofCeilings, roofFloors } from './rooftop.js';
+import { ROOF_CAMERAS, ROOF_PASS_SPOTS, ROOF_PLAN_ROOMS, buildRooftop, roofCeilings, roofFloors } from './rooftop.js';
 
-// ---------- Office Tower: the main map ----------
+// ---------- Office Building: the main map ----------
 //
 // Five floors and a rooftop above them. Each floor has its own file with its plan and furniture; rooftop.ts has the roof.
 
@@ -47,7 +48,7 @@ FLOOR_2_CAMERAS.forEach(camera => mountCamera(2, camera, built));
 FLOOR_3_CAMERAS.forEach(camera => mountCamera(3, camera, built));
 FLOOR_4_CAMERAS.forEach(camera => mountCamera(4, camera, built));
 FLOOR_5_CAMERAS.forEach(camera => mountCamera(5, camera, built));
-buildRooftop(built);
+const roofOpenings = buildRooftop(built);
 for (let level = 1; level <= ROOF_LEVEL; level++) dressLifts(level, built);
 for (let level = 1; level <= ROOF_LEVEL; level++) fitStairSkirting(level, built);
 
@@ -57,13 +58,16 @@ const EXITS = [
 ];
 const CAMERAS = [...FLOOR_1_CAMERAS, ...FLOOR_2_CAMERAS, ...FLOOR_3_CAMERAS, ...FLOOR_4_CAMERAS, ...FLOOR_5_CAMERAS];
 // Each floor's plan, on the wall beside its elevators (none on the rooftop).
-const PLANS = FLOORS.map((_, index) => floorPlan(index + 1, `Floor ${index + 1}  ·  ${FLOOR_NAMES[index]}`, TOWER_PLANS[index], openings[index],
+const PLANS = FLOORS.map((_, index) => floorPlan(index + 1, String(index + 1), `Floor ${index + 1}  ·  ${FLOOR_NAMES[index]}`, TOWER_PLANS[index], openings[index],
   { lockers: built.lockers, cameras: CAMERAS, exits: EXITS }));
+// Every level's plan from the ground up, for the menu's map screen.
+export const TOWER_FLOOR_PLANS: readonly PlanDrawing[] = [...PLANS,
+  drawnPlan(ROOF_LEVEL, 'R', ROOF_NAME, ROOF_PLAN_ROOMS, roofOpenings, { lockers: built.lockers, cameras: ROOF_CAMERAS, exits: [] })];
 const spot = (x: number, z: number, floor = 1) => at(x, floorY(floor) + 1, z);
 
 export const TOWER_MAP: HuntMap = {
   id: 'office-tower',
-  name: 'Office Tower',
+  name: 'Office Building',
   solids: built.solids,
   decor: built.decor,
   signs: built.signs,
@@ -77,6 +81,7 @@ export const TOWER_MAP: HuntMap = {
   slopes: built.slopes,
   doors: built.doors,
   desks: built.desks,
+  storage: built.storage,
   lockers: built.lockers,
   // Jailed hiders cannot pass the jail's doorways, open or shut.
   barriers: built.barriers,
@@ -84,7 +89,7 @@ export const TOWER_MAP: HuntMap = {
   interactions: [],
   // Both teams start in the jail, clear of each other and of its doors.
   spawns: [ground(26.6, 19), ground(33.2, 19), ground(26.6, 23.4), ground(33.2, 23.4), ground(28.3, 24.4), ground(31.7, 24.4)],
-  seekerSpawns: [ground(29.2, 20.4), ground(30.8, 20.4)],
+  seekerSpawns: [ground(29.2, 20.4), ground(30.8, 20.4), ground(28, 20.4), ground(32, 20.4), ground(30, 19)],
   jailSpawn: ground(30, 22),
   // Beside the jail's south door, clear of its swing.
   rescue: spot(32.4, 26.9),

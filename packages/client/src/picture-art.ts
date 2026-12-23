@@ -150,7 +150,7 @@ const ART: Readonly<Record<string, Art>> = {
   company: { shape: 1.5, draw(pen, w, h) {
     fill(pen, '#1f3142', 0, 0, w, h);
     for (let i = 0; i < 5; i++) fill(pen, i === 2 ? '#e2b04a' : '#e9e4d6', w * (0.38 + i * 0.05), h * (0.42 - [0.1, 0.18, 0.28, 0.2, 0.12][i]), w * 0.035, h * [0.1, 0.18, 0.28, 0.2, 0.12][i]);
-    words(pen, 'OFFICE TOWER', w / 2, h * 0.6, h * 0.13, w * 0.84, '#f4f0e4', 800);
+    words(pen, 'OFFICE BUILDING', w / 2, h * 0.6, h * 0.13, w * 0.84, '#f4f0e4', 800);
     words(pen, 'Five floors. One team.', w / 2, h * 0.76, h * 0.065, w * 0.8, '#e2b04a', 500);
   } },
   notices: { shape: 1.33, draw(pen, w, h) {

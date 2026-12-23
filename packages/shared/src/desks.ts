@@ -97,7 +97,7 @@ export function deskLook(desk: DeskSpec, look: { yaw: number; pitch: number }, t
 // aim at these instead of a standing player's chest, so the desk and chair block them as they block the view.
 export function deskBody(desk: DeskSpec): Vec3[] {
   const { x, y, z } = desk.center;
-  return [[-0.1, 0], [0.53, 0.07], [-0.55, 0.2]].map(([dx, out]) => ({ x: x + dx, y: y + 0.34, z: z + desk.facing * out }));
+  return [[-0.03, -0.11], [0.44, -0.08], [-0.2, 0.18]].map(([dx, out]) => ({ x: x + dx, y: y + 0.34, z: z + desk.facing * out }));
 }
 
 // Places to come out to, best first: beside the chair on the open side, further out past it, then behind the desk and

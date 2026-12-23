@@ -6,6 +6,7 @@ import type { PuzzleView, VoiceMessage, VoicePeer, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 import { face } from './facing.js';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { VoiceRoom, voiceRoutes } from '../packages/server/src/voice.js';
 import type { VoicePlayer } from '../packages/server/src/voice.js';
@@ -62,12 +63,12 @@ it('rejects unsolicited, stale, distant, and escaped-player signaling', () => {
 
 it('protects a private playtest and preserves a reserved seat across reconnection', async () => {
   const playtestKey = 'test-invite-private-000001';
-  const { server, transport } = await createServer({ handleSignals: false, playtestKey, reconnectSeconds: 3 });
+  const { server, transport } = await createServer({ handleSignals: false, practiceSeats: 6, playtestKey, reconnectSeconds: 3 });
   await server.listen(0, '127.0.0.1');
   const sdk = new Client(`http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`);
   try {
     await expect(sdk.create(ROOM_TYPE)).rejects.toThrow(/private playtest invite/);
-    const host = await sdk.create<PracticeState>(ROOM_TYPE, { playtestKey }, PracticeState);
+    const host = await sdk.create<PracticeState>(ROOM_TYPE, { name: 'Tester', playtestKey }, PracticeState);
     const guest = await sdk.joinById<PracticeState>(host.roomId, { name: 'Guest', playtestKey }, PracticeState);
     const messages: VoiceMessage[] = [];
     host.onMessage<VoiceMessage>('voice', packet => messages.push(packet));
@@ -88,7 +89,7 @@ it('protects a private playtest and preserves a reserved seat across reconnectio
     await expect.poll(() => peers(messages).map(peer => peer.id)).toEqual([guest.sessionId]);
     await resumed.leave();
     await expect.poll(() => host.state.players.has(guest.sessionId)).toBe(false);
-    const expired = await sdk.joinById<PracticeState>(host.roomId, { playtestKey }, PracticeState);
+    const expired = await sdk.joinById<PracticeState>(host.roomId, { name: 'Tester', playtestKey }, PracticeState);
     await expect.poll(() => host.state.players.has(expired.sessionId)).toBe(true);
     expired.reconnection.enabled = false;
     expired.connection.close(4010);
@@ -108,12 +109,12 @@ it('links equipped hiders across jail and removes a hider from voice when they e
     exits: HUNT_FIXTURE.exits.map(exit => exit.id === 'west' ? { ...exit, position: { x: -2, y: 1, z: -1.6 } } : exit),
   };
   const { server, transport } = await createServer({
-    handleSignals: false, huntMap, huntRules: { headStartSeconds: 0, huntSeconds: 30, openExits: 3, itemsPerRound: 6 },
+    handleSignals: false, practiceSeats: 6, huntMap, huntRules: { headStartSeconds: 0, huntSeconds: 30, openExits: 3, itemsPerRound: 6 },
     huntRandomIndex: max => max - 1, puzzleRandomIndex: () => 0,
   });
   await server.listen(0, '127.0.0.1');
   const sdk = new Client(`http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`);
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   try {
     const a = await sdk.create<HuntState>(HUNT_ROOM, options, HuntState);
     const join = () => sdk.joinById<HuntState>(a.roomId, options, HuntState);
@@ -126,7 +127,7 @@ it('links equipped hiders across jail and removes a hider from voice when they e
     b.onMessage<VoiceMessage>('voice', value => messagesB.push(value));
     for (const room of [a, b]) room.send('voice', { kind: 'enable' });
     await expect.poll(() => a.state.players.size).toBe(4);
-    a.send('hunt', { kind: 'start' });
+    await startMatch(a, b, bystander, seeker);
     await expect.poll(() => a.state.round.phase).toBe('hunting');
 
     const station = HUNT_FIXTURE.depth!.stations[0];

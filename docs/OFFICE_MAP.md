@@ -1,6 +1,6 @@
 # Test Map: rooms and walls
 
-This is the original three-floor map, kept for testing. The main map is the separate [Office Tower](OFFICE_TOWER.md).
+This is the original three-floor map, kept for testing. The main map is the separate [Office Building](OFFICE_TOWER.md).
 
 Every room in it is enclosed from floor to ceiling. All of it is built in [office-map.ts](../packages/shared/src/office-map.ts), and each wall, slab and roof box is both what you see and what you collide with. Ark owns the layout.
 

@@ -22,7 +22,7 @@ Hold **Left Alt** and move the mouse to look around without turning your body. Y
 
 ## Your own body
 
-Looking down shows your own body, without the head you look out of. Your chest is drawn 12 cm further back and 5 cm lower for you than for others, so the camera doesn't cut into it. The body is left out inside a locker and for the 0.3 seconds it takes to get under a desk or out again.
+Looking down shows your own body, without the head and neck you look out of. While you sneak it is drawn 16 cm further back for you than for others, because a crouched body leans forward under the camera. The body is left out inside a locker and for the 0.3 seconds it takes to get under a desk or out again.
 
 ## Network
 
@@ -35,7 +35,7 @@ Looking down shows your own body, without the head you look out of. Your chest i
 | Server check | [practice-room.ts](../packages/server/src/practice-room.ts) |
 | Alt, mouse and swinging back | [play.ts](../packages/client/src/play.ts) |
 | Camera position | [camera.ts](../packages/client/src/camera.ts) |
-| Head, shoulders and own body (`poseLook`, `settleOwnChest`) | [avatar.ts](../packages/client/src/avatar.ts) |
+| Head, shoulders and own body (`poseLook`, `settleOwnBody`) | [avatar.ts](../packages/client/src/avatar.ts) |
 
 ## Verification
 
@@ -46,5 +46,5 @@ Looking down shows your own body, without the head you look out of. Your chest i
 
 ## Known gaps
 
-- The placeholder body has no arms on foot, and its round torso hides the legs from its own view while standing still.
+- Standing still, your chest hides your legs from your own view. They show while you walk, run or sneak.
 - Automated tests can't show how every browser treats Left Alt. Check Alt+D and Alt+arrow keys by hand in the browsers you play in.

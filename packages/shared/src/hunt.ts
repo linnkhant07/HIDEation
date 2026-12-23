@@ -1,16 +1,18 @@
-import type { CaptureMode } from './depth.js';
 import { MAX_PLAYERS } from './contracts.js';
 import type { MapDefinition, Vec3 } from './contracts.js';
 
 export const HUNT_ROOM = 'hunt';
-// Match and practice rooms: the Test Map uses `office-hunt` and `practice`, the main Office Tower these two.
+// Match and practice rooms: the Test Map uses `office-hunt` and `practice`, the main Office Building these two.
 export const OFFICE_HUNT_ROOM = 'office-hunt';
 export const TOWER_HUNT_ROOM = 'tower-hunt';
 export const TOWER_ROOM = 'tower-practice';
-export const HUNT_PROTOCOL = 2;
+// 3: drawers and cabinets (`storage` in the shared state). 4: how each player looks (`look` in PlayerState).
+// 5: five more characters. 6: tagging is the only way to catch a hider (no
+// `captureMode`), and a match is gathered in a lobby menu (`seats`, `teamMode` and the `loading` phase).
+export const HUNT_PROTOCOL = 6;
 export const MIN_HUNT_PLAYERS = 2;
-export const MAX_HUNT_HIDERS = 4;
-export const MAX_HUNT_SEEKERS = 2;
+// Either team may have as few as one player and as many as five, so six players can play anything from 1v5 to 5v1.
+export const MAX_TEAM = 5;
 export const HUNT_SPEED_MIN = 75;
 export const HUNT_SPEED_MAX = 150;
 export const DEFAULT_HUNT_SPEED = 100;
@@ -18,12 +20,14 @@ export const DEFAULT_HUNT_SPEED = 100;
 export function validHuntSeekerCount(players: number, seekers: number): boolean {
   const hiders = players - seekers;
   return Number.isInteger(players) && Number.isInteger(seekers) && players <= MAX_PLAYERS &&
-    seekers >= 1 && seekers <= MAX_HUNT_SEEKERS && hiders >= seekers && hiders <= MAX_HUNT_HIDERS;
+    seekers >= 1 && seekers <= MAX_TEAM && hiders >= 1 && hiders <= MAX_TEAM;
 }
 
+// How many hiders and seekers a random game has. 0 preferred seekers leaves the number to the game.
 export function huntTeamSplit(players: number, preferredSeekers = 0) {
   if (!Number.isInteger(players) || players < MIN_HUNT_PLAYERS || players > MAX_PLAYERS) return undefined;
-  const seekers = validHuntSeekerCount(players, preferredSeekers) ? preferredSeekers : Math.round(players / 3);
+  // Players come and go in the lobby, so a chosen number that no longer fits becomes the nearest one that does.
+  const seekers = preferredSeekers > 0 ? Math.min(preferredSeekers, players - 1) : Math.round(players / 3);
   return { hiders: players - seekers, seekers };
 }
 
@@ -49,8 +53,25 @@ export function validRoundSeconds(seconds: unknown): seconds is number {
   return typeof seconds === 'number' && ROUND_MINUTE_CHOICES.includes(seconds / 60);
 }
 
-export type HuntPhase = 'waiting' | 'head-start' | 'hunting' | 'finished';
+// `waiting` is the lobby. `loading` holds everyone in place until all of them have the map on screen. After `finished`,
+// which shows the result for a moment, everyone is back in the lobby.
+export type HuntPhase = 'waiting' | 'loading' | 'head-start' | 'hunting' | 'finished';
 export type Team = 'hider' | 'seeker';
+export type TeamMode = 'random' | 'selected';
+// A player in the lobby. `team` counts only while teams are selected.
+export type LobbySeat = Readonly<{ ready: boolean; team: Team }>;
+
+// Why the host cannot start yet: too few players, someone not ready, or a selected team with nobody or too many in it.
+// Undefined when the game can start. The server decides with this, and the lobby shows the same answer.
+export function startBlock({ hostId, teamMode, seats }: {
+  hostId: string; teamMode: TeamMode; seats: Iterable<readonly [string, LobbySeat]>;
+}): 'players' | 'ready' | 'teams' | undefined {
+  const all = Array.from(seats);
+  if (all.length < MIN_HUNT_PLAYERS) return 'players';
+  if (teamMode === 'selected' && !validHuntSeekerCount(all.length, all.filter(([, seat]) => seat.team === 'seeker').length)) return 'teams';
+  if (all.some(([id, seat]) => id !== hostId && !seat.ready)) return 'ready';
+  return undefined;
+}
 export type HuntStatus = 'active' | 'jailed' | 'escaped';
 export type ItemStatus = 'available' | 'carried' | 'confiscated' | 'spent';
 export type MatchAnchor = Readonly<{ id: string; position: Vec3 }>;
@@ -72,6 +93,9 @@ export type HuntRules = Readonly<{
   protectionSeconds: number;
   itemsPerRound: number;
   openExits: number;
+  // The longest a start waits for players whose map is still loading, and how long the result stays up.
+  loadSeconds: number;
+  resultSeconds: number;
 }>;
 
 export const DEFAULT_HUNT_RULES: HuntRules = {
@@ -81,6 +105,8 @@ export const DEFAULT_HUNT_RULES: HuntRules = {
   protectionSeconds: 5,
   itemsPerRound: 4,
   openExits: 2,
+  loadSeconds: 30,
+  resultSeconds: 8,
 };
 
 export type MovementSpeeds = Readonly<{ walk: number; run: number; sneak: number }>;
@@ -95,7 +121,9 @@ export function huntMovementSpeeds(team: Team, percent: number): MovementSpeeds 
 }
 
 export type HuntAction =
-  | { kind: 'start' | 'rematch' }
-  | { kind: 'settings'; seekerCount?: number; hiderSpeed?: number; seekerSpeed?: number; headStartSeconds?: number; huntSeconds?: number }
-  | { kind: 'mode'; mode: CaptureMode }
+  // Only the host starts, and changes or resets the settings. `loaded` says the map is on this player's screen.
+  | { kind: 'start' | 'reset' | 'loaded' }
+  | { kind: 'ready'; ready: boolean }
+  | { kind: 'team'; team: Team }
+  | { kind: 'settings'; teamMode?: TeamMode; seekerCount?: number; hiderSpeed?: number; seekerSpeed?: number; headStartSeconds?: number; huntSeconds?: number }
   | { kind: 'tag' | 'rescue' | 'pickup' | 'recover' | 'escape'; targetId: string };

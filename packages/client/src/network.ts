@@ -1,6 +1,7 @@
 import { Client, ErrorCode, MatchMakeError } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import { DEFAULT_MAP, HUNT_FIXTURE, HUNT_PROTOCOL, HUNT_ROOM, OFFICE_HUNT_MAP, OFFICE_HUNT_ROOM, ROOM_CODE_PATTERN, ROOM_TYPE, TOWER_HUNT_ROOM, TOWER_MAP, TOWER_ROOM } from '@hop/shared';
+import type { PlayerLook } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
 
@@ -44,18 +45,19 @@ export async function resumeRoom(token: string): Promise<PracticeConnection> {
   return room;
 }
 
-export async function enterRoom(name: string, code?: string, mode: GameMode = 'practice'): Promise<PracticeConnection> {
-  const normalized = code?.trim().toUpperCase();
+// Without a `look` the server picks a tracksuit colour nobody in the room wears yet.
+export async function enterRoom(name: string, to: { mode: GameMode } | { code: string }, look?: PlayerLook): Promise<PracticeConnection> {
+  const normalized = 'code' in to ? to.code.trim().toUpperCase() : undefined;
   if (normalized !== undefined && !ROOM_CODE_PATTERN.test(normalized)) {
     throw new Error('Enter the 10-character room code.');
   }
 
   const client = new HopClient(endpoint());
-  const options = { name, huntProtocol: HUNT_PROTOCOL, playtestKey: sessionStorage.getItem(inviteKey) ?? undefined };
+  const options = { name, look, huntProtocol: HUNT_PROTOCOL, playtestKey: sessionStorage.getItem(inviteKey) ?? undefined };
   try {
-    const room = normalized
-      ? await client.joinById<PracticeState>(normalized, options)
-      : await client.create<PracticeState>(mode, options);
+    const room = 'mode' in to
+      ? await client.create<PracticeState>(to.mode, options)
+      : await client.joinById<PracticeState>(normalized!, options);
     room.reconnection.minUptime = 0;
     room.reconnection.maxDelay = 2000;
     room.reconnection.maxEnqueuedMessages = 0;

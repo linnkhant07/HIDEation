@@ -8,9 +8,10 @@ import {
   validHeadStart, validHuntSeekerCount, validHuntSpeed, validRoundSeconds,
 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 
-it('fills valid teams automatically and caps the number of hiders and seekers', () => {
+it('fills valid teams automatically and allows any split from 1v5 to 5v1', () => {
   expect(Array.from({ length: 5 }, (_, index) => huntTeamSplit(index + 2))).toEqual([
     { hiders: 1, seekers: 1 }, { hiders: 2, seekers: 1 }, { hiders: 3, seekers: 1 },
     { hiders: 3, seekers: 2 }, { hiders: 4, seekers: 2 },
@@ -19,8 +20,13 @@ it('fills valid teams automatically and caps the number of hiders and seekers', 
   expect(huntTeamSplit(7)).toBeUndefined();
   expect(huntTeamSplit(4, 2)).toEqual({ hiders: 2, seekers: 2 });
   expect(huntTeamSplit(5, 1)).toEqual({ hiders: 4, seekers: 1 });
-  expect(huntTeamSplit(6, 1)).toEqual({ hiders: 4, seekers: 2 });
-  expect(validHuntSeekerCount(3, 2)).toBe(false);
+  expect(huntTeamSplit(6, 1)).toEqual({ hiders: 5, seekers: 1 });
+  expect(huntTeamSplit(6, 5)).toEqual({ hiders: 1, seekers: 5 });
+  // A choice too big for the players left becomes the nearest that fits.
+  expect(huntTeamSplit(3, 5)).toEqual({ hiders: 1, seekers: 2 });
+  for (const [players, seekers, valid] of [[3, 2, true], [6, 5, true], [6, 6, false], [6, 0, false], [2, 2, false]] as const) {
+    expect(validHuntSeekerCount(players, seekers), `${seekers} of ${players}`).toBe(valid);
+  }
   expect(validHuntSpeed(102)).toBe(false);
   expect(validHuntSpeed(200)).toBe(false);
 });
@@ -35,7 +41,7 @@ it('starts two- and three-player rooms and only accepts host speed edits before 
   try {
     await server.listen(0, '127.0.0.1');
     const endpoint = `http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`;
-    const options = { huntProtocol: HUNT_PROTOCOL };
+    const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
     const create = async (id?: string) => {
       const client = new Client(endpoint);
       const room = id ? await client.joinById<HuntState>(id, options, HuntState)
@@ -55,7 +61,7 @@ it('starts two- and three-player rooms and only accepts host speed edits before 
     await expect.poll(() => guest.state.round.seekerSpeed).toBe(80);
     expect(guest.state.round.hiderSpeed).toBe(125);
 
-    host.send('hunt', { kind: 'start' });
+    await startMatch(host, guest);
     await expect.poll(() => host.state.round.phase).toBe('hunting');
     expect(host.state.round.participants.get(host.sessionId)?.team).toBe('hider');
     expect(host.state.round.participants.get(guest.sessionId)?.team).toBe('seeker');
@@ -73,15 +79,17 @@ it('starts two- and three-player rooms and only accepts host speed edits before 
     expect(samples[guest.sessionId].some(speed => Math.abs(speed - huntMovementSpeeds('seeker', 80).walk) < 0.05)).toBe(true);
 
     const trio = await create();
-    await create(trio.roomId);
-    await create(trio.roomId);
+    const friends = [await create(trio.roomId), await create(trio.roomId)];
     await expect.poll(() => trio.state.players.size).toBe(3);
-    trio.send('hunt', { kind: 'settings', seekerCount: 2 });
-    trio.send('hunt', { kind: 'start' });
-    await expect.poll(() => trio.state.round.phase).toBe('hunting');
+    trio.send('hunt', { kind: 'settings', seekerCount: 3 });
+    await delay(120);
     expect(trio.state.round.seekerCount).toBe(0);
+    trio.send('hunt', { kind: 'settings', seekerCount: 2 });
+    await startMatch(trio, ...friends);
+    await expect.poll(() => trio.state.round.phase).toBe('hunting');
+    expect(trio.state.round.seekerCount).toBe(2);
     const teams = Array.from(trio.state.round.participants.values(), participant => participant.team);
-    expect(teams.sort()).toEqual(['hider', 'hider', 'seeker']);
+    expect(teams.sort()).toEqual(['hider', 'seeker', 'seeker']);
   } finally {
     await Promise.allSettled(rooms.filter(room => room.connection.isOpen).map(room => room.leave()));
     await server.gracefullyShutdown(false);
@@ -103,14 +111,14 @@ it('lets only the host change the head start and round time, only before a round
   try {
     await server.listen(0, '127.0.0.1');
     const endpoint = `http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`;
-    const options = { huntProtocol: HUNT_PROTOCOL };
+    const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
     const join = async (type: string, id?: string) => {
       const client = new Client(endpoint);
       const room = id ? await client.joinById<HuntState>(id, options, HuntState) : await client.create<HuntState>(type, options, HuntState);
       rooms.push(room);
       return room;
     };
-    // Office Tower starts at 45 seconds and 15 minutes; the other maps keep the shorter defaults.
+    // Office Building starts at 45 seconds and 15 minutes; the other maps keep the shorter defaults.
     const tower = await join(TOWER_HUNT_ROOM);
     await expect.poll(() => tower.state.round?.huntSeconds).toBe(900);
     expect(tower.state.round.headStartSeconds).toBe(45);
@@ -133,7 +141,12 @@ it('lets only the host change the head start and round time, only before a round
     await expect.poll(() => guest.state.round.hiderSpeed).toBe(110);
     expect([guest.state.round.headStartSeconds, guest.state.round.huntSeconds]).toEqual([20, 1500]);
 
-    host.send('hunt', { kind: 'start' });
+    // Back to what the map starts with, and then to the chosen times again.
+    host.send('hunt', { kind: 'reset' });
+    await expect.poll(() => guest.state.round.huntSeconds).toBe(180);
+    expect([guest.state.round.headStartSeconds, guest.state.round.hiderSpeed]).toEqual([15, 100]);
+    host.send('hunt', { kind: 'settings', headStartSeconds: 20, huntSeconds: 25 * 60 });
+    await startMatch(host, guest);
     await expect.poll(() => host.state.round.phase).toBe('head-start');
     expect(host.state.round.remainingMs).toBeGreaterThan(20_000 - 1000);
     expect(host.state.round.remainingMs).toBeLessThanOrEqual(Math.ceil(20 * SIM_HZ) * 1000 / SIM_HZ);

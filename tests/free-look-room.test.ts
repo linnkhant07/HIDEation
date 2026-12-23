@@ -18,12 +18,12 @@ afterEach(async () => {
 const poll = <T>(read: () => T) => expect.poll(read, { interval: 20, timeout: 4000 });
 
 it('shows everyone where each player looks, within limits, while they walk the way their body faces', async () => {
-  const instance = await createServer({ handleSignals: false, lockerItemChance: 0 });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, lockerItemChance: 0 });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(host, guest);
   await poll(() => guest.state.players.size).toBe(2);
   await poll(() => host.state.players.size).toBe(2);

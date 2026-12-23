@@ -1,9 +1,9 @@
-import type { Box, MapFloor, MapWall, Vec3 } from '../contracts.js';
+import type { Box, MapFloor, MapWall, PlanDrawing, Vec3 } from '../contracts.js';
 import { cameraMount } from '../depth.js';
 import type { CameraAnchor } from '../depth.js';
 import { DESK_HEIGHT, DESK_TOP, workstation } from '../desks.js';
 import { PLAN_D, PLAN_W, ROOM_H, WALL, at, box, buildWalls, hangSign } from './build.js';
-import type { Parts, Rect, RoomPlan, Side } from './build.js';
+import type { Opening, Parts, Rect, RoomPlan, Side } from './build.js';
 import { CORE, HOUSE_TOP, ROOF_LEVEL, ROOF_Y, stairEntry, stairSigns } from './core.js';
 import { coverPlan } from './floors.js';
 import { furnish } from './furniture.js';
@@ -41,6 +41,14 @@ export const ROOF_ROOMS: readonly RoomPlan[] = [
   room('roofShed', 'store', [3, 29, 12, 37], 'n e'),
 ];
 const LOBBY = ROOF_ROOMS.find(entry => entry.id === 'roofLobby')!;
+// What the roof's plan shows: its houses, the elevators at the back of the lobby, and the areas out on the deck.
+const area = (name: string, kind: string, rect: Rect) => ({ name, kind, rect, open: true });
+export const ROOF_PLAN_ROOMS: PlanDrawing['rooms'] = [
+  area('Plant Yard', 'technical', [3, 3, 21, 13]), area('Water Tanks', 'technical', [44, 2, 57, 9]), area('Pump Shelter', 'store', [50, 9.3, 56, 12]),
+  area('Vents', 'technical', [12.5, 15, 20.7, 19.4]), area('Open Plaza', 'open', [22, 14.5, 43, 24]), area('Crane', 'store', [14, 37.2, 19, 40]),
+  area('Roof Garden', 'garden', [20, 27, 40, 37]), area('Solar Panels', 'office', [43.5, 24.5, 57.5, 36]),
+  ...ROOF_ROOMS.map(entry => entry === LOBBY ? { ...entry, rect: [26, 3, 34, 7] as Rect } : entry), ...CORE.filter(entry => entry.kind === 'lift'),
+];
 // The part of the lobby beside the elevator shafts that is floor, not shaft or pier.
 const LOBBY_FLOORS: readonly Rect[] = [[26, 3, 34, 7], [26, 0, 27.15, 3]];
 
@@ -171,8 +179,8 @@ function mountCameras(out: Parts) {
 // Exit pass spots on the roof: in the pump shelter and in the shed.
 export const ROOF_PASS_SPOTS: readonly Vec3[] = [at(55.2, R + 1, 10.8), at(5.6, R + 1, 33.6)];
 
-export function buildRooftop(out: Parts) {
-  buildWalls(ROOF_LEVEL, ROOF_ROOMS, { wall: '#b7b2a6', trim: '#4d5358', door: '#5d6b74' }, finish, out);
+export function buildRooftop(out: Parts): Opening[] {
+  const openings = buildWalls(ROOF_LEVEL, ROOF_ROOMS, { wall: '#b7b2a6', trim: '#4d5358', door: '#5d6b74' }, finish, out);
   // The signs look for solid wall to hang on, so the walls at the deck's edge go up first.
   buildEdges(out);
   // The R signs outside each stair house and on the half landing below, but no FLOOR R inside.
@@ -295,7 +303,8 @@ export function buildRooftop(out: Parts) {
   solid('crane', 16.5, 38.6, 5, 2.8, 0, 1.6, '#c9a227');
   solid('crane-cab', 15.2, 38.6, 2.2, 2.4, 1.6, 2.6, '#a8871f');
   drawn('crane-window', 15.2, 37.39, 1.6, 0.02, 1.9, 2.4, '#b9d6e8', 'glow');
-  drawn('crane-boom', 18.3, 38.6, 3.6, 0.3, 1.6, 1.9, '#3a3f44');
+  // Above everyone's head, hat and all.
+  drawn('crane-boom', 18.15, 38.6, 3.9, 0.3, 2.4, 2.7, '#3a3f44');
   for (const x of [14.6, 18.4]) drawn(`crane-wheel-${x}`, x, 37.18, 0.6, 0.04, 0.05, 0.6, '#24272b');
   drawn('crane-stripes', 16.5, 37.19, 5, 0.02, 0.2, 0.4, '#24272b');
 
@@ -355,6 +364,8 @@ export function buildRooftop(out: Parts) {
   ] as const) sign(`caution-${id}`, 'CAUTION ROOF EDGE', x, 0.75, z, facing, 0.95, 0.3, '#f2c230', '#1b1b1d');
   f.planter(22.4, 13.2, 2, 'x');
   f.planter(41.6, 12.6, 2, 'x');
+
+  return openings;
 
   // A picnic table, hidden under like an office desk: a slatted top on four legs, and a bench along each side, the two
   // joined by a rail at each end under the seats. The ends stay open, so a hider under it can be seen from there.

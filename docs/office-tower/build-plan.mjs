@@ -242,12 +242,12 @@ function facts(f) {
   ];
   return `<dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v[0].toUpperCase() + v.slice(1))}</dd></div>`).join('')}</dl>`;
 }
-const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Office Tower: five-floor plan</title><style>
+const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Office Building: five-floor plan</title><style>
 :root{color-scheme:light}body{font:16px/1.5 system-ui,sans-serif;max-width:1280px;margin:0 auto;padding:24px 16px 60px;color:#1c1c1c;background:#f6f5f2}h1{margin:0 0 .2em}h2{margin:0 0 .4em;border-top:2px solid #222;padding-top:.6em}
 section{margin:44px 0}svg{display:block;width:100%;height:auto;background:#fff}nav a{margin-right:16px}.key{margin:.5em 0;font-size:.92em}.key span{display:inline-block;margin:0 14px 6px 0}.key i{display:inline-block;width:14px;height:14px;border:1px solid #444;margin-right:5px;vertical-align:-2px}
 .below{display:grid;grid-template-columns:3fr 2fr;gap:28px;margin-top:16px}@media(max-width:900px){.below{grid-template-columns:1fr}}dl{margin:0}dl div{display:grid;grid-template-columns:10em 1fr;gap:12px;padding:6px 0;border-bottom:1px solid #ddd9d0}@media(max-width:600px){dl div{grid-template-columns:1fr;gap:0}}dt{font-weight:600}dd{margin:0}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #ccc;padding:6px 9px;text-align:right}td:first-child,th:first-child{text-align:left}h3{margin:0 0 .4em;font-size:1em}</style>
-<h1>Office Tower: five-floor plan</h1><p>Floors 1 to ${BUILT} are drawn from the finished map. The others are the approved plan and are not built yet. North is up, and every floor is 60 × 40 m.</p>
+<h1>Office Building: five-floor plan</h1><p>Floors 1 to ${BUILT} are drawn from the finished map. The others are the approved plan and are not built yet. North is up, and every floor is 60 × 40 m.</p>
 <nav>${F.map(f => `<a href="#floor-${f.n}">Floor ${f.n}</a>`).join('')}<a href="#building">Whole building</a></nav>
 <p class="key">${Object.values(KINDS).map(([c, t]) => swatch(c, t)).join('')}${[['#fff', 'Corridor or open doorway'], ['#b4521e', 'Door'], ['#1f9d4d', 'Exit'], ['#2b6cb0', 'Big locker'], ['#c2188b', 'CCTV camera and direction'], ['#111', 'CCTV monitor'], ['#7a3fb0', 'Poster or painting']].map(([c, t]) => swatch(c, t)).join('')}</p>
 ${F.map(f => `<section id="floor-${f.n}"><h2>Floor ${f.n}: ${esc(f.t)}${f.n <= BUILT && !f.t.includes('(built)') ? ' (built)' : ''}</h2>${draw(f)}<div class="below">${facts(f)}<div><h3>Flooring</h3>${draw(f, true)}<p class="key">${[...new Set(['corridor', ...f.rooms.map(r => flooring(f, r))])].map(k => swatch(...FLOORING[k])).join('')}</p></div></div></section>`).join('')}

@@ -127,7 +127,7 @@ function overlaps(a: Solid, b: Solid, slack = 0.0005) {
 describe('room doors', () => {
   const doors = OFFICE_MAP.doors!;
 
-  it('cover their whole opening when closed: no sight line gets past any edge of any Office Tower door', () => {
+  it('cover their whole opening when closed: no sight line gets past any edge of any Office Building door', () => {
     const leaks = doors.flatMap(door => peekThroughDoor(door, near(door, OFFICE_MAP.solids)));
     expect(leaks).toEqual([]);
   });
@@ -236,7 +236,7 @@ describe('locker doors', () => {
     expect(peekIntoLockers(lockers, solids, 0.048).length).toBeGreaterThan(0);
   });
 
-  it('overlap the boards round every opening, in the Office Tower locker room too', () => {
+  it('overlap the boards round every opening, in the Office Building locker room too', () => {
     for (const locker of OFFICE_MAP.lockers!) {
       expect(locker.door.width, locker.id).toBeGreaterThan(locker.opening.width);
       expect(locker.door.height, locker.id).toBeGreaterThan(locker.opening.height);

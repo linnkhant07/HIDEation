@@ -7,6 +7,7 @@ import { HUNT_PROTOCOL, IDLE, OFFICE_HUNT_ROOM, PLAN_D, PLAN_W, ROOM_TYPE, TOWER
 import type { CctvStatus, MapDefinition, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, nextSeq } from './facing.js';
 
@@ -35,11 +36,11 @@ async function walkToward(room: Player, goal: Pick<Vec3, 'x' | 'z'>, ticks: numb
 }
 
 it('starts a match with both teams in the jail: hiders walk out by its doors while the seeker is held until the hunt begins', async () => {
-  const instance = await createServer({ handleSignals: false, huntRules: { headStartSeconds: 7, huntSeconds: 60 }, huntRandomIndex: () => 0 });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, huntRules: { headStartSeconds: 7, huntSeconds: 60 }, huntRandomIndex: () => 0 });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
 
   // The test map's match room is a different room type on its own map.
   const test = await new Client(endpoint).create<HuntState>(OFFICE_HUNT_ROOM, options, HuntState);
@@ -53,7 +54,7 @@ it('starts a match with both teams in the jail: hiders walk out by its doors whi
   expect(host.state.doors.size).toBe(TOWER_MAP.doors!.length);
   expect(test.state.doors.size).not.toBe(host.state.doors.size);
 
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other);
   await poll(() => host.state.round.phase).toBe('head-start');
   const seeker = [host, other].find(room => room.state.round.participants.get(room.sessionId)?.team === 'seeker')!;
   const hider = seeker === host ? other : host;
@@ -90,13 +91,13 @@ it('works in a real room: shut in a cubicle, lockers by their full ID, and every
     floor(monitor.position.x + monitor.facing.x * 1.1, monitor.position.z), ...TOWER_MAP.spawns.slice(3),
   ];
   const map: MapDefinition = { ...TOWER_MAP, spawns };
-  const instance = await createServer({ handleSignals: false, map, lockerItemChance: 1 });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, map, lockerItemChance: 1 });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
-  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
-  const c = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
+  const c = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(...[a, b, c] as unknown as Seat[]);
   await poll(() => c.state.players.size).toBe(3);
 
@@ -151,12 +152,12 @@ it('works on floor 2 in a real room: a desk to hide under, and a small locker wh
     { ...beside, y: floorY(2) + 0.06 }, { x: first.front.x, y: floorY(2) + 0.06, z: first.front.z + first.facing },
     ...TOWER_MAP.spawns.slice(2),
   ] };
-  const instance = await createServer({ handleSignals: false, map, lockerItemChance: 1 });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, map, lockerItemChance: 1 });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
-  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(...[a, b] as unknown as Seat[]);
   await poll(() => b.state.players.size).toBe(2);
   await poll(() => Math.abs(at(a).y - floorY(2)) < 0.2).toBe(true);
@@ -180,13 +181,13 @@ it('works on the rooftop in a real room: both elevators ride up to R on their ow
     { x: left.x, y: 0.06, z: left.z }, { x: right.x, y: 0.06, z: right.z },
     { x: locker.front.x, y: R + 0.06, z: locker.front.z + locker.facing }, ...TOWER_MAP.spawns.slice(3),
   ] };
-  const instance = await createServer({ handleSignals: false, map, lockerItemChance: 0 });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, map, lockerItemChance: 0 });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   const endpoint = `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
-  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
-  const c = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
+  const c = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(...[a, b, c] as unknown as Seat[]);
   await poll(() => c.state.players.size).toBe(3);
   await poll(() => Math.abs(at(c).y - R) < 0.2).toBe(true);

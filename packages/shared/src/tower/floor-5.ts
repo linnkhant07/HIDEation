@@ -109,7 +109,7 @@ export function furnishFloor5(out: Parts) {
   // Design studio: desks in its four corners and one in the middle, between the ways through.
   desk(NAMES.design, 20.3, 14.1, 1, { screens: 2 });
   desk(NAMES.design, 25.7, 14.1, 1, { screens: 2 });
-  desk(NAMES.design, 23, 16.5, 1, { width: 1.2 });
+  desk(NAMES.design, 23, 16.5, 1);
   desk(NAMES.design, 20.3, 18.9, -1, { screens: 2 });
   desk(NAMES.design, 25.7, 18.9, -1, { screens: 2 });
 

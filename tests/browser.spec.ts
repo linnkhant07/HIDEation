@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { DESK_LOOK, FREE_LOOK_YAW, LOOK_PITCH, OFFICE_MAP, TOWER_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
+import { DESK_LOOK, FREE_LOOK_YAW, ITEM_TYPES, LOOK_PITCH, OFFICE_MAP, TOWER_MAP, carButtons, callButtonAt, deskExitSpots, deskHidingSpot, exitSpots, hidingSpot, insideCar } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
 import type { Vec3 } from '@hop/shared';
+import { joinRoom, makeRoom, practiceCode } from './menu.js';
 import { firstPersonPose } from '../packages/client/src/camera.js';
 
 test('creates a room on the default map and joins and leaves in an independent browser context', async ({ browser, page }, info) => {
+  test.setTimeout(60_000);
   const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
   const guest = await other.newPage();
   const errors: string[] = [];
@@ -13,16 +15,16 @@ test('creates a room on the default map and joins and leaves in an independent b
 
   try {
     await page.goto('/');
-    await page.getByLabel('Guest name').fill('Linn');
-    await page.getByRole('button', { name: 'Create private room' }).click();
-    const roomCode = page.getByTestId('room-code');
-    await expect(roomCode).toHaveText(/^[A-F0-9]{10}$/);
-    const code = (await roomCode.textContent())!;
+    await makeRoom(page, { name: 'Linn' });
+    // Practice is played alone: no code to share and no list of players.
+    await expect(page.getByRole('button', { name: 'Leave room' })).toBeVisible();
+    const code = await practiceCode(page);
+    await expect(page.getByTestId('room-code')).toHaveCount(0);
+    await expect(page.getByText(code)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Players/ })).toHaveCount(0);
 
     await guest.goto('/');
-    await guest.getByLabel('Guest name').fill('Ark');
-    await guest.getByLabel('Room code').fill(code.toLowerCase());
-    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await joinRoom(guest, code.toLowerCase(), 'Ark');
     await expect(guest.getByRole('button', { name: 'Players 2 of 6' })).toBeVisible();
     await guest.getByRole('button', { name: 'Players 2 of 6' }).click();
     await expect(guest.getByRole('list', { name: 'Room players' })).toContainText('Linn');
@@ -33,22 +35,127 @@ test('creates a room on the default map and joins and leaves in an independent b
     await expect(page.locator('canvas')).toBeVisible();
     await page.screenshot({ path: info.outputPath('default-map.png') });
     await guest.getByRole('button', { name: 'Leave room' }).click();
-    await expect(page.getByRole('button', { name: 'Players 1 of 6' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Players/ })).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await other.close();
   }
 });
 
-test('shows the saved Office Tower picture behind the menu instead of building a map', async ({ page }) => {
-  const picture = page.waitForResponse(response => response.url().endsWith('/menu-tower.jpg'));
+test('customizes the character, keeps it for next time, and shows it to the other player', async ({ browser, page }, info) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
+  const guest = await other.newPage();
+  for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('hop.look') ?? 'null') as Record<string, string> | null);
+  // The size of the first choice's picture as a PNG, which is tiny while the picture is blank.
+  const pictureSize = () => page.locator('.look-choice canvas').first().screenshot().then(picture => picture.length);
+  try {
+    await page.goto('/');
+    await expect(page.locator('.stage canvas')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('menu.png') });
+
+    // Leaving without saving asks first, and changes nothing.
+    await press('Customize Character');
+    const screen = page.getByRole('region', { name: 'Customize Character' });
+    await expect(screen.getByRole('button', { name: 'MALE', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await press('LKTY');
+    await press('← Back');
+    await expect(screen.getByText('Leave Without Saving?')).toBeVisible();
+    await press('Leave');
+    await expect(page.getByRole('region', { name: 'Main menu' })).toBeVisible();
+    expect(await saved()).toBeNull();
+
+    // An own head starts as MALE. A mixed color can be cancelled, or used.
+    await press('Customize Character');
+    await press('Customize');
+    await expect(screen.getByRole('button', { name: 'Swept' })).toHaveAttribute('aria-pressed', 'true');
+    await press('Long');
+    await press('Any Color');
+    await page.getByRole('slider', { name: 'Hue' }).press('ArrowDown');
+    await press('Cancel');
+    await expect(screen.getByRole('button', { name: 'Dark Brown' })).toHaveAttribute('aria-pressed', 'true');
+    await press('Any Color');
+    const square = (await page.getByRole('slider', { name: 'Strength and brightness' }).boundingBox())!;
+    await page.mouse.click(square.x + square.width * 0.9, square.y + square.height * 0.1);
+    await press('Use This Color');
+    await expect(screen.getByRole('button', { name: 'Your Color' })).toHaveAttribute('aria-pressed', 'true');
+    await press('Tops');
+    await press('Outer Layer');
+    await press('Hoodie');
+    await screen.getByRole('button', { name: 'Blue', exact: true }).click();
+    await expect.poll(pictureSize).toBeGreaterThan(1500);
+    await page.screenshot({ path: info.outputPath('customize.png') });
+    await press('Save');
+    const look = (await saved())!;
+    expect(look).toMatchObject({ character: 'OWN', hair: 'Long', outer: 'Hoodie', outerColor: '#1f55cc', bottoms: 'Sweatpants' });
+    expect(look.hairColor).toMatch(/^#[0-9a-f]{6}$/);
+    expect(look.hairColor).not.toBe('#4a2c1c');
+
+    // Still there after a reload, and sent to the room, where the other player's view draws it.
+    await page.reload();
+    await press('Customize Character');
+    await press('Tops');
+    await press('Outer Layer');
+    await expect(screen.getByRole('button', { name: 'Hoodie' })).toHaveAttribute('aria-pressed', 'true');
+    await press('← Back');
+    await makeRoom(page);
+    const code = await practiceCode(page);
+    await expect(page.locator('.stage')).toHaveCount(0);
+    await guest.goto('/');
+    await joinRoom(guest, code);
+    await expect(guest.getByRole('button', { name: 'Players 2 of 6' })).toBeVisible();
+    await expect(guest.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
+    await guest.screenshot({ path: info.outputPath('other-player.png') });
+    expect(errors).toEqual([]);
+  } finally {
+    await other.close();
+  }
+});
+
+test('switching characters resets the head and accessories and keeps the clothes', async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'Main menu' })).toBeVisible();
-  const response = await picture;
-  expect(response.status()).toBe(200);
-  expect(response.headers()['content-type']).toContain('image/jpeg');
-  expect(await page.locator('.yard').evaluate(yard => getComputedStyle(yard).backgroundImage)).toContain('menu-tower.jpg');
-  await expect(page.locator('canvas')).toHaveCount(0);
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const pick = (name: string) => page.locator('.look-options').getByRole('button', { name, exact: true }).click();
+  const saved = async () => {
+    await press('Save');
+    return page.evaluate(() => JSON.parse(localStorage.getItem('hop.look')!) as Record<string, string>);
+  };
+  await press('Customize Character');
+  await press('Tops');
+  await press('Outer Layer');
+  await pick('Hoodie');
+  await press('Bottoms');
+  await pick('Jeans');
+  await press('Feet');
+  await press('Shoes');
+  await pick('Boots');
+  const clothes = { outer: 'Hoodie', outerColor: '#939fba', bottoms: 'Jeans', bottomsColor: '#34557f', footwear: 'Boots', shoes: '#8a5a33' };
+  await press('Head');
+  await expect(page.locator('.look-options section').nth(1).getByRole('button')).toHaveText(['AKMK', 'KK', 'KMSM', 'LKTY', 'SKTN', 'TZ', 'ZJA']);
+  for (const next of ['LKTY', 'KMSM', 'MALE', 'FEMALE']) {
+    await press('Accessories');
+    await press('Hats');
+    await pick('Crown');
+    await press('Head');
+    await pick('AKMK');
+    expect(await saved()).toMatchObject({ ...clothes, character: 'AKMK', glasses: 'Square', hat: 'None' });
+    await press('Customize Character');
+    await pick(next);
+    expect(await saved()).toMatchObject({ ...clothes, character: next, glasses: 'None', hat: 'None' });
+    await press('Customize Character');
+  }
+  // TZ comes with his own brown glasses.
+  await pick('TZ');
+  expect(await saved()).toMatchObject({ ...clothes, character: 'TZ', glasses: 'Classic', frameColor: '#2e1f18' });
+  await press('Customize Character');
+  // AKMK's glasses do not stay on an own head either.
+  await pick('AKMK');
+  await press('Customize');
+  expect(await saved()).toMatchObject({ ...clothes, character: 'OWN', glasses: 'None' });
 });
 
 test('renders the map fixture without opening a multiplayer connection', async ({ page }, info) => {
@@ -61,10 +168,62 @@ test('renders the map fixture without opening a multiplayer connection', async (
   expect(sockets).toEqual([]);
 });
 
+test('shows the floor plans of each map before choosing one, without moving the button', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByLabel('Player Name').fill('Tester');
+  await page.getByRole('button', { name: 'Create Private Room' }).click();
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const select = page.getByRole('button', { name: 'Select Map' });
+  const floors = page.getByRole('group', { name: 'Floors' }).getByRole('button');
+  const plan = (title: string | RegExp) => page.getByRole('img', { name: title });
+  const before = await select.boundingBox();
+  await expect(plan(/^Floor plan/)).toHaveCount(0);
+  await press('Floor Plan');
+  await expect(plan(/^Floor plan: Floor 1 .* Reception$/)).toBeVisible();
+  await expect(floors).toHaveText(['1', '2', '3', '4', '5', 'R']);
+  await press('Rooftop');
+  await expect(plan('Floor plan: Rooftop')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('rooftop-plan.png') });
+  // Another map starts from its own first floor, still as a plan.
+  await press('Test Map');
+  await expect(plan('Floor plan: Floor 1')).toBeVisible();
+  await expect(floors).toHaveText(['1', '2', '3']);
+  expect(await select.boundingBox()).toEqual(before);
+  // On a phone the plan stands above the maps, not under them.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [floorRow, maps] = [await page.getByRole('group', { name: 'Floors' }).boundingBox(), await page.getByRole('group', { name: 'Maps' }).boundingBox()];
+  expect(floorRow!.y + floorRow!.height).toBeLessThan(maps!.y);
+  await press('Overview');
+  await expect(plan(/^Floor plan/)).toHaveCount(0);
+});
+
+test('keeps every part of the map screen in place when another map is chosen', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Player Name').fill('Tester');
+  for (const [open, view] of [['Practice', 'Overview'], ['Create Private Room', 'Floor Plan']] as const) {
+    await page.getByRole('button', { name: open }).click();
+    await page.getByRole('button', { name: view, exact: true }).click();
+    for (const width of [1280, 1000, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const tops = async (map: string) => {
+        await page.getByRole('button', { name: map, exact: true }).click();
+        const shown = page.locator('.map-steady > div:not(.map-unseen) > *');
+        await expect(shown.first()).toHaveText(map);
+        return shown.evaluateAll(parts => parts.map(part => part.getBoundingClientRect().top - document.querySelector('.map-about')!.getBoundingClientRect().top));
+      };
+      const office = await tops('Office Building');
+      expect(office).toHaveLength(4);
+      expect(await tops('Test Map'), `${open} at ${width}`).toEqual(office);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('button', { name: '← Back' }).click();
+  }
+});
+
 test('plays a practice puzzle and can create a Test Map match room', async ({ page }, info) => {
   test.setTimeout(90_000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create private room' }).click();
+  await makeRoom(page);
   await page.getByRole('button', { name: 'Diagnostics' }).click();
   await expect(page.getByTestId('server-position')).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
   // Stations have no buttons: look at one and press E or left click. The desks stand behind the spawn row.
@@ -110,14 +269,16 @@ test('plays a practice puzzle and can create a Test Map match room', async ({ pa
   await expect(page.getByRole('button', { name: /CCTV/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Leave room' }).click();
 
-  await page.getByLabel('Room mode').selectOption('office-hunt');
-  await page.getByRole('button', { name: 'Create private room' }).click();
-  await expect(page.getByRole('heading', { name: 'Test Map' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
-  await expect(page.getByLabel('Capture mode')).toBeVisible();
+  await makeRoom(page, { play: 'match' });
+  // A match opens its lobby first, and nobody can start it alone.
+  await expect(page.getByRole('region', { name: 'Lobby' })).toContainText('Test Map');
+  await expect(page.getByTestId('room-code')).toHaveText(/^[A-F0-9]{10}$/);
+  await expect(page.getByRole('button', { name: 'Start Game' })).toBeDisabled();
+  // Tagging is the only way to catch a hider, so there is nothing to choose.
+  await expect(page.getByText('Capture mode')).toHaveCount(0);
 });
 
-test('shows host match settings and gives both players capture audio in a duel', async ({ browser, page }, info) => {
+test('gathers a duel in the lobby, starts straight into the round, and brings both players back after the tag', async ({ browser, page }, info) => {
   test.setTimeout(65_000);
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
   const guest = await context.newPage();
@@ -133,55 +294,78 @@ test('shows host match settings and gives both players capture audio in a duel',
         };
       });
     }
-    await page.goto('/');
-    await page.getByLabel('Room mode').selectOption('hunt');
-    await page.getByRole('button', { name: 'Create private room' }).click();
+    await page.goto('/?fixture-map');
+    await makeRoom(page, { map: 'Hunt Fixture', play: 'match' });
     const code = (await page.getByTestId('room-code').textContent())!;
-    await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
+    const start = page.getByRole('button', { name: 'Start Game' });
+    await expect(start).toBeDisabled();
     await guest.goto('/');
-    await guest.getByLabel('Room code').fill(code);
-    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await joinRoom(guest, code);
     await expect(guest.getByTestId('room-code')).toHaveText(code, { timeout: 4000 });
+    const team = (client: Page, name: string) => client.getByRole('region', { name, exact: true }).getByRole('listitem');
+    await expect(team(page, 'Players')).toHaveCount(6);
+    // The box of team sizes is level with the Settings button above the map.
+    const gear = await page.getByRole('button', { name: 'Settings', exact: true }).boundingBox();
+    const sizes = await page.locator('.lobby-sizes').boundingBox();
+    expect(Math.abs(sizes!.y - gear!.y)).toBeLessThan(1);
 
-    await expect(page.getByText('1 hider · 1 seeker', { exact: true })).toBeVisible();
-    await expect(guest.getByLabel('Hider speed')).toHaveCount(0);
+    // Only the host has the switch and the start button; the guest gets ready, which the host waits for.
+    await expect(guest.getByRole('button', { name: 'Selected' })).toHaveCount(0);
+    await expect(guest.getByRole('button', { name: 'Start Game' })).toHaveCount(0);
+    await expect(start).toBeDisabled();
+
+    // Everyone can look at the settings, and the host changes them.
     await page.bringToFront();
-    await page.getByLabel('Hider speed').selectOption('125');
-    await expect(page.getByLabel('Hider speed')).toHaveValue('125');
-    // Only the host chooses the timers, before the round.
-    await expect(guest.getByLabel('Round time')).toHaveCount(0);
-    await expect(page.getByLabel('Head start')).toHaveValue('15');
-    await page.getByLabel('Round time').selectOption({ label: '5 min' });
-    await expect(page.getByLabel('Round time')).toHaveValue('300');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('slider', { name: 'Hider Speed' }).fill('125');
+    await page.getByRole('slider', { name: 'Round Time' }).fill('5');
+    await page.screenshot({ path: info.outputPath('settings.png') });
+    await page.getByRole('button', { name: 'Done' }).click();
+    await guest.bringToFront();
+    await guest.getByRole('button', { name: 'Settings' }).click();
+    await expect(guest.getByRole('slider', { name: 'Hider Speed' })).toHaveValue('125');
+    await expect(guest.getByRole('slider', { name: 'Round Time' })).toHaveValue('5');
+    await expect(guest.getByRole('slider', { name: 'Round Time' })).toBeDisabled();
+    await expect(guest.getByRole('button', { name: 'Reset to Default' })).toHaveCount(0);
+    await guest.keyboard.press('Escape');
 
-    await page.getByRole('button', { name: 'Diagnostics' }).click();
-    const position = page.getByTestId('server-position');
-    await expect(position).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
-    const startX = Number((await position.textContent())!.split(',')[0]);
-    await page.keyboard.down('KeyD');
-    try {
-      await expect.poll(async () => Number((await position.textContent())!.split(',')[0])).toBeGreaterThan(startX + 0.4);
-      await page.screenshot({ path: info.outputPath('walking-and-match-settings.png') });
-    } finally {
-      await page.keyboard.up('KeyD');
-    }
-    await page.getByRole('button', { name: 'Start match' }).click();
+    // With selected teams, a team left empty holds the game back until someone jumps to it.
+    await page.bringToFront();
+    await page.getByRole('button', { name: 'Selected' }).click();
+    await expect(team(guest, 'Seekers').filter({ hasText: 'Guest' })).toHaveCount(1);
+    await guest.bringToFront();
+    await guest.getByRole('button', { name: 'Join Hiders' }).click();
+    await guest.getByRole('button', { name: 'Ready', exact: true }).click();
+    await expect(page.getByText('Each team needs a player')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Ready' })).toBeVisible();
+    await expect(start).toBeDisabled();
+    await page.bringToFront();
+    await page.getByRole('button', { name: 'Join Seekers' }).click();
+    await expect(team(page, 'Seekers').filter({ hasText: 'Tester' })).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath('lobby-selected.png') });
+
+    // Start goes through the loading screen straight into the round.
+    await start.click();
+    await expect(page.locator('.loading-screen')).toBeAttached();
     await expect(page.getByText('Head start', { exact: true })).toBeVisible();
     await expect(guest.getByText('Head start', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Round time')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Lobby' })).toHaveCount(0);
+    await expect(page.getByTestId('room-code')).toHaveCount(0);
 
     const late = await context.newPage();
     await late.goto('/');
-    await late.getByLabel('Room code').fill(code);
-    await late.getByRole('button', { name: 'Join', exact: true }).click();
+    await joinRoom(late, code);
     await expect(late.getByRole('alert')).toHaveText(/room is full or the match has already started/i);
     await late.close();
     await expect(page.getByText('Hunt', { exact: true })).toBeVisible({ timeout: 20_000 });
     // The five minutes the host chose, shown as minutes and seconds.
     await expect(guest.getByText(/^[45]:\d\d · \d+–\d+$/)).toBeVisible();
     await guest.getByRole('button', { name: 'Diagnostics' }).click();
-    const seeker = await page.getByText(/^seeker · active/).count() ? page : guest;
-    const hider = seeker === page ? guest : page;
+    // The teams they chose.
+    const [seeker, hider] = [page, guest];
+    await expect(seeker.getByText(/^seeker · active/)).toBeVisible();
+    await expect(hider.getByText(/^hider · active/)).toBeVisible();
+    await page.getByRole('button', { name: 'Diagnostics' }).click();
     const target = await controls(hider).read();
     await seeker.bringToFront();
     await seeker.keyboard.press('KeyF');
@@ -208,6 +392,11 @@ test('shows host match settings and gives both players capture audio in a duel',
       await expect.poll(() => client.evaluate(() =>
         (window as Window & { hopTones?: number[] }).hopTones ?? [])).toEqual(expect.arrayContaining([...notes]));
     }
+    // The result stays for a moment, then both are back in the lobby with their teams, not ready yet.
+    for (const client of [page, guest]) await expect(client.getByRole('region', { name: 'Lobby' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('img', { name: 'Ready' })).toHaveCount(0);
+    await expect(team(page, 'Seekers').filter({ hasText: 'Tester' })).toHaveCount(1);
+    await expect(page.getByTestId('room-code')).toHaveText(code);
   } finally {
     await context.close();
   }
@@ -218,7 +407,7 @@ test('uses and hides in office lockers, and takes the mouse back after Escape', 
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create private room' }).click();
+  await makeRoom(page);
   await page.getByRole('button', { name: 'Diagnostics' }).click();
   const inventory = page.getByRole('complementary', { name: 'Inventory' });
 
@@ -230,7 +419,7 @@ test('uses and hides in office lockers, and takes the mouse back after Escape', 
     await expect(hint).toHaveText(label);
     await page.keyboard.press('KeyE');
     await expect(title).toHaveText('Pick Up');
-    await expect(hint).toHaveText(/^(Cardboard Box|Small Package|Generic Object)$/);
+    await expect(hint).toHaveText(new RegExp(`^(${ITEM_TYPES.map(item => item.name).join('|')})$`));
     const name = (await hint.textContent())!;
     // Left click picks up, exactly like E.
     await leftClick(page);
@@ -366,8 +555,8 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
   for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Create private room' }).click();
-    const code = (await page.getByTestId('room-code').textContent())!;
+    await makeRoom(page);
+    const code = await practiceCode(page);
     await page.getByRole('button', { name: 'Diagnostics' }).click();
     const host = controls(page);
     const desk = OFFICE_MAP.desks!.find(entry => entry.id === 'f1-desk-1-2')!;
@@ -425,8 +614,7 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
     // A second player walks over: they see the hider lying under the desk, from in front past the chair and from
     // behind it, and are offered nothing there.
     await guest.goto('/');
-    await guest.getByLabel('Room code').fill(code);
-    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await joinRoom(guest, code);
     await expect(guest.getByRole('button', { name: 'Players 2 of 6' })).toBeVisible();
     await guest.getByRole('button', { name: 'Diagnostics' }).click();
     const seeker = controls(guest);
@@ -479,8 +667,8 @@ test('is first person only, and looks around freely with Left Alt while walking 
   for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Create private room' }).click();
-    const code = (await page.getByTestId('room-code').textContent())!;
+    await makeRoom(page);
+    const code = await practiceCode(page);
     await page.getByRole('button', { name: 'Diagnostics' }).click();
     const host = controls(page);
     // No camera button, and the old key does nothing.
@@ -532,8 +720,7 @@ test('is first person only, and looks around freely with Left Alt while walking 
 
     // Another player, in front of this one and clear of the jail's corner, sees the head turn while the body stays put.
     await guest.goto('/');
-    await guest.getByLabel('Room code').fill(code);
-    await guest.getByRole('button', { name: 'Join', exact: true }).click();
+    await joinRoom(guest, code);
     await guest.getByRole('button', { name: 'Diagnostics' }).click();
     const onlooker = controls(guest);
     await host.walk('z', 8);
@@ -563,7 +750,7 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create private room' }).click();
+  await makeRoom(page);
   await page.getByRole('button', { name: 'Diagnostics' }).click();
   const { read, walk, openDoor, prompt, title, aimAt, view, turnTo } = controls(page);
   const monitor = OFFICE_MAP.depth!.monitors![0].position;
@@ -669,21 +856,20 @@ test('opens the jail CCTV only at its monitor, switches cameras and exits with E
   expect(errors).toEqual([]);
 });
 
-test('opens the main Office Tower separately from the test map, and walks out of the jail to reception', async ({ page }, info) => {
+test('opens the main Office Building separately from the test map, and walks out of the jail to reception', async ({ page }, info) => {
   // It builds the tower twice and walks it with software rendering, which on a busy machine takes over three minutes.
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   // A new room opens on the test map unless another is chosen.
-  await page.getByRole('button', { name: 'Create private room' }).click();
+  await makeRoom(page);
   await expect(page.getByRole('heading', { name: 'Test Map' })).toBeVisible();
   await page.getByRole('button', { name: 'Leave room' }).click();
 
-  await page.getByLabel('Room mode').selectOption('tower-practice');
-  await page.getByRole('button', { name: 'Create private room' }).click();
+  await makeRoom(page, { map: 'Office Building' });
   // The server builds the tower for each new room: about six seconds with nothing else running.
-  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Office Building', exact: true })).toBeVisible({ timeout: 30_000 });
   // The loading screen covers the room while the tower is built, then gets out of the way.
   await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Diagnostics' }).click();
@@ -720,13 +906,124 @@ test('opens the main Office Tower separately from the test map, and walks out of
   await expect.poll(() => page.evaluate(() => document.pointerLockElement === null)).toBe(true);
   await page.getByRole('button', { name: 'Leave room' }).click();
 
-  await page.getByLabel('Room mode').selectOption('tower-hunt');
-  await page.getByRole('button', { name: 'Create private room' }).click();
+  await makeRoom(page, { map: 'Office Building', play: 'match' });
   // The server builds the tower for each new room: about six seconds with nothing else running.
-  await expect(page.getByRole('heading', { name: 'Office Tower', exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Start match' })).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Lobby' })).toContainText('Office Building', { timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Start Game' })).toBeDisabled();
   expect(errors).toEqual([]);
+});
+
+test('opens a Reception desk drawer that both players see, takes its envelope, and still hides under the desk with H', async ({ browser, page }, info) => {
+  // Two players walk out of the tower's jail with software rendering at about 10 FPS: up to seven minutes.
+  test.setTimeout(480_000);
+  const errors: string[] = [];
+  const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
+  const guest = await other.newPage();
+  // Smaller windows, so that software rendering draws both players nearly twice as often.
+  for (const player of [page, guest]) await player.setViewportSize({ width: 800, height: 500 });
+  for (const player of [page, guest]) player.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto('/');
+    await makeRoom(page, { map: 'Office Building' });
+    await expect(page.locator('.loading-screen')).toBeHidden({ timeout: 60_000 });
+    const code = await practiceCode(page);
+    await guest.goto('/');
+    await joinRoom(guest, code);
+    await expect(guest.locator('.loading-screen')).toBeHidden({ timeout: 60_000 });
+    for (const player of [page, guest]) await player.getByRole('button', { name: 'Diagnostics' }).click();
+    const host = controls(page);
+    const seeker = controls(guest);
+    const drawer = TOWER_MAP.storage!.find(spec => spec.label === 'Reception Desk 1 · Drawer')!;
+    const desk = TOWER_MAP.desks!.find(entry => entry.id === drawer.desk)!;
+    const gate = TOWER_MAP.doors!.find(door => door.id.startsWith('f1-jail-s'))!;
+
+    // The host opens the jail's south door; both walk out into Reception and stand in front of the desk.
+    await host.walk('x', 0);
+    await host.walk('z', gate.center.z - 1.5);
+    await host.aimAt({ ...gate.center, x: gate.center.x + 0.4 });
+    await expect(host.title).toHaveText('Open Door');
+    await page.keyboard.press('KeyE');
+    await page.waitForTimeout(1200);
+    await host.walk('z', drawer.front.z - 1.1);
+    await host.walk('x', drawer.front.x);
+    // The guest stands back a little to the west, where nothing is in the way. Only roughly: two players drawn in
+    // software run at about 10 FPS, where short sneaking steps sometimes go nowhere: a walk gets three tries.
+    const roughly = async (axis: 'x' | 'z', goal: number) => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await seeker.walk(axis, goal);
+        } catch (error) {
+          if (Math.abs((await seeker.read())[axis === 'x' ? 0 : 2] - goal) < 0.4) return;
+          if (attempt === 3) throw error;
+        }
+      }
+    };
+    // The page in front gets the frames: the other one, in the background, walks in slow steps.
+    await guest.bringToFront();
+    await roughly('x', 0);
+    await roughly('z', drawer.front.z - 1.7);
+    await roughly('x', drawer.front.x - 0.85);
+
+    // Shut, the drawer offers to open, and the desk to hide under it with H, from the same aim.
+    await page.bringToFront();
+    await host.aimAt(drawer.front);
+    await expect(host.title).toHaveText('Open Drawer');
+    await expect(host.hint).toHaveText('Reception Desk 1 · Drawer');
+    await expect(page.getByTestId('hide-prompt').locator('strong')).toHaveText('Hide Under Desk');
+    await page.keyboard.press('KeyE');
+    // Open: both players are offered the same envelope in it.
+    await expect(host.title).toHaveText('Pick Up');
+    await expect(host.hint).toHaveText('Envelope');
+    await guest.bringToFront();
+    await seeker.aimAt(drawer.front);
+    await expect(seeker.title).toHaveText('Pick Up');
+    await expect(seeker.hint).toHaveText('Envelope');
+    await page.screenshot({ path: info.outputPath('drawer-open-host.png') });
+    await guest.screenshot({ path: info.outputPath('drawer-open-guest.png') });
+
+    // The host takes it: it is in the host's inventory, and gone for both.
+    await page.bringToFront();
+    await page.keyboard.press('KeyE');
+    await expect(page.getByRole('button', { name: /^Inventory \(1\)/ })).toBeVisible();
+    await expect(host.title).toHaveText('Close Drawer');
+    await expect(host.hint).toHaveText('Reception Desk 1 · Drawer · Empty');
+    await expect(seeker.title).toHaveText('Close Drawer');
+    await expect(seeker.hint).toHaveText('Reception Desk 1 · Drawer · Empty');
+    await guest.screenshot({ path: info.outputPath('drawer-empty-guest.png') });
+
+    // With the drawer standing open, H still hides the host under the desk and brings them out again.
+    await expect(page.getByTestId('hide-prompt').locator('strong')).toHaveText('Hide Under Desk');
+    await page.keyboard.press('KeyH');
+    const spot = deskHidingSpot(desk).feet;
+    await expect.poll(async () => {
+      const [x, , z] = await host.read();
+      return Math.hypot(x - spot.x, z - spot.z);
+    }).toBeLessThan(0.05);
+    await expect(page.getByTestId('hide-prompt').locator('strong')).toHaveText('Leave Desk');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: info.outputPath('drawer-open-hidden.png') });
+    await page.keyboard.press('KeyH');
+    await expect.poll(async () => {
+      const [x, , z] = await host.read();
+      return Math.hypot(x - desk.center.x, z - desk.center.z) > 0.6;
+    }, { timeout: 5000 }).toBe(true);
+    await expect(page.getByTestId('hide-prompt')).toHaveCount(0);
+
+    // The guest shuts it, and the host sees it shut.
+    await guest.bringToFront();
+    await seeker.aimAt(drawer.front);
+    await expect(seeker.title).toHaveText('Close Drawer');
+    await guest.keyboard.press('KeyE');
+    await expect(seeker.title).toHaveText('Open Drawer');
+    // The host, who came out right beside the desk, steps back to see the drawer past the desktop's edge.
+    await page.bringToFront();
+    await host.walk('z', drawer.front.z - 1.1);
+    await host.aimAt(drawer.front);
+    await expect(host.title).toHaveText('Open Drawer');
+    expect(errors).toEqual([]);
+  } finally {
+    await other.close();
+  }
 });
 
 test('calls an elevator by looking at its button, rides it with the buttons inside, and steps out on floor 2', async ({ page }, info) => {
@@ -734,7 +1031,7 @@ test('calls an elevator by looking at its button, rides it with the buttons insi
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create private room' }).click();
+  await makeRoom(page);
   await page.getByRole('button', { name: 'Diagnostics' }).click();
   const { read, walk, aimAt, view, turnTo, prompt, title, hint } = controls(page);
   const left = OFFICE_MAP.elevators![0];
@@ -760,7 +1057,7 @@ test('calls an elevator by looking at its button, rides it with the buttons insi
   await expect(title).toHaveText('Call Elevator');
   await page.keyboard.press('KeyE');
   await turnTo(0, 0.2);
-  await page.screenshot({ path: info.outputPath('elevator-open.png') });
+  // No picture until inside: with software rendering one can take longer than the doors stay open.
   await holdUntil(page, 'KeyW', async () => (await read())[2] < -12.6);
   expect(insideCar(left, 0, at(await read()))).toBe(true);
   const [, two, , open] = carButtons(left, 0);
@@ -810,6 +1107,45 @@ function controls(page: Page) {
     await expect(position).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+, -?\d+\.\d+$/);
     return (await position.textContent())!.split(',').map(Number);
   };
+  const nextFrame = () => page.evaluate(() => new Promise<number>(resolve => { requestAnimationFrame(resolve); }));
+  // Holds keys down for `seconds` of the game's own time. The game reads the keys once a frame and moves the player at most
+  // a tenth of a second for each. With two players drawn in software, at 2 frames a second, a short press timed by the
+  // clock can fall between frames and do nothing, and one let go from here can last a frame too long. So the page itself
+  // presses and lets go, on the exact frames.
+  const hold = (keys: readonly string[], seconds: number) => page.evaluate(([codes, goal]) => new Promise<void>(resolve => {
+    const send = (type: 'keydown' | 'keyup') => {
+      for (const code of codes) window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+    };
+    let [last, played] = [0, 0];
+    const frame = (now: number) => {
+      if (!last) send('keydown');
+      else {
+        const step = Math.min((now - last) / 1000, 0.1);
+        played += step;
+        if (played >= goal - step / 2) {
+          send('keyup');
+          resolve();
+          return;
+        }
+      }
+      last = now;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }), [keys, seconds] as const);
+  // Where the player has come to a stop. The readout trails behind the player, by half a second or more when frames are
+  // slow, so a single reading taken after a walk can still be of somewhere along the way.
+  const settled = async () => {
+    let last = await read();
+    for (let wait = 0; wait < 20; wait++) {
+      await page.waitForTimeout(200);
+      await nextFrame();
+      const now = await read();
+      if (now.every((value, axis) => value === last[axis])) return now;
+      last = now;
+    }
+    return last;
+  };
   const view = async () => {
     await expect(angles).toHaveText(/^-?\d+\.\d+, -?\d+\.\d+$/);
     return (await angles.textContent())!.split(',').map(Number) as [number, number];
@@ -851,10 +1187,13 @@ function controls(page: Page) {
       }
       await turnTo(yaw, pitch);
       const [nowYaw, nowPitch] = await view();
-      if (Math.abs(nowYaw - yaw) < 0.005 && Math.abs(nowPitch - pitch) < 0.005) return;
+      // Aimed from somewhere the player has since moved on from: aim again.
+      const now = await read();
+      const moved = Math.hypot(now[0] - x, now[1] - y, now[2] - z) > 0.02;
+      if (!moved && Math.abs(nowYaw - yaw) < 0.005 && Math.abs(nowPitch - pitch) < 0.005) return;
     }
   }
-  // Walk along one axis in timed steps, checking the server position after each, until within 10 cm of the goal.
+  // Walk along one axis in timed steps, checking where the player stops after each, until within 10 cm of the goal.
   // Short steps sneak for precision. Timing is open-loop because the on-screen position lags behind.
   // The keys are chosen for facing north, so the view turns back north first if it was turned to aim.
   async function walk(axis: 'x' | 'z', goal: number) {
@@ -862,17 +1201,13 @@ function controls(page: Page) {
     if (Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw))) > 0.003) await turnTo(0, pitch);
     const index = axis === 'x' ? 0 : 2;
     for (let step = 0; step < 12; step++) {
-      const gap = goal - (await read())[index];
+      const gap = goal - (await settled())[index];
       if (Math.abs(gap) < 0.1) return;
       const key = axis === 'x' ? (gap > 0 ? 'KeyD' : 'KeyA') : (gap > 0 ? 'KeyS' : 'KeyW');
       const sneak = Math.abs(gap) < 1.5;
       const seconds = sneak ? Math.abs(gap) / 1.75 : (Math.abs(gap) - 0.6) / 4.2;
-      if (sneak) await page.keyboard.down('KeyC');
-      await page.keyboard.down(key);
-      await page.waitForTimeout(seconds * 1000);
-      await page.keyboard.up(key);
-      await page.keyboard.up('KeyC');
-      await page.waitForTimeout(450);
+      await hold(sneak ? ['KeyC', key] : [key], seconds);
+      await page.waitForTimeout(300);
     }
     // The last step may still be settling: give the position a moment to arrive before giving up.
     for (let wait = 0; wait < 5; wait++) {

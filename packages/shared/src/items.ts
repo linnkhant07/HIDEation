@@ -1,7 +1,7 @@
 import type { Vec3 } from './contracts.js';
 
 // Placeholder 3D shapes. The client builds a simple mesh for each one until a final model replaces it.
-export type ItemShape = 'box' | 'package' | 'canister';
+export type ItemShape = 'box' | 'package' | 'canister' | 'envelope';
 
 export type ItemModel = Readonly<{
   shape: ItemShape;
@@ -26,7 +26,7 @@ export type ItemType = Readonly<{
 
 const size = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
-// Every item a locker can hold. Add a new entry here to add an item type.
+// Every item a locker, drawer or cabinet can hold. Drawers and cabinets only roll items that fit inside (see storage.ts). Add a new entry here to add an item type.
 export const ITEM_TYPES: readonly ItemType[] = [
   {
     id: 'cardboard-box',
@@ -54,6 +54,15 @@ export const ITEM_TYPES: readonly ItemType[] = [
     weight: 2,
     stackable: true,
     model: { shape: 'canister', size: size(0.14, 0.2, 0.14), color: '#8e9aa6', accent: '#d64f3c' },
+  },
+  {
+    id: 'envelope',
+    name: 'Envelope',
+    description: 'A sealed paper envelope. Flat enough for a desk drawer.',
+    icon: '✉️',
+    weight: 3,
+    stackable: true,
+    model: { shape: 'envelope', size: size(0.24, 0.02, 0.16), color: '#e8dcc0', accent: '#b5483c' },
   },
 ];
 

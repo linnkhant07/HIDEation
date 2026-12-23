@@ -1,13 +1,19 @@
 # Lockers, items and inventory
 
-Every locker in Office Tower can be opened, searched and closed. The 90 lockers on the Floor 2 locker room wall and one tall locker in each office (101–104 and 201–204) take part. Locker state is shared: every player in the room sees the same doors and contents. Ark owns the locker layout. Linn reviews the server rules and synchronized state.
+Every locker in Office Building can be opened, searched and closed. The 90 lockers on the Floor 2 locker room wall and one tall locker in each office (101–104 and 201–204) take part. Locker state is shared: every player in the room sees the same doors and contents. Ark owns the locker layout. Linn reviews the server rules and synchronized state.
 
 ## How it plays
 
 - Aim the center dot at a locker and press E or left click (they do the same thing; see [Doors and interaction](DOORS.md)). The prompt reads `Open Locker`, with the exact locker's name under it, such as `Locker 07`. The locker must be within reach (2.4 m), in clear view and in front of you.
 - An open locker shows its item, if it has one. Aim into it to pick the item up: `Pick Up`, with `Small Package` under it. Aiming at the swung-open door, or into an empty locker, closes it: `Close Locker`, with `Locker 07 · Empty` under it when there is nothing inside.
 - Each press does one thing. A locker ignores new presses while its door is moving.
-- Press Tab, or click **Inventory**, to show or hide the items you have collected.
+- Press Tab, or click **Inventory**, to show or hide the items you have collected, from lockers and from drawers and cabinets ([Drawers and cabinets](DRAWERS.md)).
+
+## How they look
+
+Every locker is one of six colors: black, white, gray, brown, cyan or red (`LOCKER_COLORS` in [lockers.ts](../packages/shared/src/lockers.ts), the only list, used by both maps). Tall lockers are classic steel, with air vents, raised edges, a metal number plate and a latch set into the door. Small lockers are plain, with a black strip along the top, a small black number plate, a bar handle and a round lock. [locker-models.ts](../packages/client/src/locker-models.ts) builds both; a door taller than 1 m gets the tall design.
+
+Shut lockers are drawn together, so a floor's lockers cost at most six draw calls however many there are.
 
 ## Hiding in a large locker
 
@@ -37,6 +43,7 @@ Practice rooms roll locker contents once, when the room is created. Collected it
 | Whether there is room to step out (`standAt`) | [physics.ts](../packages/shared/src/physics.ts) |
 | No tagging through a shut locker door | [hunt-depth.ts](../packages/server/src/hunt-depth.ts) |
 | The in-locker camera, the darkness and hidden name tags | [camera.ts](../packages/client/src/camera.ts) and [yard.ts](../packages/client/src/yard.ts) |
+| The look of the doors, handles and number plates | [locker-models.ts](../packages/client/src/locker-models.ts) |
 | Locker doors, animation, highlight and aim | [locker-view.ts](../packages/client/src/locker-view.ts) and [aim.ts](../packages/client/src/aim.ts) |
 | Placeholder 3D items | [item-models.ts](../packages/client/src/item-models.ts) |
 | Prompt, pickup message and inventory panel | [inventory-ui.tsx](../packages/client/src/inventory-ui.tsx) |
@@ -47,7 +54,7 @@ Clients send `locker` messages: `{ kind: 'toggle' | 'pickup' | 'hide' | 'exit', 
 
 ## Adding things
 
-- **New item type.** Add an entry to `ITEM_TYPES` in `items.ts` with an ID, name, description, icon, weight (how common it is) and placeholder model size. Keep the item smaller than the smallest locker opening (0.76 m wide, 0.34 m tall and 0.76 m deep for the wall lockers). `pnpm test` fails when an item does not fit.
+- **New item type.** Add an entry to `ITEM_TYPES` in `items.ts` with an ID, name, description, icon, weight (how common it is) and placeholder model size. Keep the item smaller than the smallest locker opening (0.76 m wide, 0.34 m tall and 0.76 m deep for the wall lockers). `pnpm test` fails when an item does not fit. Drawers and cabinets only roll items that fit them, so a small, flat item such as the Envelope is the only one desk drawers can hold ([Drawers and cabinets](DRAWERS.md)).
 - **Final 3D model.** Replace the body of `createItemModel` in `item-models.ts`. Load the model for the item type, center it and scale it to `model.size`.
 - **Closed doors seal.** In a bank (`lockerGrid`), neighbouring doors are 1.2 cm apart, while the shelves and dividers between lockers are 4 cm thick: each closed door overlaps the boards round its opening, and every gap between doors has a board behind it. Single cabinets (`lockerCabinet`) overlap their sides by 2 cm. Nothing inside a closed locker can be seen. `tests/door-gaps.test.ts` checks this.
 - **Hideable lockers.** `lockerCabinet` marks a locker `hideable` when it has no shelf (or one at 1.8 m or higher). It must be at least 0.72 m wide inside, 0.76 m deep and 1.92 m tall, with about 1.6 m of clear floor in front. `tests/locker-hiding-rules.test.ts` checks that a player fits in every hideable locker.

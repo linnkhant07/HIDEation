@@ -3,7 +3,7 @@ import { LOCKERS, OFFICE_MAP } from '@hop/shared';
 import type { LockerSpec } from '@hop/shared';
 import { createAimWorld } from '../packages/client/src/aim.js';
 
-// The game's own locker views and aim code on the Office Tower map, without a renderer.
+// The game's own locker views and aim code on the Office Building map, without a renderer.
 function world() {
   const scene = createAimWorld(OFFICE_MAP);
   // Aims from a standing eye in front of the locker toward a point on its front plane.

@@ -1,11 +1,14 @@
 import { MapSchema, Schema, defineTypes } from '@colyseus/schema';
 import type { MovementMode, PlayerState } from './contracts.js';
+import { DEFAULT_LOOK, packLook } from './looks.js';
 import type { ElevatorPhase, ElevatorState } from './elevators.js';
 
 export class Player extends Schema {
   declare name: string;
   declare connected: boolean;
   declare slot: number;
+  // How they look, packed (packLook in looks.ts).
+  declare look: string;
   declare x: number;
   declare y: number;
   declare z: number;
@@ -22,20 +25,20 @@ export class Player extends Schema {
   constructor() {
     super();
     Object.assign(this, {
-      name: '', connected: true, slot: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, headYaw: 0, verticalSpeed: 0,
+      name: '', connected: true, slot: 0, look: packLook(DEFAULT_LOOK), x: 0, y: 0, z: 0, yaw: 0, pitch: 0, headYaw: 0, verticalSpeed: 0,
       grounded: false, sneak: false, speed: 0, movement: 'idle', ack: 0,
     });
   }
 
   snapshot(id: string): PlayerState {
-    const { name, slot, x, y, z, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack } = this;
-    return { id, name, slot, position: { x, y, z }, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack };
+    const { name, slot, look, x, y, z, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack } = this;
+    return { id, name, slot, look, position: { x, y, z }, yaw, pitch, headYaw, verticalSpeed, grounded, sneak, speed, movement, ack };
   }
 }
 defineTypes(Player, {
   name: 'string', connected: 'boolean', slot: 'uint8', x: 'float32', y: 'float32', z: 'float32',
   yaw: 'float32', verticalSpeed: 'float32', grounded: 'boolean', sneak: 'boolean', speed: 'float32', movement: 'string', ack: 'uint32',
-  pitch: 'float32', headYaw: 'float32',
+  pitch: 'float32', headYaw: 'float32', look: 'string',
 });
 
 export class Interaction extends Schema {
@@ -64,6 +67,19 @@ export class LockerSlot extends Schema {
   }
 }
 defineTypes(LockerSlot, { open: 'boolean', item: 'string', by: 'string', occupant: 'string' });
+
+// One drawer's or cabinet door's shared state. item is an item type ID, or '' when it is empty. The server owns it.
+export class StorageSlot extends Schema {
+  declare open: boolean;
+  declare item: string;
+  declare by: string;
+
+  constructor() {
+    super();
+    Object.assign(this, { open: false, item: '', by: '' });
+  }
+}
+defineTypes(StorageSlot, { open: 'boolean', item: 'string', by: 'string' });
 
 // One desk's shared state: the player hiding under it, or ''. One at a time; the server owns it.
 export class DeskSlot extends Schema {
@@ -158,6 +174,7 @@ export class PracticeState extends Schema {
   declare cctv: MapSchema<CctvSlot>;
   declare elevators: MapSchema<ElevatorSlot>;
   declare desks: MapSchema<DeskSlot>;
+  declare storage: MapSchema<StorageSlot>;
 
   constructor() {
     super();
@@ -171,10 +188,11 @@ export class PracticeState extends Schema {
     this.cctv = new MapSchema<CctvSlot>();
     this.elevators = new MapSchema<ElevatorSlot>();
     this.desks = new MapSchema<DeskSlot>();
+    this.storage = new MapSchema<StorageSlot>();
   }
 }
 defineTypes(PracticeState, {
   phase: 'string', mapId: 'string', players: { map: Player }, interactions: { map: Interaction },
   lockers: { map: LockerSlot }, bags: { map: Bag }, doors: { map: DoorSlot }, cctv: { map: CctvSlot },
-  elevators: { map: ElevatorSlot }, desks: { map: DeskSlot },
+  elevators: { map: ElevatorSlot }, desks: { map: DeskSlot }, storage: { map: StorageSlot },
 });

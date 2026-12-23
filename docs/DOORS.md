@@ -1,6 +1,6 @@
 # Doors and interaction
 
-Office Tower has 21 room doors: offices 101–104 and 201–204, the jail (north, south and east), the Floor 2 locker room (north and east), and desk rooms 301–304 (main and side door each). Doors have no locks. Every player on either team can open and close any door while they are free to act, with the same conditions as lockers. Seekers cannot use doors during the head start. Ark owns the door layout. Linn reviews the server rules, physics and synchronized state.
+Office Building has 21 room doors: offices 101–104 and 201–204, the jail (north, south and east), the Floor 2 locker room (north and east), and desk rooms 301–304 (main and side door each). Doors have no locks. Every player on either team can open and close any door while they are free to act, with the same conditions as lockers. Seekers cannot use doors during the head start. Ark owns the door layout. Linn reviews the server rules, physics and synchronized state.
 
 ## One interaction system
 
@@ -46,7 +46,7 @@ The aim boxes for objects without a mesh of their own (monitors, buttons, statio
 - Click the 3D view once to grab the mouse for looking around. That first click only grabs it and never uses anything. While the mouse is grabbed, every left click is a use. Press Escape to release the mouse. If the browser won't grab the mouse, left click uses straight away and dragging turns the camera.
 - Right click does nothing in the game and never opens the browser menu over it.
 - F stays the seeker's tag (or splash) key. E and left click never tag.
-- The old separate buttons (Play Codeword, Pick up pass, Recover, Rescue, Escape) and the elevator panel pop-up are gone. Name-tag capture still uses its code form.
+- The old separate buttons (Play Codeword, Pick up pass, Recover, Rescue, Escape) and the elevator panel pop-up are gone.
 - Match posts (puzzle stations, the rescue post, the confiscated-pass point in the Floor 2 locker room, exits) are kiosks standing on the floor. Their use point is at the top, 1 m up.
 
 ## How doors behave
@@ -97,6 +97,6 @@ To add a door, give the doorway in `office-map.ts` a `label` (and optionally `hi
 - `tests/doors-map.test.ts`: 21 single doors, every swing (into and out of the room) clear of walls, furniture and other doors, at least 0.9 m to walk through, no spawn or anchor in a swing path.
 - `tests/doors.test.ts`: real physics. A closed door blocks walking and an open one lets you through. The open panel is still solid, and presses are ignored mid-swing. A player in the swing path is pushed gently (never more than 12 cm a tick), either way, and a pinned player stops the door. A door opens away from whoever pushes it and closes back the way it came from either side; of two presses at once, the first picks the direction. Seals block sight only while the door is shut. Doors are independent, and bad requests are rejected.
 - `tests/doors-room.test.ts`: networked rooms. A door opened from inside a room swings out and one opened from the hallway swings in, the same for every player, and closing from the other side never swings it through. Doors are shared between players, reach is checked, both teams can use doors, seekers can't during the head start, and doors close for a new round.
-- `tests/door-gaps.test.ts`: sight lines from many angles, distances and heights at every edge of every shut Office Tower door, of a double door, and between locker doors all hit something solid. The same check finds the old gaps and the gaps a door would have without its seals. Every door swings fully open both ways and back without touching its frame or walls.
+- `tests/door-gaps.test.ts`: sight lines from many angles, distances and heights at every edge of every shut Office Building door, of a double door, and between locker doors all hit something solid. The same check finds the old gaps and the gaps a door would have without its seals. Every door swings fully open both ways and back without touching its frame or walls.
 - `tests/interaction.test.ts`: center-dot targeting, facing and range, one action per input, door aiming, and aiming at a shut door's seal (never an open door's).
 - `pnpm test:e2e`: in a browser, walks through two jail doors (the north one opened from inside the jail, so it swings outward) and two office doors in both camera views, opening them with E and left click, and starts the puzzles with E and left click.

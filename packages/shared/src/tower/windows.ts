@@ -2,7 +2,7 @@ import type { Box, MapWall } from '../contracts.js';
 import { FLOOR_COUNT, PLAN_D, PLAN_W, ROOM_H, SLAB, box, floorY, hangSign } from './build.js';
 import type { Parts, RoomKind, RoomPlan, Side } from './build.js';
 
-// ---------- Office Tower: the outside windows, set into the outer walls ----------
+// ---------- Office Building: the outside windows, set into the outer walls ----------
 //
 // The outer walls are 0.6 m thick, and their inner faces are the edges of the plan. Each window is an opening REVEAL deep
 // in the inner half of the wall, lined with plaster, with a stone sill and a framed pane of glass at the back. The outer

@@ -10,6 +10,7 @@ import {
 import type { Box, DeskRequest, DeskSpec, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, faceAway, nextSeq } from './facing.js';
 
@@ -45,7 +46,7 @@ afterEach(async () => {
 });
 
 async function start(options: Parameters<typeof createServer>[0]) {
-  const instance = await createServer({ handleSignals: false, lockerItemChance: 0, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, lockerItemChance: 0, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -84,8 +85,8 @@ async function hide(room: Seat, desk: DeskSpec) {
 
 it('lays a player under a desk, shows them there to everyone, keeps them still, and lets them out beside it', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const guest = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(host, guest);
   await poll(() => guest.state.players.size).toBe(2);
 
@@ -148,9 +149,9 @@ it('lays a player under a desk, shows them there to everyone, keeps them still, 
 
 it('lets only one of two players pressing at once under a desk, and frees it when the hider disconnects', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
-  const a = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
-  const b = await new Client(endpoint).joinById<PracticeState>(host.roomId, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
+  const a = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
+  const b = await new Client(endpoint).joinById<PracticeState>(host.roomId, { name: 'Tester' }, PracticeState);
   rooms.push(host, a, b);
   await poll(() => host.state.players.size).toBe(3);
   // a spawns at x = 1 and b at x = 2: both within reach of desk A.
@@ -176,7 +177,7 @@ it('lets only one of two players pressing at once under a desk, and frees it whe
 
 it('keeps a hider under the desk when every way out is blocked', async () => {
   const endpoint = await start({ map: PRACTICE_MAP });
-  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const host = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
   rooms.push(host);
   await poll(() => host.state.players.size).toBe(1);
   // Stand in front of the counter, reach over it and hide.
@@ -193,7 +194,7 @@ it('lets a seeker tag a hider under a desk, jailing them and freeing the desk, a
   const endpoint = await start({
     huntMap: HUNT_MAP, huntRules: { headStartSeconds: 3, huntSeconds: 60 }, huntRandomIndex: () => 0,
   });
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
   const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   rooms.push(host, other);
@@ -202,7 +203,7 @@ it('lets a seeker tag a hider under a desk, jailing them and freeing the desk, a
   // In the lobby, anyone may hide. Starting the round moves everyone to their spawns and frees the desk.
   await hide(host, HUNT_DESK.desk);
   await poll(() => occupant(other, HUNT_DESK.desk)).toBe(host.sessionId);
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other);
   await poll(() => host.state.round.phase).toBe('head-start');
   await poll(() => occupant(other, HUNT_DESK.desk)).toBe('');
   const seeker = [host, other].find(room => room.state.round.participants.get(room.sessionId)?.team === 'seeker')!;

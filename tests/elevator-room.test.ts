@@ -9,16 +9,17 @@ import {
 import type { ElevatorRequest, HuntMap, MapDefinition, Movement, Vec3 } from '@hop/shared';
 import { HuntState } from '@hop/shared/hunt-state';
 import { PracticeState } from '@hop/shared/state';
+import { startMatch } from './match.js';
 import { createServer } from '../packages/server/src/server.js';
 import { face, faceAway, nextSeq } from './facing.js';
 
 const [LEFT, RIGHT] = OFFICE_MAP.elevators!;
 const at = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
-// The Office Tower with everyone starting in the elevator lobbies: four on floor 1, two on floor 2.
+// The Office Building with everyone starting in the elevator lobbies: four on floor 1, two on floor 2.
 const LOBBY_SPAWNS = [at(15.6, 0.06, -9.6), at(15.6, 0.06, -8.2), at(18.2, 0.06, -9.6), at(18.2, 0.06, -8.2),
   at(18.2, 4.06, -9.6), at(16.9, 4.06, -8.2)];
 const PRACTICE: MapDefinition = { ...OFFICE_MAP, spawns: LOBBY_SPAWNS };
-const HUNT: HuntMap = { ...OFFICE_HUNT_MAP, spawns: LOBBY_SPAWNS, seekerSpawns: [at(16.9, 0.06, -7), at(15.2, 0.06, -6.8)] };
+const HUNT: HuntMap = { ...OFFICE_HUNT_MAP, spawns: LOBBY_SPAWNS, seekerSpawns: [at(16.9, 0.06, -7), at(15.2, 0.06, -6.8), ...OFFICE_HUNT_MAP.seekerSpawns.slice(2)] };
 
 type Seat = Pick<Room<unknown, PracticeState>, 'sessionId' | 'send' | 'connection' | 'leave' | 'roomId'> &
   { state: PracticeState };
@@ -30,7 +31,7 @@ afterEach(async () => {
 });
 
 async function start(options: Parameters<typeof createServer>[0]) {
-  const instance = await createServer({ handleSignals: false, ...options });
+  const instance = await createServer({ handleSignals: false, practiceSeats: 6, ...options });
   running.push(instance);
   await instance.server.listen(0, '127.0.0.1');
   return `http://127.0.0.1:${(instance.transport.server!.address() as AddressInfo).port}`;
@@ -79,11 +80,11 @@ async function push(room: Seat, move: Partial<Movement>, ms: number) {
 
 it('runs the two elevators independently, for every client, and carries two riders to different floors', async () => {
   const endpoint = await start({ map: PRACTICE });
-  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, {}, PracticeState);
+  const a = await new Client(endpoint).create<PracticeState>(ROOM_TYPE, { name: 'Tester' }, PracticeState);
   rooms.push(a);
   const others: Seat[] = [];
   for (let i = 0; i < 4; i++) {
-    const seat = await new Client(endpoint).joinById<PracticeState>(a.roomId, {}, PracticeState);
+    const seat = await new Client(endpoint).joinById<PracticeState>(a.roomId, { name: 'Tester' }, PracticeState);
     rooms.push(seat);
     others.push(seat);
   }
@@ -151,13 +152,13 @@ it('stops both elevators dead in a blackout, keeps riders in, refuses buttons, a
   const endpoint = await start({
     huntMap: HUNT, huntRules: { headStartSeconds: 0, huntSeconds: 90 }, huntRandomIndex: () => 0,
   });
-  const options = { huntProtocol: HUNT_PROTOCOL };
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
   const host = await new Client(endpoint).create<HuntState>(HUNT_ROOM, options, HuntState);
   const other = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   const third = await new Client(endpoint).joinById<HuntState>(host.roomId, options, HuntState);
   rooms.push(host, other, third);
   await poll(() => host.state.players.size).toBe(3);
-  host.send('hunt', { kind: 'start' });
+  await startMatch(host, other, third);
   await poll(() => host.state.round.phase).toBe('hunting');
   const team = (room: Seat) => (room as unknown as Room<unknown, HuntState>).state.round.participants.get(room.sessionId);
   const hiders = [host, other, third].filter(room => team(room)?.team === 'hider');

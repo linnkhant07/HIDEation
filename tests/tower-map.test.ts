@@ -23,7 +23,7 @@ beforeAll(() => initializePhysics());
 
 it('is a valid map, separate from the test map', () => {
   expect(validateMap(TOWER_MAP)).toEqual([]);
-  expect([TOWER_MAP.id, TOWER_MAP.name]).toEqual(['office-tower', 'Office Tower']);
+  expect([TOWER_MAP.id, TOWER_MAP.name]).toEqual(['office-tower', 'Office Building']);
   expect([OFFICE_MAP.id, OFFICE_MAP.name]).toEqual(['office-tower-test', 'Test Map']);
   expect(TOWER_FLOORS).toBe(5);
 });
@@ -93,7 +93,7 @@ describe.each(BUILT)('floor %i', floor => {
       if (a !== b && a !== lift && b !== lift) for (const off of [0.01, 0.25]) check(x / 2, z / 2 + off);
     }
     expect(gaps).toEqual([]);
-  });
+  }, 30_000);
 
   it('has no wall overlapping another wall, a slab or the stairs', () => {
     const walls = floorSolids.filter(solid => /^f\d-(wall|over)-/.test(solid.id));

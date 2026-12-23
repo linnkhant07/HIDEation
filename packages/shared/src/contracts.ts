@@ -3,6 +3,7 @@ import type { MapDepth } from './depth.js';
 import type { LockerSpec } from './lockers.js';
 import type { DoorSpec } from './doors.js';
 import type { DeskSpec } from './desks.js';
+import type { StorageSpec } from './storage.js';
 
 export const ROOM_TYPE = 'practice';
 export const MAX_PLAYERS = 6;
@@ -32,11 +33,14 @@ export type MapPicture = Readonly<{
 // `size`. `ways` are the gaps in the walls (`line` is the wall's z for an `x` wall, its x for a `z` wall, and `center`
 // the gap's middle along it), with `door` set where a door hangs. `marks` are what to find on the floor.
 export type PlanMark = Readonly<{ kind: 'locker' | 'camera' | 'exit' | 'here'; x: number; z: number }>;
-export type MapPlan = Readonly<{
-  id: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number;
+export type MapPlan = PlanDrawing & Readonly<{ id: string; position: Vec3; facing: Readonly<{ x: number; z: number }>; width: number; height: number }>;
+// What a plan shows, wherever it is drawn: on a board, or on the menu's map screen. `level` is the floor's short name, as
+// on the elevator buttons. An `open` room is an area with no walls of its own.
+export type PlanDrawing = Readonly<{
+  level: string;
   title: string;
   size: Readonly<{ x: number; z: number }>;
-  rooms: readonly Readonly<{ name: string; kind: string; rect: readonly [number, number, number, number] }>[];
+  rooms: readonly Readonly<{ name: string; kind: string; rect: readonly [number, number, number, number]; open?: boolean }>[];
   ways: readonly Readonly<{ axis: 'x' | 'z'; line: number; center: number; width: number; door: boolean }>[];
   marks: readonly PlanMark[];
 }>;
@@ -80,6 +84,9 @@ export type MapDefinition = Readonly<{
   elevators?: readonly ElevatorSpec[];
   // Desks a player can hide under, each with its chair. Their parts are ordinary solids. See desks.ts.
   desks?: readonly DeskSpec[];
+  // Drawers and cabinet doors that open and may hold an item. The furniture round them is ordinary solids; the moving
+  // parts are only drawn. See storage.ts and docs/DRAWERS.md.
+  storage?: readonly StorageSpec[];
   // From this height up the map is outdoors (a rooftop): the client draws a sky, a distant skyline and sun shadows there.
   // Only how it looks; nothing in play depends on it.
   sky?: Readonly<{ from: number }>;
@@ -103,6 +110,8 @@ export type PlayerState = Readonly<{
   id: string;
   name: string;
   slot: number;
+  // How they look, packed: read it with unpackLook (looks.ts). Set by the server on joining, and never changed after.
+  look: string;
   position: Vec3;
   yaw: number;
   // How far down the player looks, and how far their view is turned from `yaw`, in radians.

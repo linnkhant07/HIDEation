@@ -16,7 +16,7 @@ const onWall = (side: string, u: number, y: number, d: number): Vec3 => ({
   w: { x: -PLAN_W / 2 - d, y, z: u - PLAN_D / 2 }, e: { x: PLAN_W / 2 + d, y, z: u - PLAN_D / 2 },
 }[side]!);
 
-describe('the outside windows of the Office Tower', () => {
+describe('the outside windows of the Office Building', () => {
   const windows = TOWER_PLANS.flatMap((rooms, index) => outerWindows(rooms).map(window => ({ ...window, floor: index + 1 })));
   const openings = windows.map(window => ({ ...window, box: windowOpening(window.floor, window) }));
 

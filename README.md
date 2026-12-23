@@ -1,6 +1,6 @@
 # HOP
 
-**Hide or get Punished** is a browser-based 3D hide-and-seek game for five to six players by Linnkar Studios. Sprint 0 provides the multiplayer Office Tower with private invitation codes and a synchronized training beacon.
+**Hide or get Punished** is a browser-based 3D hide-and-seek game for five to six players by Linnkar Studios. Sprint 0 provides the multiplayer Office Building with private invitation codes and a synchronized training beacon.
 
 ## Run locally
 
@@ -30,21 +30,25 @@ For LAN play, open `http://<host-lan-ip>:5173` on each device and join using the
 
 The [Sprint 1A match engine](docs/SPRINT_1A.md) runs in a separate hunt room on a fixture map and can be exercised with the SDK test clients.
 
-[Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, three capture modes, and blackout on the fixture and Office Tower.
+[Sprint 2 game depth](docs/SPRINT_2.md) adds two practice and match minigames, powers, tagging, and blackout on the fixture and Office Building.
 
-[Office Tower](docs/OFFICE_TOWER.md): the main map, five floors and a rooftop. Choose it under Room mode. The original map stays available as Test Map.
+[Match lobby](docs/LOBBY.md) covers gathering players, teams, settings and what happens from Start Game until everyone is back.
+
+[Office Building](docs/OFFICE_TOWER.md): the main map, five floors and a rooftop. Choose it after Create Private Room or Practice. The original map stays available as Test Map.
 
 [Test Map rooms and walls](docs/OFFICE_MAP.md): every room is enclosed from floor to ceiling. Read it before adding a room.
 
-[Lockers, items and inventory](docs/LOCKERS.md): every Office Tower locker can be opened and searched, and players can hide in the tall office lockers with H. Press Tab for the inventory.
+[Lockers, items and inventory](docs/LOCKERS.md): every Office Building locker can be opened and searched, and players can hide in the tall office lockers with H. Press Tab for the inventory.
 
-[Desks](docs/DESKS.md): every Office Tower desk has a chair, and players can hide under any desk with H. The hider lies under it for everyone to see, partly screened by the chair.
+[Desks](docs/DESKS.md): every Office Building desk has a chair, and players can hide under any desk with H. The hider lies under it for everyone to see, partly screened by the chair.
 
-[Doors and interaction](docs/DOORS.md): Office Tower rooms have solid doors that anyone can open and close. E and left click share one interaction system.
+[Characters](docs/CHARACTER.md): customizing on the menu, what a player's look may be, name tags, name rules, and how to add more characters and choices.
+
+[Doors and interaction](docs/DOORS.md): Office Building rooms have solid doors that anyone can open and close. E and left click share one interaction system.
 
 [CCTV](docs/CCTV.md): walk up to the monitor in the first-floor jail and press E or left click to watch four live security cameras and turn them with W A S D. Jailed hiders can walk inside the jail but cannot leave it.
 
-[Elevators](docs/ELEVATORS.md): two elevators in the north-east corner of Office Tower serve all three floors. Look at a call button on any landing and press E, step in, and press a floor button beside the doors. A blackout stops them where they are.
+[Elevators](docs/ELEVATORS.md): two elevators in the north-east corner of Office Building serve all three floors. Look at a call button on any landing and press E, step in, and press a floor button beside the doors. A blackout stops them where they are.
 
 [First-person camera and free look](docs/CAMERA.md): hold Left Alt to look around while walking straight on. Limits are in `packages/shared/src/look.ts`.
 

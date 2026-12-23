@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS } from '@hop/shared';
+import { CCTV_FOV, DEFAULT_MAP, OFFICE_MAP, ROOMS, unpackLook } from '@hop/shared';
 import { deskHidingSpot, deskLook } from '@hop/shared';
 import type { Box, CameraAnchor, DeskSpec, ElevatorState, HuntMap, LockerSpec, MapDefinition, MapSign, PlayerState, TurnInput, Vec3 } from '@hop/shared';
 
@@ -13,6 +13,8 @@ import { createPlans } from './plans';
 import { createWalls } from './walls';
 import { DRAW_MARK, DRAW_OPEN, OUTDOOR_FAR, OUTDOOR_FOG, createOutdoors } from './outdoors';
 import { createLockerViews } from './locker-view';
+import { createStorageViews } from './storage-view';
+import type { StorageHit, StorageSnapshot } from './storage-view';
 import { createAim, createPlayerAim, createUseSpots, deskPartIds } from './aim';
 import type { AimHit } from './aim';
 import type { UseAction } from './interaction';
@@ -21,12 +23,13 @@ import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
 import { deskPose, firstPersonPose } from './camera';
-import { createAvatar, eyesOf, poseLook, poseUnderDesk, settleOwnChest } from './avatar';
+import { SNEAK_HEIGHT, createAvatar, deskSlide, eyesOf, poseLook, poseUnderDesk, poseWalk, settleOwnBody } from './avatar';
 import type { Avatar } from './avatar';
+import { createBodyClearance } from './body-clearance';
+import { writeNameTag } from './name-tag';
 import type { LockerHit, LockerSnapshot } from './locker-view';
 
-const COLORS = [0xffcd61, 0x7bbda6, 0xf58b74, 0x94b9ed, 0xe3abdd, 0xcfec89];
-
+const NAMEPLATE_HEIGHT = 2.12;
 function nameplate(name: string) {
   const canvas = document.createElement('canvas');
   canvas.width = 384;
@@ -44,14 +47,14 @@ function nameplate(name: string) {
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
   sprite.userData.nameplate = true;
-  sprite.position.y = 2.12;
+  sprite.position.y = NAMEPLATE_HEIGHT;
   sprite.scale.set(1.48, 0.26, 1);
   return sprite;
 }
 
 function release(object: THREE.Object3D) {
   object.traverse(node => {
-    if (node instanceof THREE.Mesh || node instanceof THREE.Line) node.geometry.dispose();
+    if ((node instanceof THREE.Mesh || node instanceof THREE.Line) && !node.userData.shared) node.geometry.dispose();
     if (node instanceof THREE.Mesh || node instanceof THREE.Line || node instanceof THREE.Sprite) {
       const materials = Array.isArray(node.material) ? node.material : [node.material];
       for (const material of materials) {
@@ -62,8 +65,12 @@ function release(object: THREE.Object3D) {
   });
 }
 
+// A player's height now, as a share of standing.
+const crouched = ({ crouch }: Avatar) => THREE.MathUtils.lerp(1, SNEAK_HEIGHT, crouch);
+
 function avatar(player: PlayerState, local: boolean): Avatar {
-  const actor = createAvatar(COLORS[player.slot]);
+  const actor = createAvatar(unpackLook(player.look));
+  void writeNameTag(actor, player.name);
   if (!local) actor.root.add(nameplate(player.name));
   actor.root.position.set(player.position.x, player.position.y, player.position.z);
   return actor;
@@ -125,6 +132,9 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   const scene = new THREE.Scene();
   const indoorBackground = new THREE.Color(0x8f9a82);
   const indoorFog = new THREE.FogExp2(0x8f9a82, 0.021);
+  // A map with no outdoors of its own, seen from outside: clear air under a pale sky.
+  const clearSky = new THREE.Color(0xc3d6df);
+  const clearFog = new THREE.Fog(clearSky, 82, 98);
   scene.background = indoorBackground;
   scene.fog = indoorFog;
   const camera = new THREE.PerspectiveCamera(PLAYER_FOV, 1, 0.05, 100);
@@ -268,41 +278,27 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   for (const slope of createSlopes(map.slopes ?? [], sharp)) add(slope, false);
   for (const picture of createPictures(map.pictures ?? [], sharp)) scene.add(picture);
   for (const plan of createPlans(map.plans ?? [], sharp)) scene.add(plan);
-  // Locker numbers repeat from room to room, so each number is drawn once and shared.
-  const numbers = new Map<string, THREE.Material>();
-
-  // A locker number, white with a dark edge, in a 128 by 64 space whose top left corner is (x, y).
-  const writeNumber = (pen: CanvasRenderingContext2D, text: string, x = 0, y = 0) => {
-    pen.font = '700 40px system-ui';
-    pen.textAlign = 'center';
-    pen.textBaseline = 'middle';
-    pen.lineWidth = 6;
-    pen.strokeStyle = '#000000';
-    pen.fillStyle = '#ffffff';
-    pen.strokeText(text, x + 64, y + 34, 120);
-    pen.fillText(text, x + 64, y + 34, 120);
-  };
-  // Every number at once, for the shut lockers drawn together.
+  // Locker numbers repeat from room to room, so each is drawn once, in white, on one sheet that every locker shares.
   const tags = [...new Set((map.lockers ?? []).map(locker => locker.tag))];
   const [columns, rows] = [16, Math.max(1, Math.ceil(tags.length / 16))];
-  const sheet = drawnTexture(columns * 128, rows * 64, pen => tags.forEach((text, i) => writeNumber(pen, text, (i % columns) * 128, Math.floor(i / columns) * 64)));
+  const sheet = drawnTexture(columns * 128, rows * 64, pen => {
+    pen.font = '700 48px system-ui';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.fillStyle = '#ffffff';
+    tags.forEach((text, i) => pen.fillText(text, (i % columns) * 128 + 64, Math.floor(i / columns) * 64 + 34, 120));
+  });
   sheet.anisotropy = sharp;
   const cellOf = (text: string) => { const i = tags.indexOf(text); return [(i % columns) / columns, 1 - (Math.floor(i / columns) + 1) / rows, 1 / columns, 1 / rows] as const; };
-  const lockers = createLockerViews(scene, map.lockers ?? [], (text, width) => {
-    if (!numbers.has(text)) {
-      const texture = drawnTexture(128, 64, pen => writeNumber(pen, text));
-      numbers.set(text, new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
-    }
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 2), numbers.get(text));
-    plate.userData.reach = 14;
-    return plate;
-  }, { texture: sheet, cell: cellOf });
+  const lockers = createLockerViews(scene, map.lockers ?? [], { texture: sheet, cell: cellOf });
   const doors = createDoorViews(scene, map.doors ?? []);
   const cctv = createCctvViews(scene, map.depth?.cameras ?? [], map.depth?.monitors ?? []);
   const elevators = createElevatorViews(scene, map.elevators ?? []);
   const useSpots = createUseSpots(scene);
-  const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots);
+  const storage = createStorageViews(scene, map.storage ?? []);
+  const lockerAim = createAim(lockers, [...solids, ...elevators.blockers], doors, useSpots, storage);
   const playerAim = createPlayerAim([...solids, ...elevators.blockers, ...lockers.doors, ...doors.targets]);
+  const keepClear = createBodyClearance(map.solids, () => [...doors.targets, ...lockers.doors] as THREE.Mesh[]);
   let aimReady = false;
   let self = '';
   // The floor whose view out of the windows was drawn last.
@@ -396,6 +392,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   observer.observe(host);
   resize();
 
+  // The desk each player lies (or last lay) under, and where they stood when they got under it.
+  const desksUsed = new Map<string, { desk: DeskSpec; from: THREE.Vector3 }>();
   // Players shut in closed lockers, the locker this player hides in, and whether its door is shut.
   let concealed: ReadonlySet<string> = new Set();
   let hiding: LockerSpec | undefined;
@@ -438,6 +436,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
     // Shut inside a locker it is nearly dark: only a little light gets round the door. The prompts stay readable.
     renderer.domElement.style.filter = enclosed ? 'brightness(0.07)' : '';
     lockers.update(performance.now());
+    storage.update(performance.now());
     doors.update(dt);
     for (const point of [...(hunt?.exits ?? []), ...(hunt?.itemSpawns ?? [])]) {
       const mesh = depthMarkers.get(point.id)!;
@@ -452,6 +451,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
     for (const [id, actor] of actors) {
       if (ids.has(id)) continue;
       actors.delete(id);
+      desksUsed.delete(id);
       scene.remove(actor.root);
       release(actor.root);
     }
@@ -466,22 +466,37 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       }
       const root = actor.root;
       root.visible = true;
-      actor.head.visible = true;
+      actor.neck.visible = true;
       if (isLocal) own = actor;
-      // A hider shut in a closed locker keeps their body (the door hides it) but not the name tag above it.
-      for (const child of root.children) if (child.userData.nameplate) child.visible = !concealed.has(player.id);
       const blend = 1 - Math.exp(-(isLocal ? 22 : 32) * dt);
       const x = root.position.x;
       const z = root.position.z;
       direction.set(player.position.x, player.position.y, player.position.z);
       const jumped = root.position.distanceToSquared(direction) > TELEPORT_DISTANCE ** 2;
-      if (jumped) root.position.copy(direction);
-      else root.position.lerp(direction, blend);
-      // Under a desk the body lies along it, whichever way the hider looks.
       const desk = underDesks.get(player.id);
-      const angle = (desk ? deskHidingSpot(desk).bodyYaw : player.yaw) - root.rotation.y;
-      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (desk ? (jumped ? 1 : blend) : isLocal ? 1 : blend);
-      root.scale.y = THREE.MathUtils.lerp(root.scale.y, player.sneak && !desk ? 0.77 : 1, blend);
+      // Others see a hider get down in front of the desk before sliding in, and come out the same way: never through the
+      // desktop. The hider's own view is under the desk at once.
+      if (desk && !isLocal && desksUsed.get(player.id)?.desk !== desk) desksUsed.set(player.id, { desk, from: root.position.clone() });
+      const used = desksUsed.get(player.id);
+      if (used && (desk || actor.tuck)) deskSlide(root.position, used.desk, desk ? used.from : direction, actor.tuck);
+      else {
+        desksUsed.delete(player.id);
+        if (jumped) root.position.copy(direction);
+        else root.position.lerp(direction, blend);
+      }
+      // Under a desk the body lies along it, whichever way the hider looks.
+      const along = desk ?? (actor.tuck > 0.2 ? used?.desk : undefined);
+      const angle = (along ? deskHidingSpot(along).bodyYaw : player.yaw) - root.rotation.y;
+      root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (along ? (jumped ? 1 : blend) : isLocal ? 1 : blend);
+      actor.crouch = THREE.MathUtils.lerp(actor.crouch, player.sneak && !desk ? 1 : 0, blend);
+      // A hider shut in a closed locker keeps their body (the door hides it) but not the name above it.
+      for (const child of root.children) if (child.userData.nameplate) {
+        child.visible = !concealed.has(player.id);
+        child.position.y = NAMEPLATE_HEIGHT * crouched(actor);
+      }
+      // Nor their hat, which could come through the door. It is back as soon as the door opens, and stays on under a desk,
+      // where everyone can see them.
+      for (const part of [actor.hat, actor.top]) if (part) part.visible = !!desk || !concealed.has(player.id);
       if (poseUnderDesk(actor, desk?.facing, desk ? deskLook(desk, player) : player, dt)) {
         actor.stride = 0;
         continue;
@@ -494,12 +509,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       const swing = player.grounded ? reach * THREE.MathUtils.smoothstep(speed, 0.15, 1.6) : 0;
       actor.stride = jumped ? 0 : THREE.MathUtils.lerp(actor.stride, swing, 1 - Math.exp(-13 * dt));
       actor.phase = (actor.phase + travel * 2 * Math.PI / cycle) % (2 * Math.PI);
-      const step = Math.sin(actor.phase) * actor.stride;
-      actor.legs[0].hip.rotation.x = step;
-      actor.legs[1].hip.rotation.x = -step;
-      actor.upper.position.set(0, Math.abs(step) * 0.075, 0);
+      poseWalk(actor);
       poseLook(actor, player, isLocal ? 1 : blend);
-      if (isLocal) settleOwnChest(actor);
+      if (isLocal) settleOwnBody(actor);
+      else keepClear(actor, jumped ? 1 : 1 - Math.exp(-30 * dt));
     }
     for (const [id, light] of indicators) {
       light.color.setHex(active.has(id) ? 0xbbfa85 : 0xe5ae4f);
@@ -525,12 +538,12 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       const { root, tuck } = own;
       const { eye, target } = underDesk
         ? deskPose(underDesk, yaw, pitch, eyesOf(own))
-        : firstPersonPose(root.position, yaw, pitch, root.scale.y);
+        : firstPersonPose(root.position, yaw, pitch, crouched(own));
       camera.position.set(eye.x, eye.y, eye.z);
       camera.lookAt(target.x, target.y, target.z);
-      // The player sees their own body, all but the head they look out of. It is left out where the camera would be
+      // The player sees their own body, all but the head and neck they look out of. It is left out where the camera would be
       // inside it: while getting under or out from a desk, and in a locker.
-      own.head.visible = false;
+      own.neck.visible = false;
       root.visible = !hiding && tuck === (underDesk ? 1 : 0);
     } else {
       camera.position.set(24, 20, 25);
@@ -547,8 +560,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
     // Up on the roof: sky, skyline and haze instead of the indoor fog, and a stronger sun.
     const open = !!sky && camera.position.y > sky.from + 0.3;
     outdoors?.update(open, camera.position);
-    scene.fog = open ? OUTDOOR_FOG : indoorFog;
-    scene.background = open ? null : indoorBackground;
+    scene.fog = open ? OUTDOOR_FOG : everything ? clearFog : indoorFog;
+    scene.background = open ? null : everything ? clearSky : indoorBackground;
     const far = open ? OUTDOOR_FAR : 100;
     if (camera.far !== far) {
       camera.far = far;
@@ -602,6 +615,10 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       underDesk = own;
     },
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
+    // Drawers and cabinet doors: `instant` shows them as they are without playing the slide or swing (on joining).
+    syncStorage: (states: ReadonlyMap<string, StorageSnapshot>, instant = false) => storage.sync(states, performance.now(), instant),
+    storageMoving: (id: string) => storage.moving(id, performance.now()),
+    highlightStorage: (hit?: StorageHit) => storage.highlight(hit),
     highlightLocker: (hit?: LockerHit) => lockers.highlight(hit),
     syncDoors: (angles: ReadonlyMap<string, number>) => doors.sync(angles),
     syncCctv: (states: ReadonlyMap<string, CctvCameraState>) => cctv.sync(states),
