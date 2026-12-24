@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LOCKERS, OFFICE_MAP } from '@hop/shared';
-import { firstPersonPose } from '../packages/client/src/camera.js';
+import { firstPersonPose, thirdPersonPose } from '../packages/client/src/camera.js';
 import { createAimWorld } from '../packages/client/src/aim.js';
 
 const feet = { x: 2, y: 4, z: 1 };
@@ -30,4 +30,16 @@ it('targets the locker in the middle of the view', () => {
     const view = firstPersonPose(stand, Math.PI, pitch);
     expect(world.aim(view.eye, view.target), locker.id).toEqual({ kind: 'locker', lockerId: locker.id, part: 'door' });
   }
+});
+
+it('puts the third-person camera behind and above the head, and brings it in front of a wall behind', () => {
+  // Facing -z, so behind is +z.
+  const open = thirdPersonPose(feet, 0, 0);
+  expect(open.eye.z - feet.z).toBeCloseTo(3.2);
+  expect(open.eye.y).toBeGreaterThan(feet.y + 1.65);
+  expect(open.target.z).toBeLessThan(feet.z);
+  // A wall 1.5 m behind the player.
+  const walled = thirdPersonPose(feet, 0, 0, 1, (_from, to) => to.z < feet.z + 1.5);
+  expect(walled.eye.z - feet.z).toBeLessThan(1.5);
+  expect(walled.eye.z).toBeGreaterThan(feet.z);
 });

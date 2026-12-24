@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { releaseMouse } from './mouse-grab';
 import type { RefObject } from 'react';
 import { INTERACT_DISTANCE, POWER_NAMES, TAG_RANGE, TEAM_POWERS, deskBody, distance } from '@hop/shared';
 import type {
@@ -225,7 +226,7 @@ export function DepthUi({ room, map, readout, overlay }: {
   useEffect(() => { setPin(undefined); setStation(undefined); }, [round?.number]);
 
   function openStation(item: Station) {
-    if (document.pointerLockElement) document.exitPointerLock();
+    releaseMouse();
     if (practice) room.send('puzzle', { kind: 'start', stationId: item.id });
     else {
       setPower(player ? TEAM_POWERS[player.team][0] : undefined);

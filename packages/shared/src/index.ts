@@ -19,3 +19,4 @@ export * from './players.js';
 export * from './looks.js';
 
 export type { VoiceIceServer, VoiceMessage, VoiceMode, VoicePeer, VoiceRequest, VoiceSignal } from './voice.js';
+export * from './chat.js';

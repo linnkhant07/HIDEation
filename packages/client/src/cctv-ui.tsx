@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { releaseMouse } from './mouse-grab';
 import type { RefObject } from 'react';
 import { CCTV_PROMPT, NO_TURN, cameraNumber, stepCamera } from '@hop/shared';
 import type { CctvCloseReason, CctvRequest, CctvStatus, MapDefinition, TurnInput } from '@hop/shared';
@@ -143,7 +144,7 @@ export function CctvUi({ room, map, readout, overlay }: {
       // The screen: 0.95 m wide and 0.62 m high, thin along the way it faces.
       aim: { size: Math.abs(monitor.facing.x) > Math.abs(monitor.facing.z) ? { x: 0.2, y: 0.62, z: 0.95 } : { x: 0.95, y: 0.62, z: 0.2 } },
       run: () => {
-        if (document.pointerLockElement) document.exitPointerLock();
+        releaseMouse();
         send({ kind: 'open', monitorId: monitor.id });
       },
     })),

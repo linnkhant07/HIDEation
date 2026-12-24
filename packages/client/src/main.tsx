@@ -9,6 +9,7 @@ import { Customize, CustomizeButton, MenuStage, saveLook, savedLook } from './cu
 import type { Stage } from './stage';
 import { enterRoom, isHunt, resumeRoom, roomMap } from './network';
 import { VoiceUi } from './voice-ui';
+import { ChatUi } from './chat-ui';
 import type { GameMode, PracticeConnection } from './network';
 import { startPlay } from './play';
 import type { Readout } from './play';
@@ -22,6 +23,8 @@ import type { SceneOverlay } from './depth-ui';
 import './style.css';
 
 const savedRoomKey = 'hop.reconnect';
+const viewKey = 'hop.view';
+const savedThirdPerson = () => { try { return localStorage.getItem(viewKey) === 'third'; } catch { return false; } };
 const isFixture = new URLSearchParams(window.location.search).has('fixture');
 
 function App() {
@@ -45,6 +48,17 @@ function App() {
   const [showInventory, setShowInventory] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
+  // The menu Escape opens over the game, and the camera's place, which V or the menu switches.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [thirdPerson, setThirdPerson] = useState(savedThirdPerson);
+  const menuRef = useRef(false);
+  const thirdRef = useRef(thirdPerson);
+  menuRef.current = menuOpen;
+  thirdRef.current = thirdPerson;
+  const toggleView = () => setThirdPerson(third => {
+    try { localStorage.setItem(viewKey, third ? 'first' : 'third'); } catch { /* private browsing */ }
+    return !third;
+  });
   // A match waits in its lobby, a menu, until the host starts it. Practice goes straight to the map.
   const where = useWhere(room);
   const inGame = where === 'game';
@@ -64,7 +78,9 @@ function App() {
           const match = overlay.current;
           const screen = cctv.current;
           return {
-            ...match, paused: match.paused || screen.paused || (room !== null && !room.connection.isOpen), cctv: screen.cameraId, cctvTurn: screen.turn,
+            ...match, paused: match.paused || screen.paused || menuRef.current || (room !== null && !room.connection.isOpen),
+            cctv: screen.cameraId, cctvTurn: screen.turn,
+            thirdPerson: thirdRef.current, toggleView, openMenu: () => setMenuOpen(true),
             actions: () => [...(match.actions?.() ?? []), ...(screen.actions?.() ?? [])],
           };
         });
@@ -192,8 +208,28 @@ function App() {
       setShowControls(false);
       setShowRoster(false);
       setShowInventory(false);
+      setMenuOpen(false);
     }
   }
+
+  // Back to the game: the mouse is grabbed again for looking (the browser may make the player click the view first).
+  function resume() {
+    setMenuOpen(false);
+    const canvas = host.current?.querySelector('canvas');
+    try { void Promise.resolve(canvas?.requestPointerLock()).catch(() => {}); } catch { /* clicking the view grabs it */ }
+  }
+  useEffect(() => {
+    if (!menuOpen) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.code !== 'Escape' || event.repeat) return;
+      event.preventDefault();
+      setMenuOpen(false);
+    };
+    // Opened by Escape itself: that same press must not close it again.
+    const timer = setTimeout(() => window.addEventListener('keydown', key), 0);
+    return () => { clearTimeout(timer); window.removeEventListener('keydown', key); };
+  }, [menuOpen]);
+  useEffect(() => { if (!inGame) setMenuOpen(false); }, [inGame]);
 
   async function copyCode() {
     if (!room) return;
@@ -301,6 +337,8 @@ function App() {
               {readout.nearby.label} {readout.nearbyActive ? 'on' : 'off'}
             </div>}
             <div className="hud-actions">
+              <button type="button" onClick={() => setMenuOpen(true)}><kbd>Esc</kbd> Menu</button>
+              <button type="button" aria-pressed={thirdPerson} onClick={toggleView}><kbd>V</kbd> {thirdPerson ? 'Third person' : 'First person'}</button>
               <button type="button" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>Controls</button>
               <button type="button" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>Diagnostics</button>
             </div>
@@ -310,8 +348,25 @@ function App() {
             <p>Click the 3D view once to look with the mouse, or use arrow keys</p>
             <p>Point the center dot at something, then <kbd>E</kbd> / <kbd>Left click</kbd> to use it (doors, lockers, drawers and cabinets, CCTV, elevator buttons, rescue…) <kbd>H</kbd> Hide in / exit a large locker <kbd>F</kbd> Tag the hider under the dot <kbd>Tab</kbd> Inventory</p>
             <p>Hold <kbd>Left Alt</kbd> to look around without turning your body</p>
-            <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>Esc</kbd> Release mouse</p>
+            <p><kbd>Shift</kbd> Sprint <kbd>C</kbd> Sneak <kbd>V</kbd> First / third person <kbd>Enter</kbd> Chat <kbd>Esc</kbd> Menu</p>
           </aside>}
+          {menuOpen && <div className="game-menu" role="dialog" aria-modal="true" aria-label="Menu">
+            <div className="game-menu-card">
+              <h2>Menu</h2>
+              <button type="button" className="game-menu-main" autoFocus onClick={resume}>Resume</button>
+              <fieldset>
+                <legend>Camera <small>(V)</small></legend>
+                <div className="game-menu-pair">
+                  <button type="button" aria-pressed={!thirdPerson} onClick={() => thirdPerson && toggleView()}>First person</button>
+                  <button type="button" aria-pressed={thirdPerson} onClick={() => !thirdPerson && toggleView()}>Third person</button>
+                </div>
+              </fieldset>
+              <button type="button" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>{showControls ? 'Hide controls' : 'Show controls'}</button>
+              <button type="button" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>{showDetails ? 'Hide diagnostics' : 'Show diagnostics'}</button>
+              <button type="button" className="game-menu-leave" onClick={() => void leave().catch(() => setError('The room connection closed.'))} disabled={busy}>Leave room</button>
+              <p>Voice and chat stay usable while the menu is open. The game keeps going.</p>
+            </div>
+          </div>}
           {showDetails && <aside className="diagnostics" aria-label="Developer diagnostics">
             <dl>
               <dt>Server position</dt><dd data-testid="server-position">{readout?.self ? positionText(readout.self.position) : 'Waiting…'}</dd>
@@ -326,6 +381,7 @@ function App() {
       )}
       {/* One voice connection from the lobby through the game and back. Practice is played alone. */}
       {room && where && (match || count > 1) && <VoiceUi room={room} />}
+      {room && where && (match || count > 1) && <ChatUi room={room} />}
       {room && reconnecting && <div className="network-status" role="status">Reconnecting to room…</div>}
       {renderError && <div className="render-error" role="alert">{renderError}</div>}
     </main>

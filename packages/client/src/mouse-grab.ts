@@ -47,3 +47,18 @@ export function createMouseGrab({ request, held, wanted }: {
     cancel,
   };
 }
+
+// Lets go of the mouse for the game's own reasons (a puzzle or the CCTV screen opening), so that this is not taken for the
+// player pressing Escape, which opens the menu.
+let releasedByGame = false;
+export function releaseMouse() {
+  if (!document.pointerLockElement) return;
+  releasedByGame = true;
+  document.exitPointerLock();
+}
+// Whether the last time the mouse was let go was the game's doing. Asking clears it.
+export function takeGameRelease() {
+  const was = releasedByGame;
+  releasedByGame = false;
+  return was;
+}

@@ -478,6 +478,11 @@ test('uses and hides in office lockers, and takes the mouse back after Escape', 
 
   // Release the mouse, like Escape does.
   await page.evaluate(() => document.exitPointerLock());
+  // Letting go of the mouse with Escape opens the menu, so everything on screen can be clicked. Escape closes it again.
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
   // Chrome refuses the mouse for a moment after Escape. A click in that time still gets the player back in.
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
@@ -659,7 +664,7 @@ test('hides under a floor 1 desk with H, lies there for both players to see, and
   }
 });
 
-test('is first person only, and looks around freely with Left Alt while walking straight on', async ({ browser, page }, info) => {
+test('switches between first and third person with V, and looks around freely with Left Alt while walking straight on', async ({ browser, page }, info) => {
   test.setTimeout(150_000);
   const errors: string[] = [];
   const other = await browser.newContext({ baseURL: 'http://127.0.0.1:4870' });
@@ -671,14 +676,17 @@ test('is first person only, and looks around freely with Left Alt while walking 
     const code = await practiceCode(page);
     await page.getByRole('button', { name: 'Diagnostics' }).click();
     const host = controls(page);
-    // No camera button, and the old key does nothing.
-    await expect(page.getByRole('button', { name: /camera/i })).toHaveCount(0);
+    // V moves the camera behind the player and back; where they look stays the same.
     await host.turnTo(0, 0);
     const start = await host.view();
-    await page.keyboard.press('KeyV');
-    await page.waitForTimeout(500);
-    expect(await host.view()).toEqual(start);
     await page.screenshot({ path: info.outputPath('first-person.png') });
+    await page.keyboard.press('KeyV');
+    await expect(page.getByRole('button', { name: 'V Third person' })).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(300);
+    expect(await host.view()).toEqual(start);
+    await page.screenshot({ path: info.outputPath('third-person.png') });
+    await page.keyboard.press('KeyV');
+    await expect(page.getByRole('button', { name: 'V First person' })).toHaveAttribute('aria-pressed', 'false');
 
     // Looking down on foot shows the player's own body.
     await host.turnTo(0, LOOK_PITCH);
