@@ -50,18 +50,10 @@ export const FLOOR_4_MONITORS: readonly CctvMonitor[] = [
 ];
 
 export function furnishFloor4(out: Parts) {
-  const f = furnish(4, out);
+  const f = furnish(4, out, { detail: true });
   const { desk, locker, smallLockers } = f;
-  const [STEEL, DARK, RACK] = ['#7d868e', '#3a4046', '#23282d'];
+  const [STEEL, DARK] = ['#7d868e', '#3a4046'];
 
-  // A row of server racks along x, each 0.6 m wide, with lights in strips along both faces.
-  const racks = (x: number, z: number, n: number) => {
-    for (let i = 0; i < n; i++) f.solid('rack', x + (i - (n - 1) / 2) * 0.6, z, 0.58, 0.9, 2, i % 2 ? RACK : '#272d33');
-    for (const side of [-1, 1]) {
-      f.drawn('rack-lights', x, z + side * 0.45, n * 0.6 - 0.2, 0.02, 1.62, 1.66, '#5fd38a', 'glow');
-      f.drawn('rack-lights', x, z + side * 0.45, n * 0.6 - 0.4, 0.02, 1.02, 1.05, '#5aa8e0', 'glow');
-    }
-  };
 
   // Equipment storage: three aisles of shelving, crates and tall lockers.
   for (const x of [1.2, 3.2, 5.2]) f.shelves(x, 3.5, 5.8, 'z', 2.3);
@@ -89,7 +81,7 @@ export function furnishFloor4(out: Parts) {
   desk(NAMES.helpDesk, 23.1, 1.1, 1, { screens: 2 });
   desk(NAMES.helpDesk, 25.9, 1.1, 1, { screens: 2 });
   desk(NAMES.helpDesk, 24.6, 4.3, 1);
-  f.cabinet(26.6, 3.4, 0.5, 1, 1.2, STEEL);
+  f.cabinet(26.6, 3.4, 0.5, 1, 1.2, STEEL, { room: NAMES.helpDesk, front: 'w' });
   f.plant(22.6, 9.4);
 
   // Development office: a long row under the windows and a short row facing it.
@@ -105,14 +97,30 @@ export function furnishFloor4(out: Parts) {
   locker(50.3, 12.85, -1);
   f.solid('test-rig', 47.2, 9.6, 1.4, 0.8, 1, DARK);
   f.drawn('test-rig-lights', 47.2, 9.6, 1.2, 0.6, 1, 1.03, '#5fd38a', 'glow');
+  // The rig: a scope, a bench supply and a board under test on top, dials and sockets on its two long sides.
+  f.drawn('rig-scope', 46.85, 9.6, 0.4, 0.3, 1.03, 1.33, '#c9ced1');
+  f.drawn('rig-scope-screen', 46.85, 9.756, 0.28, 0.012, 1.1, 1.28, '#5aa8e0', 'glow');
+  f.drawn('rig-supply', 47.55, 9.55, 0.3, 0.26, 1.03, 1.2, '#5d666e');
+  f.drawn('rig-supply-screen', 47.55, 9.686, 0.16, 0.012, 1.1, 1.16, '#e0a43a', 'glow');
+  f.drawn('rig-board', 47.2, 9.6, 0.22, 0.3, 1.03, 1.045, '#2f7a4a');
+  for (const [dx, dz] of [[-0.05, -0.08], [0.05, 0.02], [-0.03, 0.09]]) f.drawn('rig-chip', 47.2 + dx, 9.6 + dz, 0.05, 0.05, 1.045, 1.06, '#14181b');
+  for (const s of [-1, 1]) {
+    f.drawn('rig-panel', 47.2, 9.6 + s * 0.406, 1.2, 0.012, 0.55, 0.92, '#5d666e');
+    for (let i = 0; i < 6; i++) f.drawn('rig-dial', 46.75 + i * 0.18, 9.6 + s * 0.42, 0.07, 0.03, 0.75, 0.82, i % 2 ? '#c79a2b' : '#e7e2d6');
+    for (let i = 0; i < 8; i++) f.drawn('rig-socket', 46.71 + i * 0.14, 9.6 + s * 0.415, 0.04, 0.02, 0.62, 0.66, i % 3 ? '#14181b' : '#b5483c');
+  }
 
   // Staff break room: a kitchenette, sofas round a table, a dining table and the floor's casual posters.
-  f.solid('counter', 58.3, 6.5, 3, 0.7, 0.9, '#b7a68d');
+  f.kitchen(58.3, 6.5, 3, 0.7, 0.9, '#b7a68d', { room: NAMES.breakRoom, front: 's' });
+  f.cupboard(58.5, 6.33, 1.4, 0.36, 0.65, '#cdbb9c', { room: NAMES.breakRoom, front: 's', bottom: 1.55, rows: 1 });
+  f.drawn('tap', 59.1, 6.26, 0.05, 0.05, 0.94, 1.2, '#7d868b');
+  f.drawn('coffee-spout', 57.2, 6.73, 0.14, 0.06, 1.14, 1.2, '#8f9ba0');
+  f.drawn('coffee-light', 57.2, 6.706, 0.2, 0.012, 1.26, 1.31, '#7fb4c9', 'glow');
   f.drawn('counter-top', 58.3, 6.5, 3.04, 0.74, 0.9, 0.94, '#4f5358');
   f.drawn('coffee', 57.2, 6.5, 0.34, 0.4, 0.94, 1.36, '#2c3237');
   f.drawn('kettle', 58, 6.5, 0.22, 0.22, 0.94, 1.2, '#b23a2e');
   f.drawn('sink', 59.1, 6.5, 0.55, 0.42, 0.935, 0.95, '#8f9ba0');
-  f.solid('fridge', 59.45, 8, 0.75, 0.75, 1.9, '#dfe3e4');
+  f.fridge(59.45, 8, 0.75, 0.75, 1.9, { room: NAMES.breakRoom, front: 'w' });
   f.rug(56, 11, 3.6, 4, '#7d4b44');
   f.sofa(56, 9.4, 2.4, 'n', '#4f6d7a');
   f.table(56, 11, 1.2, 0.6, '#6b4a32', 0.42);
@@ -147,16 +155,24 @@ export function furnishFloor4(out: Parts) {
   }
 
   // Server hall: four blocks of racks round a cross of aisles, with cooling units by the east door.
-  for (const x of [18.6, 26.2]) for (const z of [25.95, 27.95, 32.05, 34.05]) racks(x, z, 6);
-  for (const z of [25.5, 34.5]) f.solid('cooling-unit', 29.5, z, 0.7, 1.6, 2.1, '#c9ced1');
+  for (const x of [18.6, 26.2]) for (const z of [25.95, 27.95, 32.05, 34.05]) f.racks(NAMES.serverHall, x, z, 6, z < 30 === (z === 25.95 || z === 32.05) ? 's' : 'n', z === 25.95 || z === 32.05 ? [0, 4] : [2]);
+  for (const z of [25.5, 34.5]) {
+    f.solid('cooling-unit', 29.5, z, 0.7, 1.6, 2.1, '#c9ced1');
+    for (let i = 0; i < 6; i++) f.drawn('cooling-grille', 29.145, z, 0.014, 1.3, 0.35 + i * 0.13, 0.42 + i * 0.13, '#5d666e');
+    f.drawn('cooling-panel', 29.14, z - 0.35, 0.02, 0.36, 1.45, 1.7, '#22262a');
+    f.drawn('cooling-reading', 29.135, z - 0.35, 0.03, 0.24, 1.52, 1.63, '#5aa8e0', 'glow');
+    f.drawn('cooling-seam', 29.145, z, 0.014, 0.02, 0.1, 2, '#8f9ba0');
+    f.drawn('cooling-top', 29.5, z, 0.6, 1.3, 2.1, 2.14, '#5d666e');
+  }
 
   // Maintenance workshop: two desks, a workbench, a tool cart, shelving and lockers.
   desk(NAMES.workshop, 2.2, 24.1, 1);
   desk(NAMES.workshop, 9.5, 24.1, 1);
-  f.solid('workbench', 6, 27.2, 2.6, 1, 0.9, '#7a6a55');
-  f.drawn('vice', 5, 27.2, 0.3, 0.2, 0.9, 1.05, '#3f6f93');
-  f.drawn('toolbox', 6.9, 27.2, 0.5, 0.25, 0.9, 1.1, '#b23a2e');
-  f.solid('tool-cart', 3.5, 29.2, 0.8, 0.5, 0.9, '#b23a2e');
+  f.workbench(6, 27.2, 2.6, 1, 0.9, '#7a6a55', { room: NAMES.workshop, front: 's' });
+  f.drawn('toolbox', 6.75, 27.2, 0.5, 0.25, 0.94, 1.12, '#b23a2e');
+  f.drawn('toolbox-lid', 6.75, 27.2, 0.52, 0.27, 1.1, 1.14, '#8e2c22');
+  f.drawn('toolbox-handle', 6.75, 27.2, 0.2, 0.03, 1.14, 1.19, '#22262a');
+  f.toolChest('Tool Cart', 3.5, 29.2, 0.8, 0.5, 0.9, '#b23a2e', { room: NAMES.workshop, front: 'n' });
   f.shelves(2.5, 31.6, 3, 'x', 2);
   locker(9.2, 31.85, -1);
   locker(10.2, 31.85, -1);
@@ -170,19 +186,40 @@ export function furnishFloor4(out: Parts) {
   f.solid('air-duct', 7.7, 34.4, 0.8, 0.7, 3.4, '#b8bfc4', 2);
   f.solid('pump', 1.2, 33.2, 0.9, 0.7, 0.9, '#3f6f93');
   f.solid('water-tank', 9.4, 38.9, 1.6, 1.2, 1.8, '#6f8796');
+  // Louvres, access panels with latches, gauges and fan boxes on the air handlers; bands round the ducts.
+  for (const [x, z, w, d, h] of [[3, 36.6, 3.6, 2.2, 2.3], [7.7, 34.4, 2.2, 1.6, 2]] as const) for (const s of [-1, 1]) {
+    for (let i = 0; i < 7; i++) f.drawn('handler-louvre', x - w * 0.22, z + s * (d / 2 + 0.006), w * 0.4, 0.012, 0.5 + i * 0.17, 0.56 + i * 0.17, '#5d666e');
+    f.drawn('handler-hatch', x + w * 0.24, z + s * (d / 2 + 0.008), w * 0.36, 0.016, 0.3, h - 0.3, '#b8bfc4');
+    f.drawn('handler-latch', x + w * 0.1, z + s * (d / 2 + 0.02), 0.04, 0.04, 1, 1.2, '#3a4046');
+    f.drawn('handler-gauge', x + w * 0.3, z + s * (d / 2 + 0.02), 0.14, 0.04, 1.4, 1.54, '#f7f6f0');
+    f.drawn('handler-label', x + w * 0.3, z + s * (d / 2 + 0.01), 0.3, 0.02, 1.1, 1.2, '#e0b52e');
+    f.drawn('handler-foot', x, z + s * (d / 2 - 0.05), w + 0.02, 0.12, 0, 0.1, '#3a4046');
+  }
+  for (const [x, z, w, d, from] of [[3, 36.6, 1.2, 1, 2.3], [7.7, 34.4, 0.8, 0.7, 2]] as const) for (const y of [from + 0.02, from + 0.55, from + 0.95]) f.drawn('air-band', x, z, w + 0.05, d + 0.05, y, y + 0.05, '#8f979e');
+  // The pump's motor, flange and pipe to the wall; bands, a level glass, a valve and a pipe on the tank.
+  f.drawn('pump-motor', 1.2, 33.2, 0.5, 0.42, 0.9, 1.2, '#2c3135');
+  for (let i = 0; i < 4; i++) f.drawn('pump-fin', 1.05 + i * 0.1, 33.2, 0.03, 0.46, 0.92, 1.22, '#4a5157');
+  f.drawn('pump-flange', 1.2, 33.56, 0.4, 0.04, 0.25, 0.65, '#c79a2b');
+  f.drawn('pump-foot', 1.2, 33.2, 1, 0.8, 0, 0.08, '#3a4046');
+  for (const y of [0.3, 0.9, 1.5]) f.drawn('tank-band', 9.4, 38.9, 1.62, 1.22, y, y + 0.06, '#4f6472');
+  f.drawn('tank-level', 9.9, 38.285, 0.08, 0.03, 0.4, 1.45, '#cfe6ee', 'glow');
+  f.drawn('tank-level-mark', 9.9, 38.275, 0.12, 0.05, 1.02, 1.05, '#b5483c');
+  f.drawn('tank-valve', 9, 38.25, 0.2, 0.1, 0.42, 0.62, '#b5483c');
+  f.drawn('tank-label', 9.35, 38.29, 0.4, 0.02, 1.1, 1.3, '#f2efe6');
+  f.drawn('tank-hatch', 9.4, 38.9, 0.6, 0.6, 1.8, 1.86, '#4f6472');
   locker(9.8, 32.15, 1);
 
   // Network lab: desks along the north wall and two rows of racks along the south.
   for (const x of [34.9, 36.8, 43, 44.9]) desk(NAMES.networkLab, x, 25.1, 1, { screens: 2 });
-  racks(36.1, 31, 5);
-  racks(42.9, 31, 5);
+  f.racks(NAMES.networkLab, 36.1, 31, 5, 'n', [1]);
+  f.racks(NAMES.networkLab, 42.9, 31, 5, 'n', [3]);
   locker(45.4, 31.85, -1);
 
   // IT support office.
   for (const x of [35, 36.9, 42.1, 44]) desk(NAMES.itSupport, x, 33.1, 1, { screens: 2 });
   for (const x of [38, 41]) desk(NAMES.itSupport, x, 38.9, -1, { screens: 2 });
   locker(34.2, 39.85, -1);
-  f.cabinet(45.55, 39.2, 0.5, 1.2, 1.2, STEEL);
+  f.cabinet(45.55, 39.2, 0.5, 1.2, 1.2, STEEL, { room: NAMES.itSupport, front: 'w' });
 
   // Hardware store: shelving aisles either side of the way to the locker room, with crates.
   for (const x of [52, 56, 58]) f.shelves(x, 23.8, 4, 'z', 2.3);

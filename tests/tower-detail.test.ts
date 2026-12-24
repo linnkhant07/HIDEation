@@ -6,7 +6,7 @@ import type { Box } from '@hop/shared';
 // Two faces in the same plane, facing the same way and in different colours, flicker as the view moves: the depth
 // test cannot tell which is in front. Every detail on a piece of furniture stands a few millimetres proud instead.
 type Piece = Pick<Box, 'id' | 'center' | 'size' | 'color'>;
-const FURNITURE = /^(f\d+-(?:shelves|desk|plant|planter|filing|sideboard|kitchen|fridge|cupboard|bookcase|copier|cooler|sofa|crate|board)-\d+)/;
+const FURNITURE = /^(f\d+-(?:workbench|toolchest|rack|vending|arcade|comms|gardenbox|armchair|bins|shelves|desk|plant|planter|filing|sideboard|kitchen|fridge|cupboard|bookcase|copier|cooler|sofa|crate|board)-\d+)/;
 const AXES = ['x', 'y', 'z'] as const;
 
 function sharedFaces(pieces: readonly Piece[], around: readonly Piece[]) {
