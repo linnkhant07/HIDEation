@@ -24,6 +24,6 @@ export async function joinRoom(page: Page, code: string, name = 'Guest') {
 export async function practiceCode(page: Page) {
   const read = () => page.evaluate(() => sessionStorage.getItem('hop.reconnect')?.split(':')[0]);
   // The server builds the tower for each new room: about six seconds with nothing else running.
-  await expect.poll(read, { timeout: 30_000 }).toMatch(/^[A-F0-9]{10}$/);
+  await expect.poll(read, { timeout: 30_000 }).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/);
   return (await read())!;
 }

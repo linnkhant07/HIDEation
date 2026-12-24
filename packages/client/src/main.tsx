@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DEFAULT_LOOK, MAX_NAME, MAX_PLAYERS, DEFAULT_MAP, SIM_HZ, cleanName, nameSoFar, packLook } from '@hop/shared';
+import { DEFAULT_LOOK, MAX_NAME, MAX_PLAYERS, DEFAULT_MAP, ROOM_CODE_LENGTH, SIM_HZ, cleanName, nameSoFar, packLook } from '@hop/shared';
 import type { PlayerLook } from '@hop/shared';
 import { MapMenu } from './map-menu';
 import type { Play } from './map-menu';
@@ -253,8 +253,8 @@ function App() {
           <form className="join" onSubmit={(event: FormEvent) => { event.preventDefault(); if (code.trim()) void connect({ code }); }}>
             <label htmlFor="room-code">Room Code</label>
             <div>
-              <input id="room-code" placeholder="10 Characters" autoComplete="off" spellCheck={false}
-                value={code} maxLength={10} onChange={event => setCode(event.target.value.toUpperCase())} />
+              <input id="room-code" placeholder="5 Characters" autoComplete="off" spellCheck={false}
+                value={code} maxLength={ROOM_CODE_LENGTH} onChange={event => setCode(event.target.value.toUpperCase())} />
               <button type="submit" disabled={busy || !cleanName(guest) || !code.trim()}>Join</button>
             </div>
           </form>

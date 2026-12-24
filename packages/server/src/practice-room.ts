@@ -1,8 +1,8 @@
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { ErrorCode, Room, ServerError } from '@colyseus/core';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+import { ErrorCode, Room, ServerError, matchMaker } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
-  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, STORAGE_ITEM_CHANCE, DEFAULT_LOOK, SUITS, cleanLook, cleanName, distance, facesTarget, limitLook, packLook, pickSuit, readInput, unpackLook,
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, STORAGE_ITEM_CHANCE, DEFAULT_LOOK, SUITS, cleanLook, cleanName, distance, facesTarget, limitLook, packLook, pickSuit, readInput, unpackLook,
 } from '@hop/shared';
 import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
@@ -20,6 +20,14 @@ import { VoiceRoom } from './voice.js';
 import type { VoicePlayer } from './voice.js';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
+
+// A room code no open room has. 31^5 codes make a clash rare, but it is checked.
+async function freeRoomCode() {
+  for (;;) {
+    const code = Array.from({ length: ROOM_CODE_LENGTH }, () => ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)]).join('');
+    if (!(await matchMaker.query({ roomId: code })).length) return code;
+  }
+}
 
 export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected abstract map: MapDefinition;
@@ -47,7 +55,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     (id, message) => this.clients.getById(id)?.send('voice', message));
 
   async onCreate() {
-    this.roomId = randomBytes(5).toString('hex').toUpperCase();
+    this.roomId = await freeRoomCode();
     await this.setPrivate(true, false);
     this.physics = new LobbyPhysics(this.map);
     this.state.mapId = this.map.id;

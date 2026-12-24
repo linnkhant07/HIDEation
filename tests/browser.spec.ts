@@ -272,7 +272,7 @@ test('plays a practice puzzle and can create a Test Map match room', async ({ pa
   await makeRoom(page, { play: 'match' });
   // A match opens its lobby first, and nobody can start it alone.
   await expect(page.getByRole('region', { name: 'Lobby' })).toContainText('Test Map');
-  await expect(page.getByTestId('room-code')).toHaveText(/^[A-F0-9]{10}$/);
+  await expect(page.getByTestId('room-code')).toHaveText(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/);
   await expect(page.getByRole('button', { name: 'Start Game' })).toBeDisabled();
   // Tagging is the only way to catch a hider, so there is nothing to choose.
   await expect(page.getByText('Capture mode')).toHaveCount(0);
