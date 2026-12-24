@@ -25,7 +25,7 @@ export function VoiceUi({ room }: { room: PracticeConnection }) {
       </button>
       {view.radio && <button type="button" aria-pressed={view.mode === 'radio'}
         onClick={() => voice.current?.setMode(view.mode === 'radio' ? 'proximity' : 'radio')}>
-        {view.mode === 'radio' ? 'Radio on' : 'Use radio'}
+        {view.mode === 'radio' ? 'Walkie-talkie on' : 'Use walkie-talkie'}
       </button>}
       <button type="button" onClick={() => voice.current?.stop()}>Leave voice</button>
       <small role="status" data-testid="voice-peers">{view.connected} voice {view.connected === 1 ? 'peer' : 'peers'}</small>

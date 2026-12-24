@@ -22,7 +22,7 @@ import { createDoorViews } from './door-view';
 import { createCctvViews } from './cctv-models';
 import type { CctvCameraState } from './cctv-models';
 import { createElevatorViews } from './elevator-models';
-import { deskPose, firstPersonPose } from './camera';
+import { deskPose, firstPersonPose, thirdPersonPose } from './camera';
 import { SNEAK_HEIGHT, createAvatar, deskSlide, eyesOf, poseLook, poseUnderDesk, poseWalk, settleOwnBody } from './avatar';
 import type { Avatar } from './avatar';
 import { createBodyClearance } from './body-clearance';
@@ -401,6 +401,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
   // Everyone lying under a desk, and the desk this player lies under.
   let underDesks: ReadonlyMap<string, DeskSpec> = new Map();
   let underDesk: DeskSpec | undefined;
+  // Third person: whether the camera is behind the player, and how it checks for walls behind them.
+  let third: ((from: Vec3, to: Vec3) => boolean) | undefined;
 
   // `yaw` and `pitch` are where this player looks, which free look can turn away from where their body faces.
   // Small things that can't be made out from far off (locker numbers, door handles, signs, pictures) say how far they can
@@ -511,7 +513,7 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       actor.phase = (actor.phase + travel * 2 * Math.PI / cycle) % (2 * Math.PI);
       poseWalk(actor);
       poseLook(actor, player, isLocal ? 1 : blend);
-      if (isLocal) settleOwnBody(actor);
+      if (isLocal && !third) settleOwnBody(actor);
       else keepClear(actor, jumped ? 1 : 1 - Math.exp(-30 * dt));
     }
     for (const [id, light] of indicators) {
@@ -536,14 +538,17 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       camera.lookAt(from.x + direction.x, from.y + direction.y, from.z + direction.z);
     } else if (own) {
       const { root, tuck } = own;
+      // Under a desk and in a locker the view is always first person.
+      const behind = third && !underDesk && !hiding && tuck === 0;
       const { eye, target } = underDesk
         ? deskPose(underDesk, yaw, pitch, eyesOf(own))
-        : firstPersonPose(root.position, yaw, pitch, crouched(own));
+        : behind ? thirdPersonPose(root.position, yaw, pitch, crouched(own), third)
+          : firstPersonPose(root.position, yaw, pitch, crouched(own));
       camera.position.set(eye.x, eye.y, eye.z);
       camera.lookAt(target.x, target.y, target.z);
       // The player sees their own body, all but the head and neck they look out of. It is left out where the camera would be
-      // inside it: while getting under or out from a desk, and in a locker.
-      own.neck.visible = false;
+      // inside it: while getting under or out from a desk, and in a locker. From behind, all of it shows.
+      own.neck.visible = !!behind;
       root.visible = !hiding && tuck === (underDesk ? 1 : 0);
     } else {
       camera.position.set(24, 20, 25);
@@ -614,6 +619,8 @@ export function createYard(host: HTMLElement, map: MapDefinition = DEFAULT_MAP, 
       underDesks = hiders;
       underDesk = own;
     },
+    // Third person, with the check for walls between the head and the camera; undefined for first person.
+    setThirdPerson: (clear?: (from: Vec3, to: Vec3) => boolean) => { third = clear; },
     lockerMoving: (id: string) => lockers.moving(id, performance.now()),
     // Drawers and cabinet doors: `instant` shows them as they are without playing the slide or swing (on joining).
     syncStorage: (states: ReadonlyMap<string, StorageSnapshot>, instant = false) => storage.sync(states, performance.now(), instant),

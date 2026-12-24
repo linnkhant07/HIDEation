@@ -102,13 +102,11 @@ export class HuntRoom extends PracticeRoom {
     const voice = super.voicePlayer(id);
     if (!voice || !this.playing) return voice;
     const player = this.round.participants.get(id);
-    if (!player || player.status === 'escaped' ||
-        this.held(player.team)) return;
-    return {
-      ...voice,
-      state: player.status === 'jailed' ? 'jailed' : 'free',
-      radio: this.round.phase === 'hunting' && player.team === 'hider' && this.depth.hasRadio(id),
-    };
+    if (!player || player.status === 'escaped') return;
+    // Seekers carry walkie-talkies from the start, and use them while held during the head start. Hiders earn theirs.
+    const channel = player.team === 'seeker' ? this.round.phase !== 'loading' && 'seeker'
+      : this.round.phase === 'hunting' && this.depth.hasRadio(id) && 'hider';
+    return { ...voice, nearby: !this.held(player.team), channel: channel || undefined };
   }
 
   protected override canMove(id: string) {

@@ -49,7 +49,7 @@ export async function resumeRoom(token: string): Promise<PracticeConnection> {
 export async function enterRoom(name: string, to: { mode: GameMode } | { code: string }, look?: PlayerLook): Promise<PracticeConnection> {
   const normalized = 'code' in to ? to.code.trim().toUpperCase() : undefined;
   if (normalized !== undefined && !ROOM_CODE_PATTERN.test(normalized)) {
-    throw new Error('Enter the 10-character room code.');
+    throw new Error('Enter the 5-character room code.');
   }
 
   const client = new HopClient(endpoint());

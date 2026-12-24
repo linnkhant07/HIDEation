@@ -13,7 +13,7 @@ import type { PracticeState } from '@hop/shared/state';
 import { isHunt, roomMap } from './network';
 import type { PracticeConnection } from './network';
 import { createYard } from './yard';
-import { createMouseGrab } from './mouse-grab';
+import { createMouseGrab, takeGameRelease } from './mouse-grab';
 import { PlayerTrail } from './player-trail';
 import type { LockerSnapshot } from './locker-view';
 import type { StorageHit, StorageSnapshot } from './storage-view';
@@ -60,6 +60,8 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   overlay: () => {
     // `cctv` is the camera this player is watching; the view is drawn from it.
     paused?: boolean; cctv?: string; cctvTurn?: TurnInput; marker?: Vec3; actions?: () => readonly UseAction[]; capture?: (aimed: readonly string[]) => void;
+    // The camera behind the player instead of at their eyes; V asks to switch. Escape (or losing the mouse to it) opens the menu.
+    thirdPerson?: boolean; toggleView?: () => void; openMenu?: () => void;
   } = () => ({})) {
   const hunt = !!connection && isHunt(connection.name);
   const map = roomMap(connection?.name);
@@ -303,6 +305,20 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   receive(room.state);
 
   function keyDown(event: KeyboardEvent) {
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (!overlay().paused && !typing && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      // With the mouse held, Escape only lets it go, and the menu opens from that (see lockChange).
+      if (event.code === 'Escape' && document.pointerLockElement !== canvas) {
+        event.preventDefault();
+        overlay().openMenu?.();
+        return;
+      }
+      if (event.code === 'KeyV') {
+        event.preventDefault();
+        overlay().toggleView?.();
+        return;
+      }
+    }
     if (overlay().paused || !GAME_KEYS.has(event.code) || event.metaKey ||
         // With free look held, every game key still works. Any other Alt combination is the browser's.
         (event.altKey && event.code !== 'AltLeft' && !keys.has('AltLeft')) ||
@@ -510,7 +526,10 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
   function pointerUp() { dragging = false; }
   function lockChange() {
     mouse.changed();
-    if (!document.pointerLockElement) resetKeys();
+    if (document.pointerLockElement) return;
+    resetKeys();
+    // The player pressed Escape (the browser takes the key to let go of the mouse): open the menu, so the screen can be used.
+    if (!takeGameRelease() && !disposed && !overlay().paused) overlay().openMenu?.();
   }
 
   window.addEventListener('keydown', keyDown);
@@ -578,6 +597,7 @@ export function startPlay(host: HTMLElement, connection: PracticeConnection | nu
         distance(origin, point.position) <= INTERACT_DISTANCE && physics!.hasLineOfSight(origin, point.position));
     }
     const overlayState = overlay();
+    yard.setThirdPerson(overlayState.thirdPerson ? (from, to) => physics?.hasLineOfSight(from, to) ?? true : undefined);
     if (round) {
       players = players.filter(player => round!.participants.get(player.id)?.status !== 'escaped' || player.id === room.sessionId);
     }

@@ -7,6 +7,7 @@ export type VoiceView = {
   muted: boolean;
   mode: VoiceMode;
   radio: boolean;
+  // Connected players this player can hear and talk to right now (nearby or on the same radio).
   connected: number;
   message: string;
 };
@@ -30,6 +31,8 @@ export function connectVoice(room: PracticeConnection, report: (view: VoiceView)
   let muted = false;
   let mode: VoiceMode = 'proximity';
   let message = '';
+  // Failed links in a row, by player: each is retried, and after a few the player is told.
+  const failures = new Map<string, number>();
   const send = (request: VoiceRequest) => {
     if (room.connection.isOpen) room.send('voice', request);
   };
@@ -37,7 +40,8 @@ export function connectVoice(room: PracticeConnection, report: (view: VoiceView)
     if (!disposed) report({
       enabled: !!microphone, pending, muted, mode,
       radio: Array.from(links.values()).some(link => link.peer.radio),
-      connected: Array.from(links.values()).filter(link => link.pc.connectionState === 'connected').length,
+      connected: Array.from(links.values()).filter(link => link.pc.connectionState === 'connected' &&
+        (link.peer.proximity > 0 || link.peer.radio)).length,
       message,
     });
   };
@@ -91,9 +95,8 @@ export function connectVoice(room: PracticeConnection, report: (view: VoiceView)
     };
     pc.onconnectionstatechange = () => {
       if (links.get(peer.id) !== link) return;
-      if (pc.connectionState === 'failed') {
-        message = 'A voice connection failed. Reconnect voice to retry.';
-      }
+      if (pc.connectionState === 'connected') failures.delete(peer.id);
+      if (pc.connectionState === 'failed') voiceFailure(link);
       update();
     };
     pc.onicecandidate = ({ candidate }) => {
@@ -109,10 +112,16 @@ export function connectVoice(room: PracticeConnection, report: (view: VoiceView)
     }
   }
 
+  // The server starts a failed link again under a new number. Only after a few failures in a row is it worth telling.
   function voiceFailure(link: Link) {
     if (links.get(link.peer.id) !== link) return;
-    message = 'A voice connection failed. Reconnect voice to retry.';
+    const count = (failures.get(link.peer.id) ?? 0) + 1;
+    failures.set(link.peer.id, count);
+    if (count >= 3) message = 'Voice could not reach a player. Their network may need a TURN relay.';
     update();
+    setTimeout(() => {
+      if (links.get(link.peer.id) === link) send({ kind: 'reset', peer: link.peer.id, link: link.peer.link });
+    }, Math.min(8000, 1000 * count));
   }
 
   async function receiveSignal(link: Link, payload: VoiceSignal) {
@@ -217,6 +226,7 @@ export function connectVoice(room: PracticeConnection, report: (view: VoiceView)
     },
     retry() {
       drop();
+      failures.clear();
       message = '';
       send({ kind: 'disable' });
       rejoin();

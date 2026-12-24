@@ -1,10 +1,10 @@
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { ErrorCode, Room, ServerError } from '@colyseus/core';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+import { ErrorCode, Room, ServerError, matchMaker } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import {
-  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, STORAGE_ITEM_CHANCE, DEFAULT_LOOK, SUITS, cleanLook, cleanName, distance, facesTarget, limitLook, packLook, pickSuit, readInput, unpackLook,
+  FIXED_DT, IDLE, INTERACT_DISTANCE, LOCKER_ITEM_CHANCE, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, STORAGE_ITEM_CHANCE, DEFAULT_LOOK, SUITS, cleanChat, cleanLook, cleanName, distance, facesTarget, limitLook, packLook, pickSuit, readInput, unpackLook,
 } from '@hop/shared';
-import type { InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
+import type { ChatLine, InputFrame, MapDefinition, MovementSpeeds, Power, Station, Vec3 } from '@hop/shared';
 import { LobbyPhysics } from '@hop/shared/physics';
 import type { Character } from '@hop/shared/physics';
 import { Interaction, Player, PracticeState } from '@hop/shared/state';
@@ -20,6 +20,14 @@ import { VoiceRoom } from './voice.js';
 import type { VoicePlayer } from './voice.js';
 
 type Session = { character: Character; queue: InputFrame[]; lastSeq: number };
+
+// A room code no open room has. 31^5 codes make a clash rare, but it is checked.
+async function freeRoomCode() {
+  for (;;) {
+    const code = Array.from({ length: ROOM_CODE_LENGTH }, () => ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)]).join('');
+    if (!(await matchMaker.query({ roomId: code })).length) return code;
+  }
+}
 
 export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected abstract map: MapDefinition;
@@ -42,12 +50,13 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected cctv!: CctvSystem;
   protected elevators!: ElevatorSystem;
   protected reconnectSeconds = 25;
+  private chatAt = new Map<string, number>();
   protected playtestKey?: string;
   private voice = new VoiceRoom(id => this.voicePlayer(id),
     (id, message) => this.clients.getById(id)?.send('voice', message));
 
   async onCreate() {
-    this.roomId = randomBytes(5).toString('hex').toUpperCase();
+    this.roomId = await freeRoomCode();
     await this.setPrivate(true, false);
     this.physics = new LobbyPhysics(this.map);
     this.state.mapId = this.map.id;
@@ -117,6 +126,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     this.onMessage<unknown>('cctv', (client, payload) => this.cctv.request(client.sessionId, payload));
     this.onMessage<unknown>('elevator', (client, payload) => this.elevators.request(client.sessionId, payload));
     this.onMessage<unknown>('voice', (client, payload) => this.voice.request(client.sessionId, payload));
+    this.onMessage<unknown>('chat', (client, payload) => this.chat(client.sessionId, payload));
     this.setSimulationInterval(() => this.tick(), FIXED_DT * 1000);
     this.clock.setInterval(() => this.voice.publish(), 100);
   }
@@ -170,10 +180,21 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
     if (player) player.connected = true;
   }
 
+  // Everyone in the room reads every line. A player sends at most one line every 400 ms.
+  private chat(id: string, payload: unknown) {
+    const player = this.state.players.get(id);
+    const text = cleanChat(payload && typeof payload === 'object' && 'text' in payload ? payload.text : undefined);
+    const now = this.clock.currentTime;
+    if (!player || !text || now - (this.chatAt.get(id) ?? -Infinity) < 400) return;
+    this.chatAt.set(id, now);
+    const line: ChatLine = { id, name: player.name, text };
+    this.broadcast('chat', line);
+  }
+
   protected voicePlayer(id: string): VoicePlayer | undefined {
     const player = this.state.players.get(id);
     if (!player?.connected || !this.clients.getById(id)) return;
-    return { position: { x: player.x, y: player.y, z: player.z }, state: 'free', radio: false };
+    return { position: { x: player.x, y: player.y, z: player.z }, nearby: true };
   }
 
   // Where a player could stand at `feet`: room for their body there, and nobody else standing in the way.
@@ -186,6 +207,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
 
   onLeave(client: Client) {
     this.voice.leave(client.sessionId);
+    this.chatAt.delete(client.sessionId);
     const session = this.sessions.get(client.sessionId);
     if (session) this.physics.removeCharacter(session.character);
     this.sessions.delete(client.sessionId);

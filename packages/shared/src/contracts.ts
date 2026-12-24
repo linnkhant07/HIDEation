@@ -9,7 +9,10 @@ export const ROOM_TYPE = 'practice';
 export const MAX_PLAYERS = 6;
 export const SIM_HZ = 30;
 export const FIXED_DT = 1 / SIM_HZ;
-export const ROOM_CODE_PATTERN = /^[A-F0-9]{10}$/;
+// Room codes are five letters and digits that can't be mistaken for each other when read out (no 0/O, 1/I/L).
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const ROOM_CODE_LENGTH = 5;
+export const ROOM_CODE_PATTERN = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/;
 export const INTERACT_DISTANCE = 2.4;
 
 export type Vec3 = Readonly<{ x: number; y: number; z: number }>;

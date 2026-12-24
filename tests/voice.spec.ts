@@ -28,16 +28,23 @@ async function observeAudio(page: Page) {
   });
 }
 
+// Whether audio arrived over the last moment. Links stay up out of range, sending silence, so this measures new energy.
 async function receivedAudio(page: Page) {
   return page.evaluate(async () => {
     const { hopVoiceConnections } = window as Window & { hopVoiceConnections?: RTCPeerConnection[] };
-    for (const pc of hopVoiceConnections ?? []) {
-      if (pc.connectionState !== 'connected') continue;
-      const reports = await pc.getStats();
-      if (Array.from(reports.values()).some(report => report.type === 'inbound-rtp' && report.kind === 'audio' &&
-        report.packetsReceived > 0 && report.totalAudioEnergy > 0)) return true;
-    }
-    return false;
+    const energy = async () => {
+      let total = 0;
+      for (const pc of hopVoiceConnections ?? []) {
+        if (pc.connectionState !== 'connected') continue;
+        for (const report of (await pc.getStats()).values()) {
+          if (report.type === 'inbound-rtp' && report.kind === 'audio') total += report.totalAudioEnergy ?? 0;
+        }
+      }
+      return total;
+    };
+    const before = await energy();
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    return await energy() - before > 1e-6;
   });
 }
 
