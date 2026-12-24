@@ -412,6 +412,7 @@ export function furnish(floor: number, out: Parts, { detail = false } = {}) {
       // Equipment on rails in the upper part, seen when a door is open.
       const f = FACING[where.front];
       for (const cell of cells) for (let k = 0; k < 3; k++) {
+        if (!k) drawn(`${id}-rail-${cell.col}`, cell.floor.x + PLAN_W / 2 - f.x * 0.2, cell.floor.z + PLAN_D / 2 - f.z * 0.2, f.x ? 0.03 : 0.3, f.x ? 0.3 : 0.03, 0.12, 1.9, '#8f98a1');
         const [cx, cz] = [cell.floor.x + PLAN_W / 2 - f.x * 0.06, cell.floor.z + PLAN_D / 2 - f.z * 0.06];
         drawn(`${id}-unit-${cell.col}-${k}`, cx, cz, f.x ? 0.26 : 0.56, f.x ? 0.56 : 0.26, 0.75 + k * 0.38, 0.98 + k * 0.38, '#2c3137');
         onFace(id, cx, cz, where.front, 0.26)(`light-${cell.col}-${k}`, 0.12, 0.2, 0.84 + k * 0.38, 0.88 + k * 0.38, 0.01, k % 2 ? '#e0a43a' : '#5fd38a', 'glow');

@@ -14,6 +14,7 @@ const LEVELS = [
   { level: 3, piece: 'Law Library Bookcase', desk: 'Law Library Desk' },
   { level: 4, piece: 'Server Hall Server Rack', desk: 'Development Office Desk' },
   { level: 5, piece: 'Games Room Arcade', desk: 'Workshop Desk' },
+  { level: 6, piece: 'Comms Cabinet', desk: 'Workbench' },
 ];
 
 const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;

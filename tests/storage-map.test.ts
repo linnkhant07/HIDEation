@@ -79,6 +79,7 @@ const LEVELS: { level: number; name: string; pieces: Record<string, number> }[] 
   { level: 3, name: 'floor 3', pieces: { desk: 22, filing: 11, sideboard: 18, kitchen: 14, fridge: 2, bookcase: 21 } },
   { level: 4, name: 'floor 4', pieces: { desk: 46, filing: 8, kitchen: 10, cupboard: 2, fridge: 2, rack: 14, workbench: 8, toolchest: 4 } },
   { level: 5, name: 'floor 5', pieces: { desk: 21, filing: 8, sideboard: 2, kitchen: 42, cupboard: 2, fridge: 2, workbench: 6, vending: 1, arcade: 2 } },
+  { level: 6, name: 'the rooftop', pieces: { desk: 1, cupboard: 2, comms: 4, toolchest: 4, gardenbox: 2 } },
 ];
 const levelOf = (y: number) => Math.floor((y + 0.5) / 4) + 1;
 const near = (level: number) => (box: Pick<Box, 'center' | 'size'>) => box.center.y + box.size.y / 2 > floorY(level) - 0.5 && box.center.y - box.size.y / 2 < floorY(level) + 3.6;
@@ -92,7 +93,9 @@ it('puts drawers only on the levels listed here, with unique IDs', () => {
 
 describe.each(LEVELS)('drawers and cabinets on $name of the Office Building', ({ level, pieces }) => {
   const storage = (TOWER_MAP.storage ?? []).filter(spec => levelOf(spec.front.y) === level);
-  const desks = (TOWER_MAP.desks ?? []).filter(desk => levelOf(desk.center.y) === level);
+  // Everything to hide under. The rooftop's picnic tables are, but have no drawer.
+  const hides = (TOWER_MAP.desks ?? []).filter(desk => levelOf(desk.center.y) === level);
+  const desks = hides.filter(desk => !desk.id.includes('picnic'));
   const everything = [...TOWER_MAP.solids, ...TOWER_MAP.decor ?? []].filter(near(level));
   // The piece a drawer or door belongs to: its desk, or the unit its ID is numbered under.
   const pieceOf = (spec: StorageSpec) => spec.desk ?? spec.id.replace(/-\d+$/, '');
@@ -152,7 +155,7 @@ describe.each(LEVELS)('drawers and cabinets on $name of the Office Building', ({
     const lockers = (TOWER_MAP.lockers ?? []).filter(locker => locker.hideable && levelOf(locker.front.y - 1) === level);
     for (const spec of storage) {
       const sweep = storageSweep(spec);
-      for (const desk of desks) if (desk.id !== spec.desk && overlap(sweep, { ...deskCavity(desk) })) bad.push(`${spec.id} under ${desk.id}`);
+      for (const desk of hides) if (desk.id !== spec.desk && overlap(sweep, { ...deskCavity(desk) })) bad.push(`${spec.id} under ${desk.id}`);
       for (const locker of lockers) {
         const front = { center: { x: locker.front.x, y: locker.front.y, z: locker.front.z + locker.facing * 0.5 }, size: { x: locker.opening.width, y: locker.opening.height, z: 1 } };
         if (overlap(sweep, front)) bad.push(`${spec.id} in front of ${locker.id}`);

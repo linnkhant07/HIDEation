@@ -19,6 +19,7 @@ const LEVELS: { level: number; pieces: string[] }[] = [
   { level: 3, pieces: ['bookcase', 'sideboard', 'kitchen', 'filing'] },
   { level: 4, pieces: ['rack', 'workbench', 'toolchest', 'cupboard'] },
   { level: 5, pieces: ['vending', 'arcade', 'kitchen', 'workbench'] },
+  { level: 6, pieces: ['comms', 'cupboard', 'toolchest', 'gardenbox'] },
 ];
 
 type Seat = Room<unknown, PracticeState>;
@@ -57,7 +58,7 @@ it.each(LEVELS)('level $level: six players see the same drawers, doors and items
     const drawer = storage.find(spec => spec.desk === desk.id)!;
     return deskExitSpots(desk).find(p => free(p, floor) && [deskReach(desk), storageReach(drawer)].every(goal => distance({ ...p, y: p.y + 1 }, goal) < 1.9));
   };
-  const desk = TOWER_MAP.desks!.find(entry => levelOf(entry.center.y) === level && deskSpot(entry))!;
+  const desk = TOWER_MAP.desks!.find(entry => levelOf(entry.center.y) === level && storage.some(spec => spec.desk === entry.id) && deskSpot(entry))!;
   const drawer = storage.find(spec => spec.desk === desk.id)!;
   const lockerSpot = (locker: LockerSpec) => ({ x: locker.front.x, z: locker.front.z + locker.facing });
   const locker = TOWER_MAP.lockers!.find(entry => entry.hideable && levelOf(entry.front.y - 1) === level && free(lockerSpot(entry), floor))!;
