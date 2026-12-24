@@ -1,22 +1,29 @@
 import { createHmac } from 'node:crypto';
 import type { Vec3, VoiceIceServer, VoiceMessage, VoicePeer, VoiceSignal } from '@hop/shared';
 
-export type VoicePlayer = { position: Vec3; state: 'free' | 'jailed'; radio: boolean };
+// `nearby` is false while a player may not be heard around them (a seeker held during the head start). `channel` is
+// the walkie-talkie they carry, if any: only players on the same channel hear each other over it.
+export type VoicePlayer = { position: Vec3; nearby: boolean; channel?: 'hider' | 'seeker' };
 
+// Everyone nearby on the same floor hears everyone else, whatever their team and whether or not they are in jail.
 export function voiceRoutes(a: VoicePlayer, b: VoicePlayer) {
   const horizontal = Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
-  const local = a.state === b.state && Math.abs(a.position.y - b.position.y) < 1.75 && horizontal < 9;
+  const local = a.nearby && b.nearby && Math.abs(a.position.y - b.position.y) < 1.75 && horizontal < 9;
   return {
     proximity: local ? Math.max(0.1, Math.round((1 - horizontal / 9) * 10) / 10) : 0,
-    radio: a.radio && b.radio,
+    radio: !!a.channel && a.channel === b.channel,
   };
 }
 
+// Without a STUN server, browsers on different networks find no address to reach each other at and every link fails.
+const DEFAULT_STUN = 'stun:stun.l.google.com:19302';
+
 export function voiceIce(id: string): VoiceIceServer[] {
-  const stun = process.env.HOP_STUN_URL;
+  // HOP_STUN_URL=none turns STUN off, for a LAN with no Internet access.
+  const stun = process.env.HOP_STUN_URL ?? DEFAULT_STUN;
   const turn = process.env.HOP_TURN_URL;
   const secret = process.env.HOP_TURN_SECRET;
-  const servers: VoiceIceServer[] = stun ? [{ urls: stun }] : [];
+  const servers: VoiceIceServer[] = stun && stun !== 'none' ? [{ urls: stun }] : [];
   if (turn && secret) {
     const username = `${Math.floor(Date.now() / 1000) + 3600}:${id}`;
     const credential = createHmac('sha1', secret).update(username).digest('base64');
@@ -28,7 +35,7 @@ export function voiceIce(id: string): VoiceIceServer[] {
 function signalFrom(value: unknown): VoiceSignal | undefined {
   if (!value || typeof value !== 'object' || !('type' in value)) return;
   if ((value.type === 'offer' || value.type === 'answer') && 'sdp' in value &&
-      typeof value.sdp === 'string' && value.sdp.length <= 3500 &&
+      typeof value.sdp === 'string' && value.sdp.length <= 12000 &&
       /^v=0\r?\n/.test(value.sdp) && /^m=audio /m.test(value.sdp) && !/^m=(?!audio )/m.test(value.sdp)) {
     return { type: value.type, sdp: value.sdp };
   }
@@ -62,16 +69,19 @@ export class VoiceRoom {
       }
       return;
     }
-    if (value.kind !== 'signal' || !this.enabled.has(id) || !('peer' in value) ||
+    if ((value.kind !== 'signal' && value.kind !== 'reset') || !this.enabled.has(id) || !('peer' in value) ||
         typeof value.peer !== 'string' || value.peer === id || !this.enabled.has(value.peer) ||
-        !('link' in value) || !('signal' in value)) return;
-    const source = this.player(id);
-    const target = this.player(value.peer);
-    if (!source || !target) return;
-    const route = voiceRoutes(source, target);
+        !('link' in value)) return;
     const [a, b] = [id, value.peer].sort();
-    const link = this.links.get(JSON.stringify([a, b]));
-    if (!link || link !== value.link || (!route.proximity && !route.radio)) return;
+    const key = JSON.stringify([a, b]);
+    const link = this.links.get(key);
+    if (!link || link !== value.link) return;
+    // A link that failed starts again under a new number, so both browsers drop it and negotiate afresh.
+    if (value.kind === 'reset') {
+      this.links.delete(key);
+      return this.publish();
+    }
+    if (!('signal' in value)) return;
     const signal = signalFrom(value.signal);
     if (!signal || (signal.type === 'offer' && id !== a) || (signal.type === 'answer' && id !== b)) return;
     this.send(value.peer, { kind: 'signal', peer: id, link, signal });
@@ -93,8 +103,9 @@ export class VoiceRoom {
       for (const b of ids.slice(index + 1)) {
         const target = this.player(b);
         if (!target) continue;
+        // Everyone in voice stays linked, so walking into range or picking up a radio is heard at once. Each browser
+        // sends its microphone only on the routes the server gives it.
         const route = voiceRoutes(source, target);
-        if (!route.proximity && !route.radio) continue;
         const key = JSON.stringify([a, b]);
         const link = this.links.get(key) ?? ++this.revision;
         links.set(key, link);

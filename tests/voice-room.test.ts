@@ -12,23 +12,26 @@ import { VoiceRoom, voiceRoutes } from '../packages/server/src/voice.js';
 import type { VoicePlayer } from '../packages/server/src/voice.js';
 
 const feet = (x: number, y = 0): Vec3 => ({ x, y, z: 0 });
-const member = (x: number, state: VoicePlayer['state'] = 'free', radio = false): VoicePlayer =>
-  ({ position: feet(x), state, radio });
+const member = (x: number, channel?: VoicePlayer['channel'], nearby = true): VoicePlayer =>
+  ({ position: feet(x), nearby, channel });
 const peers = (messages: VoiceMessage[]): VoicePeer[] =>
   messages.filter(message => message.kind === 'peers').at(-1)?.peers ?? [];
 const offer = { type: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' } as const;
 
-it('routes proximity on the same floor, isolates jail, and requires two equipped radios', () => {
+it('routes proximity on the same floor for everyone and radio within one channel', () => {
   expect(voiceRoutes(member(0), member(2)).proximity).toBeGreaterThan(0);
   expect(voiceRoutes(member(0), member(12)).proximity).toBe(0);
   expect(voiceRoutes(member(0), { ...member(0), position: feet(0, 4) }).proximity).toBe(0);
-  expect(voiceRoutes(member(0), member(0, 'jailed'))).toEqual({ proximity: 0, radio: false });
-  expect(voiceRoutes(member(0, 'jailed'), member(2, 'jailed')).proximity).toBeGreaterThan(0);
-  expect(voiceRoutes(member(0, 'jailed', true), member(30, 'free', true))).toEqual({ proximity: 0, radio: true });
-  expect(voiceRoutes(member(0, 'jailed', true), member(30))).toEqual({ proximity: 0, radio: false });
+  // Teams and jail do not matter nearby: a prisoner talks to whoever stands close, seeker or hider.
+  expect(voiceRoutes(member(0, 'seeker'), member(2, 'hider')).proximity).toBeGreaterThan(0);
+  expect(voiceRoutes(member(0), member(2, undefined, false))).toEqual({ proximity: 0, radio: false });
+  expect(voiceRoutes(member(0, 'hider'), member(30, 'hider'))).toEqual({ proximity: 0, radio: true });
+  expect(voiceRoutes(member(0, 'seeker'), member(30, 'seeker', false))).toEqual({ proximity: 0, radio: true });
+  expect(voiceRoutes(member(0, 'hider'), member(30, 'seeker'))).toEqual({ proximity: 0, radio: false });
+  expect(voiceRoutes(member(0, 'hider'), member(30))).toEqual({ proximity: 0, radio: false });
 });
 
-it('rejects unsolicited, stale, distant, and escaped-player signaling', () => {
+it('keeps everyone in voice linked, rejects unsolicited and stale signaling, and resets a failed link', () => {
   const players = new Map([['a', member(0)], ['b', member(3)]]);
   const records = new Map<string, VoiceMessage[]>([['a', []], ['b', []]]);
   const voice = new VoiceRoom(id => players.get(id), (id, message) => records.get(id)!.push(message));
@@ -44,18 +47,18 @@ it('rejects unsolicited, stale, distant, and escaped-player signaling', () => {
   voice.request('a', { kind: 'signal', peer: 'b', link: first, signal: offer });
   expect(b.at(-1)).toMatchObject({ kind: 'signal', peer: 'a', link: first });
 
+  // Out of range the link stays, silent, so coming back is heard at once.
   players.set('b', member(30));
   voice.publish();
-  expect(peers(a)).toEqual([]);
-  voice.request('a', { kind: 'signal', peer: 'b', link: first, signal: offer });
-  expect(b.at(-1)).toEqual({ kind: 'peers', peers: [] });
+  expect(peers(a)).toEqual([{ id: 'b', link: first, offer: true, proximity: 0, radio: false }]);
 
-  players.set('a', member(0, 'free', true));
-  players.set('b', member(30, 'jailed', true));
-  voice.publish();
-  expect(peers(a)).toEqual([{ id: 'b', link: first + 1, offer: true, proximity: 0, radio: true }]);
+  voice.request('a', { kind: 'reset', peer: 'b', link: first + 5 });
+  expect(peers(a)[0].link).toBe(first);
+  voice.request('b', { kind: 'reset', peer: 'a', link: first });
+  expect(peers(a)).toEqual([{ id: 'b', link: first + 1, offer: true, proximity: 0, radio: false }]);
   voice.request('a', { kind: 'signal', peer: 'b', link: first, signal: offer });
   expect(b.at(-1)?.kind).toBe('peers');
+
   players.delete('b');
   voice.publish();
   expect(peers(a)).toEqual([]);
@@ -102,7 +105,7 @@ it('protects a private playtest and preserves a reserved seat across reconnectio
   }
 }, 15_000);
 
-it('links equipped hiders across jail and removes a hider from voice when they escape', async () => {
+it('links equipped hiders across jail, gives seekers walkie-talkies, and removes a hider from voice when they escape', async () => {
   const huntMap = {
     ...HUNT_FIXTURE,
     seekerSpawns: [{ x: -3, y: 0.05, z: 1.3 }, ...HUNT_FIXTURE.seekerSpawns.slice(1)],
@@ -146,8 +149,9 @@ it('links equipped hiders across jail and removes a hider from voice when they e
     await face(seeker, a.state.players.get(a.sessionId)!);
     seeker.send('hunt', { kind: 'tag', targetId: a.sessionId });
     await expect.poll(() => a.state.round.participants.get(a.sessionId)?.status).toBe('jailed');
+    // A prisoner keeps the radio and still hears anyone standing near the jail.
     await expect.poll(() => peers(messagesA)).toEqual([
-      expect.objectContaining({ id: b.sessionId, proximity: 0, radio: true }),
+      expect.objectContaining({ id: b.sessionId, proximity: expect.any(Number), radio: true }),
     ]);
 
     const pass = HUNT_FIXTURE.itemSpawns.find(spot => spot.id === 'pass-2')!;
@@ -160,6 +164,39 @@ it('links equipped hiders across jail and removes a hider from voice when they e
     await expect.poll(() => peers(messagesB)).toEqual([]);
     expect(b.state.round.participants.get(bystander.sessionId)?.status).toBe('active');
     await Promise.allSettled([a, b, bystander, seeker].map(room => room.leave()));
+  } finally {
+    await server.gracefullyShutdown(false);
+  }
+}, 15_000);
+
+it('lets seekers talk over walkie-talkies from the head start, but not be heard nearby while held', async () => {
+  const { server, transport } = await createServer({
+    handleSignals: false, practiceSeats: 6, huntMap: HUNT_FIXTURE,
+    huntRules: { headStartSeconds: 30, huntSeconds: 60, openExits: 3, itemsPerRound: 6 },
+  });
+  await server.listen(0, '127.0.0.1');
+  const sdk = new Client(`http://127.0.0.1:${(transport.server!.address() as AddressInfo).port}`);
+  const options = { name: 'Tester', huntProtocol: HUNT_PROTOCOL };
+  try {
+    const host = await sdk.create<HuntState>(HUNT_ROOM, options, HuntState);
+    const rooms = [host];
+    for (let i = 0; i < 5; i++) rooms.push(await sdk.joinById<HuntState>(host.roomId, options, HuntState));
+    const messages = new Map(rooms.map(room => [room.sessionId, [] as VoiceMessage[]]));
+    for (const room of rooms) {
+      room.onMessage<VoiceMessage>('voice', value => messages.get(room.sessionId)!.push(value));
+      room.send('voice', { kind: 'enable' });
+    }
+    await startMatch(host, ...rooms.slice(1));
+    await expect.poll(() => host.state.round.phase).toBe('head-start');
+    const seekers = Array.from(host.state.round.participants).filter(([, player]) => player.team === 'seeker').map(([id]) => id);
+    expect(seekers).toHaveLength(2);
+    const [first, second] = seekers;
+    await expect.poll(() => peers(messages.get(first)!).find(peer => peer.id === second))
+      .toEqual(expect.objectContaining({ proximity: 0, radio: true }));
+    // Hiders have no radio yet and hear no held seeker.
+    const hider = rooms.find(room => !seekers.includes(room.sessionId))!.sessionId;
+    expect(peers(messages.get(first)!).find(peer => peer.id === hider)).toEqual(expect.objectContaining({ proximity: 0, radio: false }));
+    await Promise.allSettled(rooms.map(room => room.leave()));
   } finally {
     await server.gracefullyShutdown(false);
   }

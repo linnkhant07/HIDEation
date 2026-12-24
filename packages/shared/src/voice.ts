@@ -12,7 +12,9 @@ export type VoiceSignal =
   | { type: 'candidate'; candidate: string; sdpMid: string | null; sdpMLineIndex: number | null };
 export type VoiceRequest =
   | { kind: 'enable' | 'disable' }
-  | { kind: 'signal'; peer: string; link: number; signal: VoiceSignal };
+  | { kind: 'signal'; peer: string; link: number; signal: VoiceSignal }
+  // Drops a link that failed so both ends negotiate it again under a new number.
+  | { kind: 'reset'; peer: string; link: number };
 export type VoiceMessage =
   | { kind: 'ready'; ice: VoiceIceServer[] }
   | { kind: 'peers'; peers: VoicePeer[] }

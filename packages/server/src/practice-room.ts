@@ -173,7 +173,7 @@ export abstract class PracticeRoom extends Room<{ state: PracticeState }> {
   protected voicePlayer(id: string): VoicePlayer | undefined {
     const player = this.state.players.get(id);
     if (!player?.connected || !this.clients.getById(id)) return;
-    return { position: { x: player.x, y: player.y, z: player.z }, state: 'free', radio: false };
+    return { position: { x: player.x, y: player.y, z: player.z }, nearby: true };
   }
 
   // Where a player could stand at `feet`: room for their body there, and nobody else standing in the way.
