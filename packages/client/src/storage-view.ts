@@ -71,6 +71,14 @@ export function createStorageViews(scene: THREE.Object3D, specs: readonly Storag
     if (spec.desk) front.userData.desk = spec.desk;
     group.add(front);
     targets.push(front);
+    const face = PANEL_THICKNESS / 2;
+    if (spec.panel.style === 'louvres') for (let y = -h / 2 + 0.12; y < h / 2 - 0.08; y += 0.13) add('#3a434c', 0, y, face + 0.004, w - 0.2, 0.035, 0.008);
+    if (spec.panel.style === 'window') {
+      add('#14181b', 0, 0, face + 0.003, w - 0.14, h - 0.14, 0.006);
+      // The lights of what is behind it.
+      add('#5fd38a', 0, h * 0.32, face + 0.008, w * 0.68, 0.04, 0.004);
+      add('#5aa8e0', -w * 0.08, h * 0.01, face + 0.008, w * 0.5, 0.03, 0.004);
+    }
     const handle = spec.handle;
     const out = PANEL_THICKNESS / 2 + 0.0125;
     if (spec.kind === 'drawer') {

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { Server } from '@colyseus/core';
+import { Encoder } from '@colyseus/schema';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import express from 'express';
 import { randomInt } from 'node:crypto';
@@ -11,10 +12,15 @@ import { initializePhysics } from '@hop/shared/physics';
 import { PracticeRoom } from './practice-room.js';
 import { HuntRoom } from './hunt-room.js';
 
+// The whole state is encoded for each player who joins. The Office Building's lockers and drawers come to about 75 KB,
+// more than the 8 KB the encoder starts with.
+Encoder.BUFFER_SIZE = 128 * 1024;
+
 export async function createServer({
   serveClient = false,
   handleSignals = true,
   map = DEFAULT_MAP,
+  towerMap = TOWER_MAP,
   huntMap = HUNT_FIXTURE,
   huntRules,
   huntRandomIndex = randomInt as (max: number) => number,
@@ -29,6 +35,8 @@ export async function createServer({
   serveClient?: boolean;
   handleSignals?: boolean;
   map?: MapDefinition;
+  // The Office Building with other spawns, so that tests and measurements can start on any floor.
+  towerMap?: MapDefinition;
   huntMap?: HuntMap;
   huntRules?: Partial<HuntRules>;
   huntRandomIndex?: (max: number) => number;
@@ -47,7 +55,7 @@ export async function createServer({
   // and the host can change both in the lobby.
   const towerRules: HuntRules = { ...rules, ...TOWER_HUNT_TIMES, ...pickTimers(huntRules) };
   const errors = [
-    ...validateMap(map), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules), ...validateHunt(TOWER_MAP, towerRules),
+    ...validateMap(map), ...validateMap(towerMap), ...validateHunt(huntMap, rules), ...validateHunt(OFFICE_HUNT_MAP, rules), ...validateHunt(TOWER_MAP, towerRules),
   ];
   if (lockerItemChance !== undefined && !(lockerItemChance >= 0 && lockerItemChance <= 1)) {
     errors.push('The locker item chance must be a number from 0 to 1.');
@@ -75,7 +83,7 @@ export async function createServer({
       if (serveClient) app.use(express.static(fileURLToPath(new URL('../../client/dist/', import.meta.url))));
     },
   });
-  for (const [name, layout] of [[ROOM_TYPE, map], [TOWER_ROOM, TOWER_MAP]] as const) {
+  for (const [name, layout] of [[ROOM_TYPE, map], [TOWER_ROOM, towerMap]] as const) {
     server.define(name, class extends PracticeRoom {
       override maxClients = practiceSeats;
       protected override map = layout;
