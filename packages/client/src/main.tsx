@@ -24,6 +24,8 @@ import './style.css';
 const savedRoomKey = 'hop.reconnect';
 const isFixture = new URLSearchParams(window.location.search).has('fixture');
 
+const StudioName = () => <div className="studio">Linn<span>kar</span> <small>Studios</small></div>;
+
 function App() {
   const [room, setRoom] = useState<PracticeConnection | null>(null);
   const [guest, setGuest] = useState('');
@@ -238,7 +240,7 @@ function App() {
         <MapMenu play={choosing} busy={busy} error={error} onStart={mode => void connect({ mode })} onBack={() => { setError(''); setChoosing(undefined); }} />
       ) : !room ? <>
         <section className="menu" aria-label="Main menu">
-          <div className="studio">LINNKAR STUDIOS</div>
+          <StudioName />
           <div className="identity">
             <h1>HOP<span>.</span></h1>
             <p>Hide or get Punished</p>
@@ -280,7 +282,7 @@ function App() {
           <div className={ready ? 'loading-screen done' : 'loading-screen'} role="status" aria-live="polite"
             aria-hidden={ready}>
             <div className="loading-card">
-              <div className="studio">LINNKAR STUDIOS</div>
+              <StudioName />
               <p className="loading-map">{map.name}</p>
               <div className="loading-bar" aria-hidden="true"><span /></div>
               <p className="loading-note">{ready ? 'Ready' : shown ? 'Waiting for the other players…' : 'Building the map…'}</p>
